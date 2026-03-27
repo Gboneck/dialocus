@@ -1,0 +1,81 @@
+import type {
+  Project, CreateProjectInput, UpdateProjectInput,
+  Thread, CreateThreadInput, UpdateThreadInput,
+  Message, SendMessageInput,
+  ContextDocument, CreateContextInput, UpdateContextInput,
+  ProviderName,
+} from '@dialocus/shared'
+
+const BASE = '/api'
+
+async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(url, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error(err.error ?? `HTTP ${res.status}`)
+  }
+  if (res.status === 204) return undefined as T
+  return res.json()
+}
+
+// Projects
+export const projectsApi = {
+  list: () => fetchJSON<Project[]>(`${BASE}/projects`),
+  get: (id: string) => fetchJSON<Project>(`${BASE}/projects/${id}`),
+  create: (input: CreateProjectInput) =>
+    fetchJSON<Project>(`${BASE}/projects`, { method: 'POST', body: JSON.stringify(input) }),
+  update: (id: string, input: UpdateProjectInput) =>
+    fetchJSON<Project>(`${BASE}/projects/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
+  delete: (id: string) =>
+    fetchJSON<void>(`${BASE}/projects/${id}`, { method: 'DELETE' }),
+}
+
+// Threads
+export const threadsApi = {
+  list: (projectId: string) => fetchJSON<Thread[]>(`${BASE}/projects/${projectId}/threads`),
+  get: (id: string) => fetchJSON<Thread>(`${BASE}/threads/${id}`),
+  create: (projectId: string, input: CreateThreadInput) =>
+    fetchJSON<Thread>(`${BASE}/projects/${projectId}/threads`, { method: 'POST', body: JSON.stringify(input) }),
+  update: (id: string, input: UpdateThreadInput) =>
+    fetchJSON<Thread>(`${BASE}/threads/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
+  delete: (id: string) =>
+    fetchJSON<void>(`${BASE}/threads/${id}`, { method: 'DELETE' }),
+}
+
+// Messages
+export const messagesApi = {
+  list: (threadId: string) => fetchJSON<Message[]>(`${BASE}/threads/${threadId}/messages`),
+  send: (threadId: string, input: SendMessageInput) => {
+    // Returns an EventSource-like reader for SSE streaming
+    return fetch(`${BASE}/threads/${threadId}/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    })
+  },
+}
+
+// Contexts
+export const contextsApi = {
+  list: (query?: string) => fetchJSON<ContextDocument[]>(`${BASE}/contexts${query ? `?q=${encodeURIComponent(query)}` : ''}`),
+  get: (id: string) => fetchJSON<ContextDocument>(`${BASE}/contexts/${id}`),
+  create: (input: CreateContextInput) =>
+    fetchJSON<ContextDocument>(`${BASE}/contexts`, { method: 'POST', body: JSON.stringify(input) }),
+  update: (id: string, input: UpdateContextInput) =>
+    fetchJSON<ContextDocument>(`${BASE}/contexts/${id}`, { method: 'PUT', body: JSON.stringify(input) }),
+  delete: (id: string) =>
+    fetchJSON<void>(`${BASE}/contexts/${id}`, { method: 'DELETE' }),
+}
+
+// Provider
+export const providerApi = {
+  get: () => fetchJSON<{ activeProvider: ProviderName }>(`${BASE}/settings/provider`),
+  set: (activeProvider: ProviderName) =>
+    fetchJSON<{ activeProvider: ProviderName }>(`${BASE}/settings/provider`, {
+      method: 'PUT',
+      body: JSON.stringify({ activeProvider }),
+    }),
+}
