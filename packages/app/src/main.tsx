@@ -10,7 +10,6 @@ import {
   Outlet,
 } from '@tanstack/react-router'
 import { App } from './app.js'
-import { ThreadPanel } from './components/thread-panel.js'
 import { MessagePanel } from './components/message-panel.js'
 import { ContextLibrary } from './components/context-library.js'
 import { ProjectSettings } from './components/project-settings.js'
@@ -49,7 +48,11 @@ const indexRoute = createRoute({
 const projectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId',
-  component: ThreadPanel,
+  component: () => (
+    <div className="flex items-center justify-center h-full text-gray-500 text-sm">
+      Select a thread or create one to get started
+    </div>
+  ),
 })
 
 const threadRoute = createRoute({

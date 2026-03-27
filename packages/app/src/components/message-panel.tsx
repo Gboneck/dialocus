@@ -1,9 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
-import { threadsApi, messagesApi, projectsApi } from '../api.js'
+import { messagesApi } from '../api.js'
 import { MessageFeed } from './message-feed.js'
 import { Composer } from './composer.js'
-import { EngineerModeToggle } from './engineer-mode-toggle.js'
 import { useState } from 'react'
 
 export function MessagePanel() {
@@ -11,18 +10,6 @@ export function MessagePanel() {
   const queryClient = useQueryClient()
   const [isStreaming, setIsStreaming] = useState(false)
   const [streamingContent, setStreamingContent] = useState('')
-
-  const { data: thread } = useQuery({
-    queryKey: ['thread', params.threadId],
-    queryFn: () => threadsApi.get(params.threadId),
-    enabled: !!params.threadId,
-  })
-
-  const { data: project } = useQuery({
-    queryKey: ['project', params.projectId],
-    queryFn: () => projectsApi.get(params.projectId),
-    enabled: !!params.projectId,
-  })
 
   const { data: messages = [] } = useQuery({
     queryKey: ['messages', params.threadId],
@@ -77,29 +64,14 @@ export function MessagePanel() {
 
   return (
     <div className="flex flex-col h-full">
-      {/* Thread header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700 bg-gray-800/50">
-        <div className="flex items-center gap-3">
-          <h2 className="text-lg font-semibold text-white">{thread?.title ?? 'Thread'}</h2>
-          {thread?.engineerMode && (
-            <span className="text-xs bg-amber-600/20 text-amber-400 px-2 py-0.5 rounded">
-              Engineer Mode
-            </span>
-          )}
+      <div className="flex-1 overflow-y-auto">
+        <div className="max-w-3xl mx-auto h-full flex flex-col">
+          <MessageFeed messages={messages} streamingContent={streamingContent} isStreaming={isStreaming} />
         </div>
-        {thread && project && (
-          <EngineerModeToggle
-            thread={thread}
-            hasWorkingDirectory={!!project.workingDirectory}
-          />
-        )}
       </div>
-
-      {/* Messages */}
-      <MessageFeed messages={messages} streamingContent={streamingContent} isStreaming={isStreaming} />
-
-      {/* Composer */}
-      <Composer onSend={handleSend} disabled={isStreaming} />
+      <div className="max-w-3xl mx-auto w-full">
+        <Composer onSend={handleSend} disabled={isStreaming} />
+      </div>
     </div>
   )
 }
