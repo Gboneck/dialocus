@@ -134,7 +134,6 @@ function ProjectItem({
   const { data: threads = [] } = useQuery({
     queryKey: ['threads', project.id],
     queryFn: () => threadsApi.list(project.id),
-    enabled: isSelected,
   })
 
   const createThreadMutation = useMutation({
@@ -206,8 +205,7 @@ function ProjectItem({
       </div>
 
       {/* Threads nested under project */}
-      {isSelected && (
-        <div className="ml-3 border-l border-gray-700 pl-2 mt-0.5">
+      <div className="ml-3 border-l border-gray-700 pl-2 mt-0.5">
           {threads.map((thread) => (
             <div
               key={thread.id}
@@ -280,7 +278,6 @@ function ProjectItem({
             </button>
           )}
         </div>
-      )}
     </div>
   )
 }
