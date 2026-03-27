@@ -4,11 +4,11 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   server: {
-    port: 5173,
+    port: 3060,
     proxy: {
-      '/api': 'http://localhost:3333',
+      '/api': 'http://localhost:3061',
       '/events': {
-        target: 'http://localhost:3333',
+        target: 'http://localhost:3061',
         headers: { Connection: 'keep-alive' },
       },
     },

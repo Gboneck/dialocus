@@ -11,7 +11,7 @@ import { registerAnthropicProvider } from './providers/anthropic.js'
 import { registerOpenAIProvider } from './providers/openai.js'
 import { startScreenshotWatcher, stopScreenshotWatcher } from './screenshot-watcher.js'
 
-const port = parseInt(process.env.PORT ?? '3333', 10)
+const port = parseInt(process.env.PORT ?? '3061', 10)
 
 const app = Fastify({ logger: true })
 
