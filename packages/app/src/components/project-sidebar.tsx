@@ -262,11 +262,6 @@ function ProjectItem({
               </button>
             </div>
           ))}
-
-          {threads.length === 0 && !isCreatingThread && (
-            <div className="text-xs text-gray-500 px-2 py-1">No threads</div>
-          )}
-
           {/* Inline thread creation with context selection */}
           {isCreatingThread ? (
             <div className="px-1 py-1 space-y-1.5">
