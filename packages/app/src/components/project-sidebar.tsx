@@ -42,7 +42,6 @@ export function ProjectSidebar() {
           <ProjectItem
             key={project.id}
             project={project}
-            isSelected={params.projectId === project.id}
             selectedThreadId={params.threadId}
             isCreatingThread={creatingThreadForProject === project.id}
             newThreadTitle={newThreadTitle}
@@ -107,7 +106,6 @@ export function ProjectSidebar() {
 
 interface ProjectItemProps {
   project: { id: string; name: string }
-  isSelected: boolean
   selectedThreadId?: string
   isCreatingThread: boolean
   newThreadTitle: string
@@ -119,7 +117,6 @@ interface ProjectItemProps {
 
 function ProjectItem({
   project,
-  isSelected,
   selectedThreadId,
   isCreatingThread,
   newThreadTitle,
@@ -156,14 +153,10 @@ function ProjectItem({
   })
 
   return (
-    <div>
+    <div className="mb-2">
       {/* Project row */}
       <div
-        className={`group flex items-center justify-between rounded px-2 py-1 text-xs cursor-pointer ${
-          isSelected
-            ? 'bg-gray-700 text-white'
-            : 'text-gray-300 hover:bg-gray-700/50'
-        }`}
+        className="group flex items-center justify-between rounded px-2 py-1 text-xs cursor-pointer text-gray-300 hover:bg-gray-700/50"
       >
         <Link
           to="/projects/$projectId/settings"
@@ -201,7 +194,7 @@ function ProjectItem({
           {threads.map((thread) => (
             <div
               key={thread.id}
-              className={`group flex items-center justify-between rounded px-2 py-1 text-sm cursor-pointer ${
+              className={`group flex items-center justify-between rounded px-2 py-1.5 text-sm cursor-pointer ${
                 selectedThreadId === thread.id
                   ? 'bg-gray-600 text-white'
                   : 'text-gray-400 hover:bg-gray-700/50 hover:text-gray-200'
