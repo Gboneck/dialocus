@@ -654,4 +654,4 @@ Before merging, verify:
 ## Context Files
 
 Read these before relevant work:
-- `docs/contexts/frontend.md` — Frontend design standards. Read before any UI/frontend work.
+- `docs/contexts/frontend-standards.md` — Frontend Standards
