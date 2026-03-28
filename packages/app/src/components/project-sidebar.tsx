@@ -159,7 +159,7 @@ function ProjectItem({
     <div>
       {/* Project row */}
       <div
-        className={`group flex items-center justify-between rounded px-2 py-1.5 text-sm cursor-pointer ${
+        className={`group flex items-center justify-between rounded px-2 py-1 text-xs cursor-pointer ${
           isSelected
             ? 'bg-gray-700 text-white'
             : 'text-gray-300 hover:bg-gray-700/50'
