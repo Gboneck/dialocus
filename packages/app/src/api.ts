@@ -70,6 +70,22 @@ export const contextsApi = {
     fetchJSON<void>(`${BASE}/contexts/${id}`, { method: 'DELETE' }),
 }
 
+// Server
+export interface ServerStatus {
+  fe: { port: number; up: boolean } | null
+  be: { port: number; up: boolean } | null
+  running: boolean
+}
+
+export const serverApi = {
+  status: (projectId: string) =>
+    fetchJSON<ServerStatus | null>(`${BASE}/projects/${projectId}/server-status`),
+  start: (projectId: string) =>
+    fetchJSON<{ started: boolean; pid: number }>(`${BASE}/projects/${projectId}/server/start`, { method: 'POST' }),
+  stop: (projectId: string) =>
+    fetchJSON<{ stopped: boolean }>(`${BASE}/projects/${projectId}/server/stop`, { method: 'POST' }),
+}
+
 // Provider
 export const providerApi = {
   get: () => fetchJSON<{ activeProvider: ProviderName }>(`${BASE}/settings/provider`),

@@ -15,6 +15,8 @@ export function registerProjectRoutes({ app }: { app: FastifyInstance }): void {
       id: uuid(),
       name: input.name,
       workingDirectory: input.workingDirectory,
+      fePort: input.fePort,
+      bePort: input.bePort,
       defaultContextIds: input.defaultContextIds ?? [],
       createdAt: now,
       updatedAt: now,
@@ -40,9 +42,15 @@ export function registerProjectRoutes({ app }: { app: FastifyInstance }): void {
     const { id } = req.params as { id: string }
     const input = UpdateProjectSchema.parse(req.body)
     const update: Record<string, unknown> = { ...input, updatedAt: new Date().toISOString() }
-    // Handle nullable workingDirectory
+    // Handle nullable fields — null means unset
     if (input.workingDirectory === null) {
       update.workingDirectory = undefined
+    }
+    if (input.fePort === null) {
+      update.fePort = undefined
+    }
+    if (input.bePort === null) {
+      update.bePort = undefined
     }
     const result = await col().findOneAndUpdate(
       { id },

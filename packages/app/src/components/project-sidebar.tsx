@@ -166,7 +166,7 @@ function ProjectItem({
         }`}
       >
         <Link
-          to="/projects/$projectId"
+          to="/projects/$projectId/settings"
           params={{ projectId: project.id }}
           className="flex-1 truncate"
         >
@@ -183,14 +183,6 @@ function ProjectItem({
           >
             +
           </button>
-          <Link
-            to="/projects/$projectId/settings"
-            params={{ projectId: project.id }}
-            className="text-gray-400 hover:text-white text-xs"
-            title="Settings"
-          >
-            ⚙
-          </Link>
           <button
             onClick={(e) => {
               e.stopPropagation()
