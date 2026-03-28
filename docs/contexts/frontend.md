@@ -4,6 +4,12 @@
 
 ---
 
+## Feedback
+
+**Every action MUST have feedback. If there is no feedback it is BROKEN.** Every button click, form submit, toggle, delete, save — the user must see something change. A loading spinner, a success message, a state transition, a disabled state. Silent actions are bugs, not features.
+
+---
+
 ## Visual Hierarchy
 
 **Whitespace is the primary separator.** Borders are a crutch. When you use space and typography correctly, the result feels calm and confident. Reach for whitespace first, borders second, backgrounds never.
