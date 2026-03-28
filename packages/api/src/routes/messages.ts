@@ -90,18 +90,19 @@ export function registerMessageRoutes({ app }: { app: FastifyInstance }): void {
       reply.raw.write(`event: error\ndata: ${JSON.stringify({ error: (err as Error).message })}\n\n`)
     }
 
-    // Store assistant message
-    const assistantMessage = {
-      id: assistantId,
-      threadId,
-      role: 'assistant' as const,
-      content: fullContent,
-      attachments: [],
-      createdAt: new Date().toISOString(),
+    // Only store assistant message if there's actual content
+    if (fullContent) {
+      const assistantMessage = {
+        id: assistantId,
+        threadId,
+        role: 'assistant' as const,
+        content: fullContent,
+        attachments: [],
+        createdAt: new Date().toISOString(),
+      }
+      await col().insertOne(assistantMessage)
+      reply.raw.write(`event: assistant-message\ndata: ${JSON.stringify(assistantMessage)}\n\n`)
     }
-    await col().insertOne(assistantMessage)
-
-    reply.raw.write(`event: assistant-message\ndata: ${JSON.stringify(assistantMessage)}\n\n`)
     reply.raw.write(`event: done\ndata: {}\n\n`)
     reply.raw.end()
 

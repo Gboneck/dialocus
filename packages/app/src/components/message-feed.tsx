@@ -6,9 +6,10 @@ interface MessageFeedProps {
   messages: Message[]
   streamingContent: string
   isStreaming: boolean
+  streamError: string | null
 }
 
-export function MessageFeed({ messages, streamingContent, isStreaming }: MessageFeedProps) {
+export function MessageFeed({ messages, streamingContent, isStreaming, streamError }: MessageFeedProps) {
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -17,9 +18,11 @@ export function MessageFeed({ messages, streamingContent, isStreaming }: Message
 
   return (
     <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
-      {messages.map((message) => (
-        <MessageBubble key={message.id} message={message} />
-      ))}
+      {messages
+        .filter((m) => m.role === 'user' || m.content)
+        .map((message) => (
+          <MessageBubble key={message.id} message={message} />
+        ))}
 
       {isStreaming && streamingContent && (
         <div className="flex gap-3">
@@ -35,13 +38,24 @@ export function MessageFeed({ messages, streamingContent, isStreaming }: Message
         </div>
       )}
 
-      {isStreaming && !streamingContent && (
+      {isStreaming && !streamingContent && !streamError && (
         <div className="flex gap-3">
           <div className="w-8 h-8 rounded-full bg-purple-600 flex items-center justify-center text-xs font-bold flex-shrink-0">
             AI
           </div>
           <div className="bg-gray-800 rounded-lg px-4 py-3 text-sm text-gray-400">
             Thinking...
+          </div>
+        </div>
+      )}
+
+      {streamError && (
+        <div className="flex gap-3">
+          <div className="w-8 h-8 rounded-full bg-red-600 flex items-center justify-center text-xs font-bold flex-shrink-0">
+            !
+          </div>
+          <div className="flex-1 bg-red-900/40 border border-red-700 rounded-lg px-4 py-3 text-sm text-red-200">
+            {streamError}
           </div>
         </div>
       )}

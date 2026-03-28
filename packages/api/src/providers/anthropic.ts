@@ -1,43 +1,34 @@
-import Anthropic from '@anthropic-ai/sdk'
 import { registerProvider } from './registry.js'
 import type { ChatProvider, ChatRequest, CodeAgentRequest, StreamChunk } from './types.js'
 import { spawnAgent } from '../agent-spawner.js'
 
-function getClient(): Anthropic {
-  if (process.env.ANTHROPIC_AUTH_TOKEN) {
-    return new Anthropic({ authToken: process.env.ANTHROPIC_AUTH_TOKEN })
+function buildChatPrompt({ messages, systemPrompt }: ChatRequest): string {
+  const parts: string[] = []
+
+  if (systemPrompt) {
+    parts.push(`System:\n${systemPrompt}`)
   }
-  return new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+
+  for (const m of messages) {
+    const role = m.role === 'user' ? 'Human' : 'Assistant'
+    parts.push(`${role}: ${m.content}`)
+  }
+
+  return parts.join('\n\n')
 }
 
 const anthropicProvider: ChatProvider = {
   name: 'anthropic',
 
   async *chat(request: ChatRequest): AsyncIterable<StreamChunk> {
-    const client = getClient()
-    const messages = request.messages.map((m) => ({
-      role: m.role as 'user' | 'assistant',
-      content: m.content,
-    }))
+    const prompt = buildChatPrompt(request)
 
-    try {
-      const stream = client.messages.stream({
-        model: process.env.ANTHROPIC_MODEL ?? 'claude-sonnet-4-20250514',
-        max_tokens: 4096,
-        system: request.systemPrompt ?? '',
-        messages,
-      })
-
-      for await (const event of stream) {
-        if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
-          yield { type: 'text', content: event.delta.text }
-        }
-      }
-
-      yield { type: 'done', content: '' }
-    } catch (err) {
-      yield { type: 'error', content: (err as Error).message }
-    }
+    yield* spawnAgent({
+      command: 'claude',
+      args: ['--print', prompt],
+      workingDirectory: process.cwd(),
+      description: 'Claude chat',
+    })
   },
 
   async *codeAgent(request: CodeAgentRequest): AsyncIterable<StreamChunk> {

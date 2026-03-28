@@ -10,6 +10,7 @@ export function MessagePanel() {
   const queryClient = useQueryClient()
   const [isStreaming, setIsStreaming] = useState(false)
   const [streamingContent, setStreamingContent] = useState('')
+  const [streamError, setStreamError] = useState<string | null>(null)
 
   const { data: messages = [] } = useQuery({
     queryKey: ['messages', params.threadId],
@@ -20,6 +21,7 @@ export function MessagePanel() {
   const handleSend = async (content: string, attachments?: Array<{ type: 'image'; path: string; mimeType: string }>) => {
     setIsStreaming(true)
     setStreamingContent('')
+    setStreamError(null)
 
     try {
       const response = await messagesApi.send(params.threadId, {
@@ -41,13 +43,19 @@ export function MessagePanel() {
         const lines = buffer.split('\n')
         buffer = lines.pop() ?? ''
 
-        for (const line of lines) {
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i]
           if (line.startsWith('data: ')) {
-            const eventLine = lines[lines.indexOf(line) - 1]
+            const eventLine = lines[i - 1]
             if (eventLine?.startsWith('event: assistant-chunk')) {
               try {
                 const data = JSON.parse(line.slice(6))
                 setStreamingContent((prev) => prev + data.content)
+              } catch { /* ignore */ }
+            } else if (eventLine?.startsWith('event: error')) {
+              try {
+                const data = JSON.parse(line.slice(6))
+                setStreamError(data.error ?? 'Unknown error')
               } catch { /* ignore */ }
             }
           }
@@ -78,7 +86,7 @@ export function MessagePanel() {
     <div className="flex flex-col h-full">
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-3xl mx-auto h-full flex flex-col">
-          <MessageFeed messages={messages} streamingContent={streamingContent} isStreaming={isStreaming} />
+          <MessageFeed messages={messages} streamingContent={streamingContent} isStreaming={isStreaming} streamError={streamError} />
         </div>
       </div>
       <div className="max-w-3xl mx-auto w-full">
