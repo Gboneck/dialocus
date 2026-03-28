@@ -59,7 +59,13 @@ export const messagesApi = {
 }
 
 // Contexts
+export interface SyncContextsResult {
+  synced: number
+  projects: string[]
+}
+
 export const contextsApi = {
+  sync: () => fetchJSON<SyncContextsResult>(`${BASE}/sync-contexts`, { method: 'POST' }),
   list: (query?: string) => fetchJSON<ContextDocument[]>(`${BASE}/contexts${query ? `?q=${encodeURIComponent(query)}` : ''}`),
   get: (id: string) => fetchJSON<ContextDocument>(`${BASE}/contexts/${id}`),
   create: (input: CreateContextInput) =>

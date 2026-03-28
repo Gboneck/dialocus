@@ -10,6 +10,7 @@ export function ContextLibrary() {
   const [isCreating, setIsCreating] = useState(false)
   const [formTitle, setFormTitle] = useState('')
   const [formContent, setFormContent] = useState('')
+  const [syncMessage, setSyncMessage] = useState('')
 
   const { data: contexts = [] } = useQuery({
     queryKey: ['contexts', search],
@@ -35,6 +36,18 @@ export function ContextLibrary() {
   const deleteMutation = useMutation({
     mutationFn: contextsApi.delete,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['contexts'] }),
+  })
+
+  const syncMutation = useMutation({
+    mutationFn: contextsApi.sync,
+    onSuccess: (data) => {
+      setSyncMessage(`Synced to ${data.projects.length} project${data.projects.length === 1 ? '' : 's'}: ${data.projects.join(', ')}`)
+      setTimeout(() => setSyncMessage(''), 4000)
+    },
+    onError: (err) => {
+      setSyncMessage(`Sync failed: ${(err as Error).message}`)
+      setTimeout(() => setSyncMessage(''), 4000)
+    },
   })
 
   function resetForm() {
@@ -64,7 +77,17 @@ export function ContextLibrary() {
     <div className="flex h-full">
       {/* List */}
       <div className="w-80 border-r border-gray-700 flex flex-col">
-        <div className="p-3 border-b border-gray-700">
+        <div className="p-3 border-b border-gray-700 space-y-2">
+          <button
+            onClick={() => syncMutation.mutate()}
+            disabled={syncMutation.isPending}
+            className="w-full text-sm border border-gray-600 text-gray-300 rounded px-3 py-1.5 hover:bg-gray-700/50 disabled:opacity-50"
+          >
+            {syncMutation.isPending ? 'Syncing...' : 'Sync Contexts'}
+          </button>
+          {syncMessage && (
+            <div className="text-xs text-gray-400">{syncMessage}</div>
+          )}
           <input
             type="text"
             value={search}
