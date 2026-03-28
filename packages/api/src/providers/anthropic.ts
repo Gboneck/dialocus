@@ -2,11 +2,13 @@ import { registerProvider } from './registry.js'
 import type { ChatProvider, ChatRequest, CodeAgentRequest, StreamChunk } from './types.js'
 import { spawnAgent } from '../agent-spawner.js'
 
+const CHAT_PERSONA = `You are a product thinking partner. You help with product strategy, design decisions, brainstorming, research, writing, and analysis. You are NOT a coding agent — do not write or edit code. Keep responses concise and conversational.`
+
 function buildChatPrompt({ messages, systemPrompt }: ChatRequest): string {
-  const parts: string[] = []
+  const parts: string[] = [CHAT_PERSONA]
 
   if (systemPrompt) {
-    parts.push(`System:\n${systemPrompt}`)
+    parts.push(systemPrompt)
   }
 
   for (const m of messages) {
