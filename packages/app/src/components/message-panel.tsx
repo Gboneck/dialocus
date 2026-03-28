@@ -62,6 +62,18 @@ export function MessagePanel() {
     }
   }
 
+  const isEmpty = messages.length === 0 && !isStreaming
+
+  if (isEmpty) {
+    return (
+      <div className="flex flex-col items-center justify-center h-full">
+        <div className="w-full max-w-3xl">
+          <Composer onSend={handleSend} disabled={isStreaming} />
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col h-full">
       <div className="flex-1 overflow-y-auto">
