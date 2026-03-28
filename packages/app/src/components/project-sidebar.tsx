@@ -220,7 +220,6 @@ function ProjectItem({
                 params={{ projectId: project.id, threadId: thread.id }}
                 className="flex-1 truncate text-xs"
               >
-                <span className="mr-1">{thread.engineerMode ? '🔧' : '💬'}</span>
                 {thread.title}
               </Link>
               <button
