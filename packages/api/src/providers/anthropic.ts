@@ -26,7 +26,7 @@ const anthropicProvider: ChatProvider = {
     yield* spawnAgent({
       command: 'claude',
       args: ['--print', prompt],
-      workingDirectory: process.cwd(),
+      workingDirectory: '/tmp',
       description: 'Claude chat',
     })
   },

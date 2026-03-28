@@ -18,6 +18,12 @@ export function registerMessageRoutes({ app }: { app: FastifyInstance }): void {
     return messages.map(({ _id, ...m }) => m)
   })
 
+  app.delete('/api/threads/:threadId/messages', async (req) => {
+    const { threadId } = req.params as { threadId: string }
+    const result = await col().deleteMany({ threadId })
+    return { deleted: result.deletedCount }
+  })
+
   // Send message + get AI response (SSE streaming)
   app.post('/api/threads/:threadId/messages', async (req, reply) => {
     const { threadId } = req.params as { threadId: string }
