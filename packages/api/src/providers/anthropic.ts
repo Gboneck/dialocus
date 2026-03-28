@@ -4,7 +4,10 @@ import type { ChatProvider, ChatRequest, CodeAgentRequest, StreamChunk } from '.
 import { spawnAgent } from '../agent-spawner.js'
 
 function getClient(): Anthropic {
-  return new Anthropic()
+  if (process.env.ANTHROPIC_AUTH_TOKEN) {
+    return new Anthropic({ authToken: process.env.ANTHROPIC_AUTH_TOKEN })
+  }
+  return new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 }
 
 const anthropicProvider: ChatProvider = {
