@@ -86,6 +86,26 @@ export const serverApi = {
     fetchJSON<{ stopped: boolean }>(`${BASE}/projects/${projectId}/server/stop`, { method: 'POST' }),
 }
 
+// Tickets
+export interface TicketInfo {
+  filename: string
+  id: string
+  title: string
+  status: 'done' | 'pending' | 'running'
+  content: string
+}
+
+export const ticketsApi = {
+  list: (projectId: string) =>
+    fetchJSON<TicketInfo[]>(`${BASE}/projects/${projectId}/tickets`),
+  run: (projectId: string, body: { ticket?: string; all?: boolean }) =>
+    fetchJSON<{ started: boolean; tickets: string[] }>(`${BASE}/projects/${projectId}/tickets/run`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  logUrl: (projectId: string) => `${BASE}/projects/${projectId}/tickets/log`,
+}
+
 // Provider
 export const providerApi = {
   get: () => fetchJSON<{ activeProvider: ProviderName }>(`${BASE}/settings/provider`),

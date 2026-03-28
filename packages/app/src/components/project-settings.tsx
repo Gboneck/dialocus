@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams, useNavigate } from '@tanstack/react-router'
-import { projectsApi, contextsApi, serverApi } from '../api.js'
+import { projectsApi, contextsApi, serverApi, ticketsApi } from '../api.js'
+import type { TicketInfo } from '../api.js'
 import type { ContextDocument } from '@dialocus/shared'
 
 export function ProjectSettings() {
@@ -65,6 +66,7 @@ export function ProjectSettings() {
   }
 
   const showServerSection = project?.workingDirectory && (project?.fePort || project?.bePort)
+  const showTickets = !!project?.workingDirectory
 
   return (
     <div className="flex flex-col h-full">
@@ -122,6 +124,10 @@ export function ProjectSettings() {
           <LocalServerSection projectId={params.projectId} />
         )}
 
+        {showTickets && (
+          <TicketsSection projectId={params.projectId} />
+        )}
+
         <div>
           <label className="block text-sm font-medium text-gray-300 mb-1">Default Contexts</label>
           <input
@@ -168,6 +174,182 @@ export function ProjectSettings() {
           </button>
         </div>
       </div>
+    </div>
+  )
+}
+
+function TicketsSection({ projectId }: { projectId: string }) {
+  const queryClient = useQueryClient()
+  const [expandedTicket, setExpandedTicket] = useState<string | null>(null)
+  const [logText, setLogText] = useState('')
+  const logRef = useRef<HTMLPreElement>(null)
+  const eventSourceRef = useRef<EventSource | null>(null)
+
+  const { data: tickets = [], isError } = useQuery({
+    queryKey: ['tickets', projectId],
+    queryFn: () => ticketsApi.list(projectId),
+    retry: false,
+  })
+
+  const isRunning = tickets.some((t) => t.status === 'running')
+
+  // Poll while running
+  useQuery({
+    queryKey: ['tickets-poll', projectId],
+    queryFn: () => ticketsApi.list(projectId),
+    refetchInterval: 3000,
+    enabled: isRunning,
+  })
+
+  // Invalidate main query when poll returns
+  useEffect(() => {
+    if (isRunning) {
+      const interval = setInterval(() => {
+        queryClient.invalidateQueries({ queryKey: ['tickets', projectId] })
+      }, 3000)
+      return () => clearInterval(interval)
+    }
+  }, [isRunning, projectId, queryClient])
+
+  // SSE log streaming
+  const connectLog = useCallback(() => {
+    if (eventSourceRef.current) {
+      eventSourceRef.current.close()
+    }
+    setLogText('')
+    const es = new EventSource(ticketsApi.logUrl(projectId))
+    eventSourceRef.current = es
+
+    es.addEventListener('log', (e) => {
+      const { text } = JSON.parse(e.data)
+      setLogText((prev) => prev + text)
+    })
+
+    es.addEventListener('done', () => {
+      es.close()
+      eventSourceRef.current = null
+      queryClient.invalidateQueries({ queryKey: ['tickets', projectId] })
+    })
+
+    es.onerror = () => {
+      es.close()
+      eventSourceRef.current = null
+    }
+  }, [projectId, queryClient])
+
+  // Auto-scroll log
+  useEffect(() => {
+    if (logRef.current) {
+      logRef.current.scrollTop = logRef.current.scrollHeight
+    }
+  }, [logText])
+
+  // Clean up on unmount
+  useEffect(() => {
+    return () => {
+      eventSourceRef.current?.close()
+    }
+  }, [])
+
+  const runMutation = useMutation({
+    mutationFn: (body: { ticket?: string; all?: boolean }) => ticketsApi.run(projectId, body),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tickets', projectId] })
+      connectLog()
+    },
+  })
+
+  // No queue.txt found — hide section
+  if (isError || tickets.length === 0) return null
+
+  const pending = tickets.filter((t) => t.status === 'pending')
+
+  return (
+    <div className="border border-gray-700 rounded-lg p-4 space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-medium text-gray-200">Ticket Queue</h3>
+        <div className="flex gap-2">
+          {pending.length > 0 && !isRunning && (
+            <>
+              <button
+                onClick={() => runMutation.mutate({})}
+                disabled={runMutation.isPending}
+                className="px-3 py-1 bg-blue-600 text-white rounded text-xs font-medium hover:bg-blue-500 disabled:opacity-50"
+              >
+                Run Next
+              </button>
+              {pending.length > 1 && (
+                <button
+                  onClick={() => runMutation.mutate({ all: true })}
+                  disabled={runMutation.isPending}
+                  className="px-3 py-1 bg-purple-600 text-white rounded text-xs font-medium hover:bg-purple-500 disabled:opacity-50"
+                >
+                  Run All
+                </button>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        {tickets.map((ticket) => (
+          <div key={ticket.filename}>
+            <div
+              className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-gray-700/50 cursor-pointer group"
+              onClick={() => setExpandedTicket(expandedTicket === ticket.id ? null : ticket.id)}
+            >
+              <span className="flex-shrink-0 w-5 text-center">
+                {ticket.status === 'done' && <span className="text-green-400 text-sm">{'\u2705'}</span>}
+                {ticket.status === 'running' && (
+                  <span className="inline-block w-3.5 h-3.5 border-2 border-blue-400 border-t-transparent rounded-full animate-spin" />
+                )}
+                {ticket.status === 'pending' && <span className="text-gray-500 text-sm">{'\u25CB'}</span>}
+              </span>
+              <span className={`text-sm font-mono ${ticket.status === 'done' ? 'text-gray-500' : 'text-gray-200'}`}>
+                {ticket.id}
+              </span>
+              <span className={`text-sm truncate ${ticket.status === 'done' ? 'text-gray-500' : 'text-gray-300'}`}>
+                {ticket.title}
+              </span>
+              {ticket.status === 'pending' && !isRunning && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    runMutation.mutate({ ticket: ticket.id })
+                  }}
+                  disabled={runMutation.isPending}
+                  className="ml-auto px-2 py-0.5 bg-gray-600 text-gray-300 rounded text-xs opacity-0 group-hover:opacity-100 hover:bg-gray-500 disabled:opacity-50 transition-opacity"
+                >
+                  Run
+                </button>
+              )}
+            </div>
+            {expandedTicket === ticket.id && (
+              <div className="ml-7 mt-1 mb-2 p-3 bg-gray-800 rounded text-xs text-gray-300 whitespace-pre-wrap font-mono max-h-64 overflow-y-auto">
+                {ticket.content || 'No content'}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {(isRunning || logText) && (
+        <div className="mt-3">
+          <div className="flex items-center gap-2 mb-1">
+            <span className="text-xs font-medium text-gray-400">Execution Log</span>
+            {isRunning && (
+              <span className="inline-block w-2 h-2 bg-blue-400 rounded-full animate-pulse" />
+            )}
+          </div>
+          <pre
+            ref={logRef}
+            className="bg-gray-900 border border-gray-700 rounded p-3 text-xs text-gray-300 font-mono max-h-80 overflow-y-auto whitespace-pre-wrap"
+          >
+            {logText || 'Waiting for output...'}
+          </pre>
+        </div>
+      )}
     </div>
   )
 }

@@ -9,6 +9,7 @@ import { registerContextRoutes } from './routes/contexts.js'
 import { registerProviderRoutes } from './routes/provider.js'
 import { registerEventRoutes } from './routes/events.js'
 import { registerServerRoutes, stopAllServerProcesses } from './routes/server.js'
+import { registerTicketRoutes, stopAllTicketProcesses } from './routes/tickets.js'
 import { registerAnthropicProvider } from './providers/anthropic.js'
 import { registerOpenAIProvider } from './providers/openai.js'
 import { startScreenshotWatcher, stopScreenshotWatcher } from './screenshot-watcher.js'
@@ -33,6 +34,7 @@ async function start() {
   registerProviderRoutes({ app })
   registerEventRoutes({ app })
   registerServerRoutes({ app })
+  registerTicketRoutes({ app })
 
   startScreenshotWatcher()
 
@@ -42,6 +44,7 @@ async function start() {
 
 async function shutdown() {
   stopAllServerProcesses()
+  stopAllTicketProcesses()
   stopScreenshotWatcher()
   await app.close()
   await closeDb()
