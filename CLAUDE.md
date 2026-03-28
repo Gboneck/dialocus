@@ -648,3 +648,10 @@ Before merging, verify:
 ---
 
 *This is a living document. Update it when we learn something new.*
+
+---
+
+## Context Files
+
+Read these before relevant work:
+- `docs/contexts/frontend.md` — Frontend design standards. Read before any UI/frontend work.
