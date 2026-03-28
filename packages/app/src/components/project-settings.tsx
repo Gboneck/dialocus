@@ -214,25 +214,30 @@ function LocalServerSection({ projectId }: { projectId: string }) {
         </div>
       )}
 
-      <div className="flex gap-2">
-        {status?.running ? (
-          <button
-            onClick={() => stopMutation.mutate()}
-            disabled={stopMutation.isPending}
-            className="px-3 py-1.5 bg-red-600 text-white rounded text-sm hover:bg-red-500 disabled:opacity-50"
-          >
-            {stopMutation.isPending ? 'Stopping...' : 'Stop'}
-          </button>
-        ) : (
-          <button
-            onClick={() => startMutation.mutate()}
-            disabled={startMutation.isPending}
-            className="px-3 py-1.5 bg-green-600 text-white rounded text-sm hover:bg-green-500 disabled:opacity-50"
-          >
-            {startMutation.isPending ? 'Starting...' : 'Start'}
-          </button>
-        )}
-      </div>
+      {status && (() => {
+        const portsUp = (status.fe?.up ?? false) || (status.be?.up ?? false)
+        return (
+          <div className="flex gap-2">
+            {portsUp ? (
+              <button
+                onClick={() => stopMutation.mutate()}
+                disabled={stopMutation.isPending}
+                className="px-3 py-1.5 bg-red-600 text-white rounded text-sm hover:bg-red-500 disabled:opacity-50"
+              >
+                {stopMutation.isPending ? 'Stopping...' : 'Stop'}
+              </button>
+            ) : (
+              <button
+                onClick={() => startMutation.mutate()}
+                disabled={startMutation.isPending}
+                className="px-3 py-1.5 bg-green-600 text-white rounded text-sm hover:bg-green-500 disabled:opacity-50"
+              >
+                {startMutation.isPending ? 'Starting...' : 'Start'}
+              </button>
+            )}
+          </div>
+        )
+      })()}
     </div>
   )
 }

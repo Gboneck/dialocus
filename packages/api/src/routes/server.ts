@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import net from 'node:net'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn, exec, type ChildProcess } from 'node:child_process'
 import { getDb } from '../db.js'
 
 const runningProcesses = new Map<string, ChildProcess>()
@@ -77,19 +77,25 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
 
   app.post('/api/projects/:id/server/stop', async (req, reply) => {
     const { id } = req.params as { id: string }
-    const child = runningProcesses.get(id)
-    if (!child) {
-      return reply.code(404).send({ error: 'No running server for this project' })
+    const project = await col().findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const ports = [project.fePort, project.bePort].filter(Boolean) as number[]
+    if (ports.length === 0) {
+      return reply.code(400).send({ error: 'No ports configured' })
     }
 
-    // Kill the process group
-    if (child.pid) {
-      try {
-        process.kill(-child.pid, 'SIGTERM')
-      } catch {
-        child.kill('SIGTERM')
-      }
-    }
+    // Kill whatever is listening on the configured ports (lsof is source of truth)
+    await Promise.all(
+      ports.map(
+        (port) =>
+          new Promise<void>((resolve) => {
+            exec(`lsof -ti tcp:${port} | xargs kill`, () => resolve())
+          }),
+      ),
+    )
+
+    // Clean up Map entry if we were tracking this project
     runningProcesses.delete(id)
 
     return { stopped: true }
