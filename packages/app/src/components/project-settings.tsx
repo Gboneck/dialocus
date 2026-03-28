@@ -1,9 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams, useNavigate } from '@tanstack/react-router'
-import { projectsApi, contextsApi, serverApi, ticketsApi } from '../api.js'
+import { projectsApi, serverApi, ticketsApi } from '../api.js'
 import type { TicketInfo } from '../api.js'
-import type { ContextDocument } from '@dialocus/shared'
 
 export function ProjectSettings() {
   const params = useParams({ strict: false }) as { projectId: string }
@@ -15,17 +14,10 @@ export function ProjectSettings() {
     queryFn: () => projectsApi.get(params.projectId),
   })
 
-  const { data: allContexts = [] } = useQuery({
-    queryKey: ['contexts'],
-    queryFn: () => contextsApi.list(),
-  })
-
   const [name, setName] = useState('')
   const [workingDir, setWorkingDir] = useState('')
   const [fePort, setFePort] = useState('')
   const [bePort, setBePort] = useState('')
-  const [selectedContextIds, setSelectedContextIds] = useState<string[]>([])
-  const [contextSearch, setContextSearch] = useState('')
 
   useEffect(() => {
     if (project) {
@@ -33,7 +25,6 @@ export function ProjectSettings() {
       setWorkingDir(project.workingDirectory ?? '')
       setFePort(project.fePort?.toString() ?? '')
       setBePort(project.bePort?.toString() ?? '')
-      setSelectedContextIds(project.defaultContextIds ?? [])
     }
   }, [project])
 
@@ -44,26 +35,12 @@ export function ProjectSettings() {
         workingDirectory: workingDir.trim() || null,
         fePort: fePort.trim() ? parseInt(fePort.trim(), 10) : null,
         bePort: bePort.trim() ? parseInt(bePort.trim(), 10) : null,
-        defaultContextIds: selectedContextIds,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['project', params.projectId] })
       queryClient.invalidateQueries({ queryKey: ['projects'] })
     },
   })
-
-  const filteredContexts = allContexts.filter(
-    (c) =>
-      !contextSearch ||
-      c.title.toLowerCase().includes(contextSearch.toLowerCase()) ||
-      c.content.toLowerCase().includes(contextSearch.toLowerCase()),
-  )
-
-  function toggleContext(id: string) {
-    setSelectedContextIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    )
-  }
 
   const showServerSection = project?.workingDirectory && (project?.fePort || project?.bePort)
   const showTickets = !!project?.workingDirectory
@@ -127,36 +104,6 @@ export function ProjectSettings() {
         {showTickets && (
           <TicketsSection projectId={params.projectId} />
         )}
-
-        <div>
-          <label className="block text-sm font-medium text-gray-300 mb-1">Default Contexts</label>
-          <input
-            type="text"
-            value={contextSearch}
-            onChange={(e) => setContextSearch(e.target.value)}
-            placeholder="Search contexts..."
-            className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-blue-500 mb-2"
-          />
-          <div className="max-h-48 overflow-y-auto space-y-1">
-            {filteredContexts.map((ctx) => (
-              <label
-                key={ctx.id}
-                className="flex items-center gap-2 px-2 py-1.5 rounded hover:bg-gray-700 cursor-pointer"
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedContextIds.includes(ctx.id)}
-                  onChange={() => toggleContext(ctx.id)}
-                  className="rounded border-gray-500"
-                />
-                <span className="text-sm text-gray-200 truncate">{ctx.title}</span>
-              </label>
-            ))}
-            {filteredContexts.length === 0 && (
-              <p className="text-xs text-gray-500 py-2">No contexts found</p>
-            )}
-          </div>
-        </div>
 
         <div className="flex gap-2">
           <button
