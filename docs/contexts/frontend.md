@@ -2,13 +2,18 @@
 
 *Canonical reference for all projects. Agents read this before touching UI.*
 
+
 ---
 
 ## Feedback
 
 **Every action MUST have feedback. If there is no feedback it is BROKEN.** Every button click, form submit, toggle, delete, save — the user must see something change. A loading spinner, a success message, a state transition, a disabled state. Silent actions are bugs, not features.
 
----
+**How to provide feedback:**
+1. **Button disabled or loading state** — immediately on click. The button should show a spinner or become disabled so the user knows something is happening and can't double-fire.
+2. **Show toast or update view when finished** — success or error. The user needs to know it worked or why it didn't.
+3. **Reload or manually update React Query cache if applicable** — `invalidateQueries` or `setQueryData` so the UI reflects the new state without a full page reload.
+4. **Update Zustand store if applicable** — if the action changes client state, update it immediately. Don't wait for a refetch.
 
 ## Visual Hierarchy
 
