@@ -4,6 +4,7 @@ import { messagesApi } from '../api.js'
 import { MessageFeed } from './message-feed.js'
 import { Composer } from './composer.js'
 import { useState } from 'react'
+import type { Message } from '@dialocus/shared'
 
 export function MessagePanel() {
   const params = useParams({ strict: false }) as { projectId: string; threadId: string }
@@ -22,6 +23,20 @@ export function MessagePanel() {
     setIsStreaming(true)
     setStreamingContent('')
     setStreamError(null)
+
+    // Optimistic user message — appears instantly before the server responds
+    const optimisticMessage: Message = {
+      id: crypto.randomUUID(),
+      threadId: params.threadId,
+      role: 'user',
+      content,
+      attachments: [],
+      createdAt: new Date().toISOString(),
+    }
+    queryClient.setQueryData<Message[]>(
+      ['messages', params.threadId],
+      (old) => [...(old ?? []), optimisticMessage],
+    )
 
     try {
       const response = await messagesApi.send(params.threadId, {
