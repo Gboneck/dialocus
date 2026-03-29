@@ -1,6 +1,5 @@
-import { Outlet, Link, useParams } from '@tanstack/react-router'
+import { Outlet, Link } from '@tanstack/react-router'
 import { ProjectSidebar } from './components/project-sidebar.js'
-import { ProviderSwitcher } from './components/provider-switcher.js'
 import { useScreenshotWatcher } from './hooks/use-screenshot-watcher.js'
 
 export function App() {
@@ -18,15 +17,12 @@ export function App() {
             <Link to="/contexts" className="text-xs text-gray-400 hover:text-white px-2 py-1 rounded bg-gray-700">
               Contexts
             </Link>
-            <Link to="/settings/system-prompt" className="text-xs text-gray-400 hover:text-white px-2 py-1 rounded bg-gray-700">
-              System
+            <Link to="/settings" className="text-xs text-gray-400 hover:text-white px-2 py-1 rounded bg-gray-700">
+              Settings
             </Link>
           </div>
         </div>
         <ProjectSidebar />
-        <div className="border-t border-gray-700 p-3">
-          <ProviderSwitcher />
-        </div>
       </div>
 
       {/* Main content */}

@@ -13,7 +13,7 @@ import { App } from './app.js'
 import { MessagePanel } from './components/message-panel.js'
 import { ContextLibrary } from './components/context-library.js'
 import { ProjectSettings } from './components/project-settings.js'
-import { SystemPromptSettings } from './components/system-prompt-settings.js'
+import { GlobalSettings } from './components/global-settings.js'
 import './index.css'
 
 const queryClient = new QueryClient({
@@ -74,13 +74,13 @@ const settingsRoute = createRoute({
   component: ProjectSettings,
 })
 
-const systemPromptRoute = createRoute({
+const globalSettingsRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/settings/system-prompt',
-  component: SystemPromptSettings,
+  path: '/settings',
+  component: GlobalSettings,
 })
 
-const routeTree = rootRoute.addChildren([indexRoute, projectRoute, threadRoute, contextsRoute, settingsRoute, systemPromptRoute])
+const routeTree = rootRoute.addChildren([indexRoute, projectRoute, threadRoute, contextsRoute, settingsRoute, globalSettingsRoute])
 
 const router = createRouter({ routeTree })
 
