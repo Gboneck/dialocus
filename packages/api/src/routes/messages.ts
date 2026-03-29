@@ -5,6 +5,7 @@ import type { Message } from '@dialocus/shared'
 import { getDb } from '../db.js'
 import { getActiveProvider } from '../providers/registry.js'
 import { resolveContexts } from '../context-resolver.js'
+import { getGlobalSystemPrompt } from './system-prompt.js'
 import { buildPromptMessages, maybeCompressMemory } from '../memory-compressor.js'
 
 function col() {
@@ -43,11 +44,15 @@ export function registerMessageRoutes({ app }: { app: FastifyInstance }): void {
     }
     await col().insertOne(userMessage)
 
-    // Resolve contexts
-    const systemPrompt = await resolveContexts({
-      projectId: thread.projectId,
-      threadContextIds: thread.contextIds ?? [],
-    })
+    // Resolve contexts: global system prompt first, then thread contexts
+    const [globalPrompt, threadContexts] = await Promise.all([
+      getGlobalSystemPrompt(),
+      resolveContexts({
+        projectId: thread.projectId,
+        threadContextIds: thread.contextIds ?? [],
+      }),
+    ])
+    const systemPrompt = [globalPrompt, threadContexts].filter(Boolean).join('\n\n')
 
     // Get all messages for this thread
     const allMessages = await col().find({ threadId }).sort({ createdAt: 1 }).toArray()

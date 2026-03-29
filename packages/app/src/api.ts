@@ -112,6 +112,16 @@ export const ticketsApi = {
   logUrl: (projectId: string) => `${BASE}/projects/${projectId}/tickets/log`,
 }
 
+// System Prompt
+export const systemPromptApi = {
+  get: () => fetchJSON<{ prompt: string }>(`${BASE}/settings/system-prompt`),
+  set: (prompt: string) =>
+    fetchJSON<{ prompt: string }>(`${BASE}/settings/system-prompt`, {
+      method: 'PUT',
+      body: JSON.stringify({ prompt }),
+    }),
+}
+
 // Provider
 export const providerApi = {
   get: () => fetchJSON<{ activeProvider: ProviderName }>(`${BASE}/settings/provider`),

@@ -18,6 +18,9 @@ export function App() {
             <Link to="/contexts" className="text-xs text-gray-400 hover:text-white px-2 py-1 rounded bg-gray-700">
               Contexts
             </Link>
+            <Link to="/settings/system-prompt" className="text-xs text-gray-400 hover:text-white px-2 py-1 rounded bg-gray-700">
+              System
+            </Link>
           </div>
         </div>
         <ProjectSidebar />

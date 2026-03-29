@@ -10,6 +10,7 @@ import { registerProviderRoutes } from './routes/provider.js'
 import { registerEventRoutes } from './routes/events.js'
 import { registerServerRoutes, stopAllServerProcesses } from './routes/server.js'
 import { registerTicketRoutes, stopAllTicketProcesses } from './routes/tickets.js'
+import { registerSystemPromptRoutes } from './routes/system-prompt.js'
 import { registerAnthropicProvider } from './providers/anthropic.js'
 import { registerOpenAIProvider } from './providers/openai.js'
 import { startScreenshotWatcher, stopScreenshotWatcher } from './screenshot-watcher.js'
@@ -32,6 +33,7 @@ async function start() {
   registerMessageRoutes({ app })
   registerContextRoutes({ app })
   registerProviderRoutes({ app })
+  registerSystemPromptRoutes({ app })
   registerEventRoutes({ app })
   registerServerRoutes({ app })
   registerTicketRoutes({ app })
