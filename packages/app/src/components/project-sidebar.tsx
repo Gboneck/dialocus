@@ -1,14 +1,11 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams, useNavigate } from '@tanstack/react-router'
-import { projectsApi, threadsApi, contextsApi } from '../api.js'
+import { projectsApi, threadsApi } from '../api.js'
 
 export function ProjectSidebar() {
   const [newName, setNewName] = useState('')
   const [isCreatingProject, setIsCreatingProject] = useState(false)
-  const [creatingThreadForProject, setCreatingThreadForProject] = useState<string | null>(null)
-  const [newThreadTitle, setNewThreadTitle] = useState('')
-  const [selectedContextIds, setSelectedContextIds] = useState<string[]>([])
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const params = useParams({ strict: false }) as { projectId?: string; threadId?: string }
@@ -44,21 +41,6 @@ export function ProjectSidebar() {
             key={project.id}
             project={project}
             selectedThreadId={params.threadId}
-            isCreatingThread={creatingThreadForProject === project.id}
-            newThreadTitle={newThreadTitle}
-            selectedContextIds={selectedContextIds}
-            onNewThreadTitleChange={setNewThreadTitle}
-            onSelectedContextIdsChange={setSelectedContextIds}
-            onStartCreatingThread={() => {
-              setCreatingThreadForProject(project.id)
-              setNewThreadTitle('')
-              setSelectedContextIds([])
-            }}
-            onCancelCreatingThread={() => {
-              setCreatingThreadForProject(null)
-              setNewThreadTitle('')
-              setSelectedContextIds([])
-            }}
             onDelete={() => {
               if (confirm(`Delete "${project.name}"?`)) {
                 deleteProjectMutation.mutate(project.id)
@@ -112,57 +94,15 @@ export function ProjectSidebar() {
 interface ProjectItemProps {
   project: { id: string; name: string }
   selectedThreadId?: string
-  isCreatingThread: boolean
-  newThreadTitle: string
-  selectedContextIds: string[]
-  onNewThreadTitleChange: (title: string) => void
-  onSelectedContextIdsChange: (ids: string[]) => void
-  onStartCreatingThread: () => void
-  onCancelCreatingThread: () => void
   onDelete: () => void
 }
 
-function ProjectItem({
-  project,
-  selectedThreadId,
-  isCreatingThread,
-  newThreadTitle,
-  selectedContextIds,
-  onNewThreadTitleChange,
-  onSelectedContextIdsChange,
-  onStartCreatingThread,
-  onCancelCreatingThread,
-  onDelete,
-}: ProjectItemProps) {
-  const navigate = useNavigate()
+function ProjectItem({ project, selectedThreadId, onDelete }: ProjectItemProps) {
   const queryClient = useQueryClient()
-  const [contextSearch, setContextSearch] = useState('')
-  const [showContextPicker, setShowContextPicker] = useState(false)
 
   const { data: threads = [] } = useQuery({
     queryKey: ['threads', project.id],
     queryFn: () => threadsApi.list(project.id),
-  })
-
-  const { data: allContexts = [] } = useQuery({
-    queryKey: ['contexts'],
-    queryFn: () => contextsApi.list(),
-    enabled: isCreatingThread,
-  })
-
-  const createThreadMutation = useMutation({
-    mutationFn: ({ title, contextIds }: { title: string; contextIds: string[] }) =>
-      threadsApi.create(project.id, { title, contextIds: contextIds.length > 0 ? contextIds : undefined }),
-    onSuccess: (thread) => {
-      queryClient.invalidateQueries({ queryKey: ['threads', project.id] })
-      setShowContextPicker(false)
-      setContextSearch('')
-      onCancelCreatingThread()
-      navigate({
-        to: '/projects/$projectId/threads/$threadId',
-        params: { projectId: project.id, threadId: thread.id },
-      })
-    },
   })
 
   const deleteThreadMutation = useMutation({
@@ -171,20 +111,6 @@ function ProjectItem({
       queryClient.invalidateQueries({ queryKey: ['threads', project.id] })
     },
   })
-
-  function toggleContext(id: string) {
-    onSelectedContextIdsChange(
-      selectedContextIds.includes(id)
-        ? selectedContextIds.filter((x) => x !== id)
-        : [...selectedContextIds, id],
-    )
-  }
-
-  const filteredContexts = allContexts.filter(
-    (c) =>
-      !contextSearch ||
-      c.title.toLowerCase().includes(contextSearch.toLowerCase()),
-  )
 
   return (
     <div className="mb-2">
@@ -200,16 +126,15 @@ function ProjectItem({
           {project.name}
         </Link>
         <div className="hidden group-hover:flex gap-1">
-          <button
-            onClick={(e) => {
-              e.stopPropagation()
-              onStartCreatingThread()
-            }}
+          <Link
+            to="/projects/$projectId/threads/new"
+            params={{ projectId: project.id }}
             className="text-gray-400 hover:text-white text-xs"
             title="New thread"
+            onClick={(e) => e.stopPropagation()}
           >
             +
-          </button>
+          </Link>
           <button
             onClick={(e) => {
               e.stopPropagation()
@@ -262,97 +187,13 @@ function ProjectItem({
               </button>
             </div>
           ))}
-          {/* Inline thread creation with context selection */}
-          {isCreatingThread ? (
-            <div className="px-1 py-1 space-y-1.5">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault()
-                  if (newThreadTitle.trim()) {
-                    createThreadMutation.mutate({
-                      title: newThreadTitle.trim(),
-                      contextIds: selectedContextIds,
-                    })
-                  }
-                }}
-                className="flex gap-1"
-              >
-                <input
-                  type="text"
-                  value={newThreadTitle}
-                  onChange={(e) => onNewThreadTitleChange(e.target.value)}
-                  placeholder="Thread title"
-                  className="flex-1 bg-gray-700 border border-gray-600 rounded px-2 py-0.5 text-xs text-white placeholder-gray-400 focus:outline-none focus:border-blue-500"
-                  autoFocus
-                />
-                <button type="submit" className="text-green-400 hover:text-green-300 text-xs">
-                  ✓
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowContextPicker(false)
-                    setContextSearch('')
-                    onCancelCreatingThread()
-                  }}
-                  className="text-gray-400 hover:text-white text-xs"
-                >
-                  ✕
-                </button>
-              </form>
-
-              {/* Context picker toggle */}
-              <button
-                type="button"
-                onClick={() => setShowContextPicker(!showContextPicker)}
-                className="text-[10px] text-gray-500 hover:text-gray-300 px-1"
-              >
-                {showContextPicker ? '- Hide contexts' : '+ Add contexts'}
-                {selectedContextIds.length > 0 && (
-                  <span className="ml-1 text-blue-400">({selectedContextIds.length} selected)</span>
-                )}
-              </button>
-
-              {/* Expandable context picker */}
-              {showContextPicker && (
-                <div className="bg-gray-800 border border-gray-700 rounded p-1.5 space-y-1">
-                  <input
-                    type="text"
-                    value={contextSearch}
-                    onChange={(e) => setContextSearch(e.target.value)}
-                    placeholder="Search contexts..."
-                    className="w-full bg-gray-700 border border-gray-600 rounded px-2 py-0.5 text-[10px] text-white placeholder-gray-400 focus:outline-none focus:border-blue-500"
-                  />
-                  <div className="max-h-32 overflow-y-auto space-y-0.5">
-                    {filteredContexts.map((ctx) => (
-                      <label
-                        key={ctx.id}
-                        className="flex items-center gap-1.5 px-1 py-0.5 rounded hover:bg-gray-700 cursor-pointer"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={selectedContextIds.includes(ctx.id)}
-                          onChange={() => toggleContext(ctx.id)}
-                          className="rounded border-gray-500 h-3 w-3"
-                        />
-                        <span className="text-[10px] text-gray-200 truncate">{ctx.title}</span>
-                      </label>
-                    ))}
-                    {filteredContexts.length === 0 && (
-                      <p className="text-[10px] text-gray-500 py-1 px-1">No contexts found</p>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <button
-              onClick={onStartCreatingThread}
-              className="w-full text-left text-xs text-gray-500 hover:text-gray-300 px-2 py-1 rounded hover:bg-gray-700/50"
-            >
-              + New thread
-            </button>
-          )}
+          <Link
+            to="/projects/$projectId/threads/new"
+            params={{ projectId: project.id }}
+            className="block w-full text-left text-xs text-gray-500 hover:text-gray-300 px-2 py-1 rounded hover:bg-gray-700/50"
+          >
+            + New thread
+          </Link>
         </div>
     </div>
   )

@@ -3,6 +3,7 @@ import { useParams } from '@tanstack/react-router'
 import { messagesApi } from '../api.js'
 import { MessageFeed } from './message-feed.js'
 import { Composer } from './composer.js'
+import { ThreadSettings } from './thread-settings.js'
 import { useState } from 'react'
 import type { Message } from '@dialocus/shared'
 
@@ -12,6 +13,7 @@ export function MessagePanel() {
   const [isStreaming, setIsStreaming] = useState(false)
   const [streamingContent, setStreamingContent] = useState('')
   const [streamError, setStreamError] = useState<string | null>(null)
+  const [showSettings, setShowSettings] = useState(false)
 
   const { data: messages = [] } = useQuery({
     queryKey: ['messages', params.threadId],
@@ -87,18 +89,56 @@ export function MessagePanel() {
 
   const isEmpty = messages.length === 0 && !isStreaming
 
+  // Gear icon button
+  const gearButton = (
+    <div className="absolute top-3 right-3 z-10">
+      <button
+        onClick={() => setShowSettings(!showSettings)}
+        className={`p-1.5 rounded transition-colors ${
+          showSettings
+            ? 'text-white bg-gray-700'
+            : 'text-gray-500 hover:text-gray-300'
+        }`}
+        title="Thread settings"
+      >
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M6.86 1.45a1.14 1.14 0 0 1 2.28 0l.1.66a.86.86 0 0 0 1.28.56l.56-.36a1.14 1.14 0 0 1 1.62 1.14l-.16.66a.86.86 0 0 0 .84 1.04h.68a1.14 1.14 0 0 1 .8 1.96l-.52.42a.86.86 0 0 0 0 1.34l.52.42a1.14 1.14 0 0 1-.8 1.96h-.68a.86.86 0 0 0-.84 1.04l.16.66a1.14 1.14 0 0 1-1.62 1.14l-.56-.36a.86.86 0 0 0-1.28.56l-.1.66a1.14 1.14 0 0 1-2.28 0l-.1-.66a.86.86 0 0 0-1.28-.56l-.56.36a1.14 1.14 0 0 1-1.62-1.14l.16-.66a.86.86 0 0 0-.84-1.04H2.06a1.14 1.14 0 0 1-.8-1.96l.52-.42a.86.86 0 0 0 0-1.34l-.52-.42a1.14 1.14 0 0 1 .8-1.96h.56a.86.86 0 0 0 .84-1.04l-.16-.66A1.14 1.14 0 0 1 4.92 2.3l.56.36a.86.86 0 0 0 1.28-.56l.1-.66Z" />
+          <circle cx="8" cy="8" r="2.5" />
+        </svg>
+      </button>
+    </div>
+  )
+
   if (isEmpty) {
     return (
-      <div className="flex flex-col items-center justify-center h-full">
-        <div className="w-full max-w-3xl">
-          <Composer onSend={handleSend} disabled={isStreaming} />
+      <div className="relative flex flex-col h-full">
+        {gearButton}
+        {showSettings && (
+          <ThreadSettings
+            threadId={params.threadId}
+            projectId={params.projectId}
+            onClose={() => setShowSettings(false)}
+          />
+        )}
+        <div className="flex flex-col items-center justify-center flex-1">
+          <div className="w-full max-w-3xl">
+            <Composer onSend={handleSend} disabled={isStreaming} />
+          </div>
         </div>
       </div>
     )
   }
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="relative flex flex-col h-full">
+      {gearButton}
+      {showSettings && (
+        <ThreadSettings
+          threadId={params.threadId}
+          projectId={params.projectId}
+          onClose={() => setShowSettings(false)}
+        />
+      )}
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-3xl mx-auto h-full flex flex-col">
           <MessageFeed messages={messages} streamingContent={streamingContent} isStreaming={isStreaming} streamError={streamError} />

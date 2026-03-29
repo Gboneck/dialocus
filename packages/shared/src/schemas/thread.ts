@@ -23,6 +23,7 @@ export type CreateThreadInput = z.infer<typeof CreateThreadSchema>
 export const UpdateThreadSchema = z.object({
   title: z.string().min(1).optional(),
   engineerMode: z.boolean().optional(),
+  contextIds: z.array(z.string().uuid()).optional(),
 })
 
 export type UpdateThreadInput = z.infer<typeof UpdateThreadSchema>

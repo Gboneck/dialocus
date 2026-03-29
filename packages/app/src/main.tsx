@@ -11,6 +11,7 @@ import {
 } from '@tanstack/react-router'
 import { App } from './app.js'
 import { MessagePanel } from './components/message-panel.js'
+import { ThreadSetupForm } from './components/thread-setup-form.js'
 import { ContextLibrary } from './components/context-library.js'
 import { ProjectSettings } from './components/project-settings.js'
 import { GlobalSettings } from './components/global-settings.js'
@@ -56,6 +57,12 @@ const projectRoute = createRoute({
   ),
 })
 
+const newThreadRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects/$projectId/threads/new',
+  component: ThreadSetupForm,
+})
+
 const threadRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/projects/$projectId/threads/$threadId',
@@ -80,7 +87,7 @@ const globalSettingsRoute = createRoute({
   component: GlobalSettings,
 })
 
-const routeTree = rootRoute.addChildren([indexRoute, projectRoute, threadRoute, contextsRoute, settingsRoute, globalSettingsRoute])
+const routeTree = rootRoute.addChildren([indexRoute, projectRoute, newThreadRoute, threadRoute, contextsRoute, settingsRoute, globalSettingsRoute])
 
 const router = createRouter({ routeTree })
 
