@@ -1,8 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams, useNavigate } from '@tanstack/react-router'
-import { projectsApi, projectContextApi, serverApi, ticketsApi } from '../api.js'
-import type { TicketInfo } from '../api.js'
+import { projectsApi, projectDocsApi, serverApi, ticketsApi } from '../api.js'
+import type { TicketInfo, DocType } from '../api.js'
 
 export function ProjectSettings() {
   const params = useParams({ strict: false }) as { projectId: string }
@@ -126,62 +126,112 @@ export function ProjectSettings() {
   )
 }
 
+function wordCountColor({ count }: { count: number }): string {
+  if (count >= 3000) return 'text-red-400'
+  if (count >= 2000) return 'text-yellow-400'
+  return 'text-green-400'
+}
+
 function ProjectContextEditor({ projectId }: { projectId: string }) {
-  const [contextText, setContextText] = useState('')
-  const [dirty, setDirty] = useState(false)
-
-  const { data: contextData } = useQuery({
-    queryKey: ['project-context', projectId],
-    queryFn: () => projectContextApi.get(projectId),
-  })
-
-  useEffect(() => {
-    if (contextData) {
-      setContextText(contextData.context)
-      setDirty(false)
-    }
-  }, [contextData])
-
-  const saveMutation = useMutation({
-    mutationFn: () => projectContextApi.set(projectId, contextText),
-    onSuccess: () => setDirty(false),
-  })
+  const [activeTab, setActiveTab] = useState<DocType>('product')
 
   return (
     <div className="border border-gray-700 rounded-lg p-4 space-y-3">
+      <div className="flex items-center gap-1 border-b border-gray-700 pb-2">
+        <button
+          onClick={() => setActiveTab('product')}
+          className={`px-3 py-1.5 text-xs font-medium rounded-t ${
+            activeTab === 'product'
+              ? 'bg-gray-700 text-white'
+              : 'text-gray-400 hover:text-gray-200'
+          }`}
+        >
+          Product
+        </button>
+        <button
+          onClick={() => setActiveTab('engineering')}
+          className={`px-3 py-1.5 text-xs font-medium rounded-t ${
+            activeTab === 'engineering'
+              ? 'bg-gray-700 text-white'
+              : 'text-gray-400 hover:text-gray-200'
+          }`}
+        >
+          Engineering
+        </button>
+      </div>
+      <DocEditor projectId={projectId} docType={activeTab} />
+    </div>
+  )
+}
+
+function DocEditor({ projectId, docType }: { projectId: string; docType: DocType }) {
+  const [text, setText] = useState('')
+  const [dirty, setDirty] = useState(false)
+  const queryClient = useQueryClient()
+
+  const { data } = useQuery({
+    queryKey: ['project-doc', projectId, docType],
+    queryFn: () => projectDocsApi.get(projectId, docType),
+  })
+
+  useEffect(() => {
+    if (data) {
+      setText(data.content)
+      setDirty(false)
+    }
+  }, [data])
+
+  const saveMutation = useMutation({
+    mutationFn: () => projectDocsApi.set(projectId, docType, text),
+    onSuccess: () => {
+      setDirty(false)
+      queryClient.invalidateQueries({ queryKey: ['project-doc', projectId, docType] })
+    },
+  })
+
+  const filename = docType === 'product' ? 'PRODUCT.md' : 'ENGINEERING.md'
+  const wordCount = text.split(/\s+/).filter(Boolean).length
+
+  return (
+    <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <h3 className="text-sm font-medium text-gray-200">Project Context</h3>
         <div className="flex items-center gap-2">
-          {contextData && (
+          <h3 className="text-sm font-medium text-gray-200">{filename}</h3>
+          <span className={`text-xs font-mono ${wordCountColor({ count: wordCount })}`}>
+            {wordCount}w
+          </span>
+          {data && (
             <span className="text-xs text-gray-500">
-              {contextData.source === 'file' ? 'PRODUCT.md' : 'database'}
+              {data.source === 'file' ? filename : 'database'}
             </span>
           )}
-          {dirty && (
-            <button
-              onClick={() => saveMutation.mutate()}
-              disabled={saveMutation.isPending}
-              className="px-3 py-1 bg-blue-600 text-white rounded text-xs font-medium hover:bg-blue-500 disabled:opacity-50"
-            >
-              {saveMutation.isPending ? 'Saving...' : 'Save'}
-            </button>
-          )}
         </div>
+        {dirty && (
+          <button
+            onClick={() => saveMutation.mutate()}
+            disabled={saveMutation.isPending}
+            className="px-3 py-1 bg-blue-600 text-white rounded text-xs font-medium hover:bg-blue-500 disabled:opacity-50"
+          >
+            {saveMutation.isPending ? 'Saving...' : 'Save'}
+          </button>
+        )}
       </div>
       <textarea
-        value={contextText}
+        value={text}
         onChange={(e) => {
-          setContextText(e.target.value)
+          setText(e.target.value)
           setDirty(true)
         }}
-        placeholder="Markdown context injected into every thread's system prompt..."
+        placeholder={docType === 'product'
+          ? 'Product context, requirements, user stories, domain knowledge...'
+          : 'Architecture, patterns, technical decisions, implementation details...'}
         rows={16}
         className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-sm text-gray-200 font-mono resize-y focus:outline-none focus:border-blue-500 placeholder-gray-500"
       />
       <p className="text-xs text-gray-500">
-        {contextData?.source === 'file'
-          ? 'Reads/writes PRODUCT.md in the working directory.'
-          : 'Stored in the database. Set a working directory to sync with PRODUCT.md instead.'}
+        {data?.source === 'file'
+          ? `Reads/writes ${filename} in the working directory.`
+          : `Stored in the database. Set a working directory to sync with ${filename} instead.`}
       </p>
     </div>
   )

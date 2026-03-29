@@ -33,19 +33,22 @@ export const projectsApi = {
     fetchJSON<void>(`${BASE}/projects/${id}`, { method: 'DELETE' }),
 }
 
-// Project Context
-export interface ProjectContextResponse {
-  context: string
+// Project Docs (PRODUCT.md + ENGINEERING.md)
+export type DocType = 'product' | 'engineering'
+
+export interface ProjectDocResponse {
+  content: string
   source: 'file' | 'db'
+  wordCount: number
 }
 
-export const projectContextApi = {
-  get: (projectId: string) =>
-    fetchJSON<ProjectContextResponse>(`${BASE}/projects/${projectId}/context`),
-  set: (projectId: string, context: string) =>
-    fetchJSON<{ ok: boolean }>(`${BASE}/projects/${projectId}/context`, {
+export const projectDocsApi = {
+  get: (projectId: string, docType: DocType) =>
+    fetchJSON<ProjectDocResponse>(`${BASE}/projects/${projectId}/docs/${docType}`),
+  set: (projectId: string, docType: DocType, content: string) =>
+    fetchJSON<{ ok: boolean }>(`${BASE}/projects/${projectId}/docs/${docType}`, {
       method: 'PUT',
-      body: JSON.stringify({ context }),
+      body: JSON.stringify({ content }),
     }),
 }
 

@@ -52,6 +52,14 @@ function assemblePrompt({ claudeMd, handoff, ticketContent, ticketId }: {
 }): string {
   let prompt = claudeMd + '\n\n'
 
+  prompt += `## Project Documentation
+- Read \`PRODUCT.md\` for product context, requirements, and domain knowledge
+- Read \`ENGINEERING.md\` for architecture decisions and implementation patterns
+- If your work changes product behavior, update PRODUCT.md
+- If your work introduces new patterns or architectural decisions, update ENGINEERING.md
+
+`
+
   if (handoff) {
     prompt += '# Previous Work Context (HANDOFF.md)\n\n'
     prompt += trimHandoff({ content: handoff })
@@ -135,11 +143,134 @@ function hashFile({ filePath }: { filePath: string }): string | null {
 
 function execAsync({ command, cwd }: { command: string; cwd: string }): Promise<string> {
   return new Promise((resolve, reject) => {
-    exec(command, { cwd }, (err, stdout, stderr) => {
+    exec(command, { cwd, maxBuffer: 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) reject(err)
       else resolve(stdout)
     })
   })
+}
+
+function spawnClaudePrint({ prompt, cwd }: { prompt: string; cwd: string }): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('claude', ['--permission-mode', 'bypassPermissions', '--print', prompt], {
+      cwd,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env },
+    })
+    const chunks: string[] = []
+    child.stdout?.on('data', (d: Buffer) => chunks.push(d.toString()))
+    child.stderr?.on('data', (d: Buffer) => chunks.push(d.toString()))
+    child.on('close', (code) => {
+      if (code !== 0) reject(new Error(`claude --print exited ${code}`))
+      else resolve(chunks.join(''))
+    })
+    child.on('error', reject)
+  })
+}
+
+async function updateLivingDocs({ workingDir, ticketId, ticketTitle, ticketSpec }: {
+  workingDir: string
+  ticketId: string
+  ticketTitle: string
+  ticketSpec: string
+}): Promise<void> {
+  let diffSummary = ''
+  try {
+    diffSummary = await execAsync({ command: 'git diff HEAD~1 --stat', cwd: workingDir })
+  } catch {
+    return // No diff available
+  }
+
+  const productPath = path.join(workingDir, 'PRODUCT.md')
+  const engineeringPath = path.join(workingDir, 'ENGINEERING.md')
+
+  const productMd = existsSync(productPath) ? await readFile(productPath, 'utf-8') : ''
+  const engineeringMd = existsSync(engineeringPath) ? await readFile(engineeringPath, 'utf-8') : ''
+
+  const prompt = `You are updating project documentation after a completed ticket.
+
+## Completed Ticket
+${ticketId}: ${ticketTitle}
+${ticketSpec}
+
+## Git Diff Summary
+${diffSummary}
+
+## Current PRODUCT.md
+${productMd || '(empty — create initial structure)'}
+
+## Current ENGINEERING.md
+${engineeringMd || '(empty — create initial structure)'}
+
+Instructions:
+- If the ticket changed product behavior, features, or requirements: update PRODUCT.md
+- If the ticket introduced new patterns, architecture, or technical decisions: update ENGINEERING.md
+- Only add/modify sections relevant to this ticket
+- Keep the same overall structure
+- If no changes needed for a doc, output it unchanged
+- Output format:
+
+===PRODUCT.MD===
+<full updated content>
+===ENGINEERING.MD===
+<full updated content>`
+
+  try {
+    const output = await spawnClaudePrint({ prompt, cwd: workingDir })
+
+    const productMatch = output.match(/===PRODUCT\.MD===\n([\s\S]*?)(?=\n===ENGINEERING\.MD===)/)
+    const engineeringMatch = output.match(/===ENGINEERING\.MD===\n([\s\S]*)$/)
+
+    if (productMatch?.[1]?.trim()) {
+      await writeFile(productPath, productMatch[1].trim() + '\n', 'utf-8')
+    }
+    if (engineeringMatch?.[1]?.trim()) {
+      await writeFile(engineeringPath, engineeringMatch[1].trim() + '\n', 'utf-8')
+    }
+
+    // Condense if over threshold
+    await maybeCondenseDoc({ filePath: productPath, docType: 'PRODUCT.md', cwd: workingDir })
+    await maybeCondenseDoc({ filePath: engineeringPath, docType: 'ENGINEERING.md', cwd: workingDir })
+  } catch (err) {
+    console.error('Failed to update living docs:', err)
+  }
+}
+
+const WORD_THRESHOLD = 3000
+const WORD_TARGET = 2000
+
+async function maybeCondenseDoc({ filePath, docType, cwd }: {
+  filePath: string
+  docType: string
+  cwd: string
+}): Promise<void> {
+  if (!existsSync(filePath)) return
+
+  const content = await readFile(filePath, 'utf-8')
+  const wordCount = content.split(/\s+/).filter(Boolean).length
+
+  if (wordCount <= WORD_THRESHOLD) return
+
+  const prompt = `This ${docType} document has grown to ${wordCount} words. Condense it to ~${WORD_TARGET} words while:
+- Preserving all current/active information
+- Removing outdated or superseded details
+- Merging redundant sections
+- Keeping the most recent decisions and patterns
+- Maintaining document structure
+
+Current content:
+${content}
+
+Output the condensed document only, no commentary.`
+
+  try {
+    const condensed = await spawnClaudePrint({ prompt, cwd })
+    if (condensed.trim()) {
+      await writeFile(filePath, condensed.trim() + '\n', 'utf-8')
+    }
+  } catch (err) {
+    console.error(`Failed to condense ${docType}:`, err)
+  }
 }
 
 async function runTicket({ projectId, workingDir, ticket }: {
@@ -231,6 +362,17 @@ Prepend the entry to the top of docs/HANDOFF.md (create it if it doesn't exist).
     await execAsync({ command: `git commit -m "${ticketId}: ${ticketTitle}"`, cwd: workingDir })
   } catch {
     // Nothing to commit
+  }
+
+  // Update living docs (PRODUCT.md + ENGINEERING.md)
+  await updateLivingDocs({ workingDir, ticketId, ticketTitle, ticketSpec: ticketContent })
+
+  // Commit doc updates separately
+  try {
+    await execAsync({ command: 'git add PRODUCT.md ENGINEERING.md', cwd: workingDir })
+    await execAsync({ command: `git commit -m "docs: update PRODUCT.md ENGINEERING.md for ${ticketId}"`, cwd: workingDir })
+  } catch {
+    // No doc changes to commit
   }
 
   // Mark complete in queue

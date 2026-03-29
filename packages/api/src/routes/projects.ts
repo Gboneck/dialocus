@@ -64,33 +64,45 @@ export function registerProjectRoutes({ app }: { app: FastifyInstance }): void {
     return p
   })
 
-  app.get('/api/projects/:id/context', async (req, reply) => {
-    const { id } = req.params as { id: string }
+  const docTypeMap: Record<string, { filename: string; dbField: string }> = {
+    product: { filename: 'PRODUCT.md', dbField: 'productContext' },
+    engineering: { filename: 'ENGINEERING.md', dbField: 'engineeringContext' },
+  }
+
+  app.get('/api/projects/:id/docs/:docType', async (req, reply) => {
+    const { id, docType } = req.params as { id: string; docType: string }
+    const docConfig = docTypeMap[docType]
+    if (!docConfig) return reply.code(400).send({ error: 'Invalid docType — must be "product" or "engineering"' })
+
     const project = await col().findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
     if (project.workingDirectory) {
       try {
-        const content = await readFile(join(project.workingDirectory, 'PRODUCT.md'), 'utf-8')
-        return { context: content, source: 'file' }
+        const content = await readFile(join(project.workingDirectory, docConfig.filename), 'utf-8')
+        return { content, source: 'file', wordCount: content.split(/\s+/).filter(Boolean).length }
       } catch {
-        return { context: '', source: 'file' }
+        return { content: '', source: 'file', wordCount: 0 }
       }
     }
 
-    return { context: project.context ?? '', source: 'db' }
+    const content = (project[docConfig.dbField] as string) ?? ''
+    return { content, source: 'db', wordCount: content.split(/\s+/).filter(Boolean).length }
   })
 
-  app.put('/api/projects/:id/context', async (req, reply) => {
-    const { id } = req.params as { id: string }
-    const { context } = req.body as { context: string }
+  app.put('/api/projects/:id/docs/:docType', async (req, reply) => {
+    const { id, docType } = req.params as { id: string; docType: string }
+    const docConfig = docTypeMap[docType]
+    if (!docConfig) return reply.code(400).send({ error: 'Invalid docType — must be "product" or "engineering"' })
+
+    const { content } = req.body as { content: string }
     const project = await col().findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
     if (project.workingDirectory) {
-      await writeFile(join(project.workingDirectory, 'PRODUCT.md'), context, 'utf-8')
+      await writeFile(join(project.workingDirectory, docConfig.filename), content, 'utf-8')
     } else {
-      await col().updateOne({ id }, { $set: { context, updatedAt: new Date().toISOString() } })
+      await col().updateOne({ id }, { $set: { [docConfig.dbField]: content, updatedAt: new Date().toISOString() } })
     }
 
     return { ok: true }
