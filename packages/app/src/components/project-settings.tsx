@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams, useNavigate } from '@tanstack/react-router'
-import { projectsApi, serverApi, ticketsApi } from '../api.js'
+import { projectsApi, projectContextApi, serverApi, ticketsApi } from '../api.js'
 import type { TicketInfo } from '../api.js'
 
 export function ProjectSettings() {
@@ -52,6 +52,7 @@ export function ProjectSettings() {
       </div>
 
       <div className="flex-1 overflow-y-auto p-6 space-y-6 max-w-2xl">
+        <ProjectContextEditor projectId={params.projectId} />
         <div>
           <label className="block text-sm font-medium text-gray-300 mb-1">Project Name</label>
           <input
@@ -121,6 +122,67 @@ export function ProjectSettings() {
           </button>
         </div>
       </div>
+    </div>
+  )
+}
+
+function ProjectContextEditor({ projectId }: { projectId: string }) {
+  const [contextText, setContextText] = useState('')
+  const [dirty, setDirty] = useState(false)
+
+  const { data: contextData } = useQuery({
+    queryKey: ['project-context', projectId],
+    queryFn: () => projectContextApi.get(projectId),
+  })
+
+  useEffect(() => {
+    if (contextData) {
+      setContextText(contextData.context)
+      setDirty(false)
+    }
+  }, [contextData])
+
+  const saveMutation = useMutation({
+    mutationFn: () => projectContextApi.set(projectId, contextText),
+    onSuccess: () => setDirty(false),
+  })
+
+  return (
+    <div className="border border-gray-700 rounded-lg p-4 space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-medium text-gray-200">Project Context</h3>
+        <div className="flex items-center gap-2">
+          {contextData && (
+            <span className="text-xs text-gray-500">
+              {contextData.source === 'file' ? 'PRODUCT.md' : 'database'}
+            </span>
+          )}
+          {dirty && (
+            <button
+              onClick={() => saveMutation.mutate()}
+              disabled={saveMutation.isPending}
+              className="px-3 py-1 bg-blue-600 text-white rounded text-xs font-medium hover:bg-blue-500 disabled:opacity-50"
+            >
+              {saveMutation.isPending ? 'Saving...' : 'Save'}
+            </button>
+          )}
+        </div>
+      </div>
+      <textarea
+        value={contextText}
+        onChange={(e) => {
+          setContextText(e.target.value)
+          setDirty(true)
+        }}
+        placeholder="Markdown context injected into every thread's system prompt..."
+        rows={16}
+        className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-sm text-gray-200 font-mono resize-y focus:outline-none focus:border-blue-500 placeholder-gray-500"
+      />
+      <p className="text-xs text-gray-500">
+        {contextData?.source === 'file'
+          ? 'Reads/writes PRODUCT.md in the working directory.'
+          : 'Stored in the database. Set a working directory to sync with PRODUCT.md instead.'}
+      </p>
     </div>
   )
 }

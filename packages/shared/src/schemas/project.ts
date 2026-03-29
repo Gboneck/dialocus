@@ -7,6 +7,7 @@ export const ProjectSchema = z.object({
   fePort: z.number().int().min(1).max(65535).optional(),
   bePort: z.number().int().min(1).max(65535).optional(),
   defaultContextIds: z.array(z.string().uuid()).default([]),
+  context: z.string().default(''),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 })
@@ -29,6 +30,7 @@ export const UpdateProjectSchema = z.object({
   fePort: z.number().int().min(1).max(65535).nullable().optional(),
   bePort: z.number().int().min(1).max(65535).nullable().optional(),
   defaultContextIds: z.array(z.string().uuid()).optional(),
+  context: z.string().optional(),
 })
 
 export type UpdateProjectInput = z.infer<typeof UpdateProjectSchema>

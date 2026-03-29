@@ -33,6 +33,22 @@ export const projectsApi = {
     fetchJSON<void>(`${BASE}/projects/${id}`, { method: 'DELETE' }),
 }
 
+// Project Context
+export interface ProjectContextResponse {
+  context: string
+  source: 'file' | 'db'
+}
+
+export const projectContextApi = {
+  get: (projectId: string) =>
+    fetchJSON<ProjectContextResponse>(`${BASE}/projects/${projectId}/context`),
+  set: (projectId: string, context: string) =>
+    fetchJSON<{ ok: boolean }>(`${BASE}/projects/${projectId}/context`, {
+      method: 'PUT',
+      body: JSON.stringify({ context }),
+    }),
+}
+
 // Threads
 export const threadsApi = {
   list: (projectId: string) => fetchJSON<Thread[]>(`${BASE}/projects/${projectId}/threads`),
