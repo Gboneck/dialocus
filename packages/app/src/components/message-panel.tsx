@@ -1,9 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
-import { messagesApi } from '../api.js'
+import { threadsApi, chatApi } from '../api.js'
 import { MessageFeed } from './message-feed.js'
 import { Composer } from './composer.js'
-import { ThreadSettings } from './thread-settings.js'
 import { useState } from 'react'
 import type { Message } from '@dialocus/shared'
 
@@ -13,39 +12,33 @@ export function MessagePanel() {
   const [isStreaming, setIsStreaming] = useState(false)
   const [streamingContent, setStreamingContent] = useState('')
   const [streamError, setStreamError] = useState<string | null>(null)
-  const [showSettings, setShowSettings] = useState(false)
 
-  const { data: messages = [] } = useQuery({
-    queryKey: ['messages', params.threadId],
-    queryFn: () => messagesApi.list(params.threadId),
+  const { data: thread } = useQuery({
+    queryKey: ['thread', params.threadId],
+    queryFn: () => threadsApi.get(params.threadId),
     enabled: !!params.threadId,
   })
 
-  const handleSend = async (content: string, attachments?: Array<{ type: 'image'; path: string; mimeType: string }>) => {
+  const messages = thread?.messages ?? []
+
+  const handleSend = async (content: string) => {
     setIsStreaming(true)
     setStreamingContent('')
     setStreamError(null)
 
-    // Optimistic user message — appears instantly before the server responds
+    // Optimistic user message
     const optimisticMessage: Message = {
-      id: crypto.randomUUID(),
-      threadId: params.threadId,
       role: 'user',
       content,
-      attachments: [],
-      createdAt: new Date().toISOString(),
+      timestamp: new Date().toISOString(),
     }
-    queryClient.setQueryData<Message[]>(
-      ['messages', params.threadId],
-      (old) => [...(old ?? []), optimisticMessage],
+    queryClient.setQueryData(
+      ['thread', params.threadId],
+      (old: any) => old ? { ...old, messages: [...(old.messages ?? []), optimisticMessage] } : old,
     )
 
     try {
-      const response = await messagesApi.send(params.threadId, {
-        content,
-        attachments: attachments && attachments.length > 0 ? attachments : undefined,
-      })
-
+      const response = await chatApi.send(params.threadId, { content })
       const reader = response.body?.getReader()
       const decoder = new TextDecoder()
 
@@ -79,8 +72,8 @@ export function MessagePanel() {
         }
       }
 
-      // Refresh messages after stream completes
-      queryClient.invalidateQueries({ queryKey: ['messages', params.threadId] })
+      // Refresh thread after stream completes to get stored messages
+      queryClient.invalidateQueries({ queryKey: ['thread', params.threadId] })
     } finally {
       setIsStreaming(false)
       setStreamingContent('')
@@ -89,37 +82,25 @@ export function MessagePanel() {
 
   const isEmpty = messages.length === 0 && !isStreaming
 
-  // Gear icon button
-  const gearButton = (
+  // Mode indicator
+  const modeIndicator = thread ? (
     <div className="absolute top-3 right-3 z-10">
-      <button
-        onClick={() => setShowSettings(!showSettings)}
-        className={`p-1.5 rounded transition-colors ${
-          showSettings
-            ? 'text-white bg-gray-700'
-            : 'text-gray-500 hover:text-gray-300'
+      <span
+        className={`text-xs px-2 py-1 rounded ${
+          thread.mode === 'engineer'
+            ? 'bg-green-500/20 text-green-400'
+            : 'bg-purple-500/20 text-purple-400'
         }`}
-        title="Thread settings"
       >
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M6.86 1.45a1.14 1.14 0 0 1 2.28 0l.1.66a.86.86 0 0 0 1.28.56l.56-.36a1.14 1.14 0 0 1 1.62 1.14l-.16.66a.86.86 0 0 0 .84 1.04h.68a1.14 1.14 0 0 1 .8 1.96l-.52.42a.86.86 0 0 0 0 1.34l.52.42a1.14 1.14 0 0 1-.8 1.96h-.68a.86.86 0 0 0-.84 1.04l.16.66a1.14 1.14 0 0 1-1.62 1.14l-.56-.36a.86.86 0 0 0-1.28.56l-.1.66a1.14 1.14 0 0 1-2.28 0l-.1-.66a.86.86 0 0 0-1.28-.56l-.56.36a1.14 1.14 0 0 1-1.62-1.14l.16-.66a.86.86 0 0 0-.84-1.04H2.06a1.14 1.14 0 0 1-.8-1.96l.52-.42a.86.86 0 0 0 0-1.34l-.52-.42a1.14 1.14 0 0 1 .8-1.96h.56a.86.86 0 0 0 .84-1.04l-.16-.66A1.14 1.14 0 0 1 4.92 2.3l.56.36a.86.86 0 0 0 1.28-.56l.1-.66Z" />
-          <circle cx="8" cy="8" r="2.5" />
-        </svg>
-      </button>
+        {thread.mode === 'engineer' ? 'Engineer' : 'Product Design'}
+      </span>
     </div>
-  )
+  ) : null
 
   if (isEmpty) {
     return (
       <div className="relative flex flex-col h-full">
-        {gearButton}
-        {showSettings && (
-          <ThreadSettings
-            threadId={params.threadId}
-            projectId={params.projectId}
-            onClose={() => setShowSettings(false)}
-          />
-        )}
+        {modeIndicator}
         <div className="flex flex-col items-center justify-center flex-1">
           <div className="w-full max-w-3xl">
             <Composer onSend={handleSend} disabled={isStreaming} />
@@ -131,14 +112,7 @@ export function MessagePanel() {
 
   return (
     <div className="relative flex flex-col h-full">
-      {gearButton}
-      {showSettings && (
-        <ThreadSettings
-          threadId={params.threadId}
-          projectId={params.projectId}
-          onClose={() => setShowSettings(false)}
-        />
-      )}
+      {modeIndicator}
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-3xl mx-auto h-full flex flex-col">
           <MessageFeed messages={messages} streamingContent={streamingContent} isStreaming={isStreaming} streamError={streamError} />

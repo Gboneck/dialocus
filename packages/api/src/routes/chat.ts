@@ -1,0 +1,296 @@
+import type { FastifyInstance } from 'fastify'
+import { spawn } from 'child_process'
+import type { ChildProcess } from 'child_process'
+import { SendMessageSchema } from '@dialocus/shared'
+import type { Mode, Message } from '@dialocus/shared'
+import { getDb } from '../db.js'
+
+// Track active processes so we can clean up on shutdown
+const activeProcesses = new Set<ChildProcess>()
+
+function buildClaudeArgs({ message, mode, sessionId }: {
+  message: string
+  mode: Mode
+  sessionId: string | null
+}): string[] {
+  const args: string[] = [
+    '-p', message,
+    '--output-format', 'stream-json',
+    '--verbose',
+  ]
+
+  if (sessionId) {
+    args.push('--resume', sessionId)
+  }
+
+  // Mode-based tool restrictions
+  if (mode === 'engineer') {
+    args.push('--permission-mode', 'bypassPermissions')
+    args.push('--allowedTools', 'Read,Edit,Write,Bash,Glob,Grep')
+  } else {
+    // product-design: read-only tools
+    args.push('--allowedTools', 'Read,Glob,Grep,Bash')
+  }
+
+  // Append system prompt based on mode
+  const modePrompt = mode === 'engineer'
+    ? 'You are in Engineer mode. You have full access to read, write, and execute code. Produce code changes as needed.'
+    : 'You are in Product Design mode. You have read-only access to the codebase. Produce specs, decisions, and analysis — do not write code.'
+  args.push('--append-system-prompt', modePrompt)
+
+  return args
+}
+
+function buildRecoveryPrompt({ messages }: { messages: Message[] }): string {
+  const lines = messages.map((m) => {
+    const prefix = m.role === 'user' ? 'User' : 'Assistant'
+    return `${prefix}: ${m.content}`
+  })
+  return `Here is the conversation history so far:\n\n${lines.join('\n\n')}\n\nPlease continue from where we left off.`
+}
+
+export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
+  app.post('/api/threads/:id/messages', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const input = SendMessageSchema.parse(req.body)
+
+    const thread = await getDb().collection('threads').findOne({ id })
+    if (!thread) return reply.code(404).send({ error: 'Thread not found' })
+
+    const project = await getDb().collection('projects').findOne({ id: thread.projectId })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const mode = thread.mode as Mode
+    const cwd = project.directory as string
+
+    // Store user message
+    const userMessage: Message = {
+      role: 'user',
+      content: input.content,
+      timestamp: new Date().toISOString(),
+    }
+    await getDb().collection('threads').updateOne(
+      { id },
+      {
+        $push: { messages: userMessage } as any,
+        $set: { updatedAt: new Date().toISOString() },
+      },
+    )
+
+    // Set up SSE
+    reply.raw.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    })
+
+    reply.raw.write(`event: user-message\ndata: ${JSON.stringify(userMessage)}\n\n`)
+
+    // Spawn claude CLI
+    const sessionId = thread.claudeSessionId as string | null
+    const args = buildClaudeArgs({ message: input.content, mode, sessionId })
+
+    const spawnClaude = ({ cliArgs, isRecovery }: { cliArgs: string[]; isRecovery: boolean }) => {
+      return new Promise<void>((resolve) => {
+        const child = spawn('claude', cliArgs, {
+          cwd,
+          stdio: ['pipe', 'pipe', 'pipe'],
+          env: { ...process.env },
+        })
+        activeProcesses.add(child)
+
+        let buffer = ''
+        let fullAssistantText = ''
+        let newSessionId: string | null = null
+        let resumeFailed = false
+
+        child.stdout?.on('data', (data: Buffer) => {
+          buffer += data.toString()
+          const lines = buffer.split('\n')
+          buffer = lines.pop() ?? ''
+
+          for (const line of lines) {
+            if (!line.trim()) continue
+            try {
+              const event = JSON.parse(line)
+              handleStreamEvent({
+                event,
+                reply: reply.raw,
+                onText: (text) => { fullAssistantText += text },
+                onSessionId: (sid) => { newSessionId = sid },
+                onResumeFailed: () => { resumeFailed = true },
+              })
+            } catch {
+              // Not valid JSON, skip
+            }
+          }
+        })
+
+        child.stderr?.on('data', (data: Buffer) => {
+          const text = data.toString()
+          console.error(`[claude stderr] ${text}`)
+          // Check for resume failure indicators
+          if (text.includes('session') && (text.includes('not found') || text.includes('error'))) {
+            resumeFailed = true
+          }
+        })
+
+        child.on('close', async (code) => {
+          activeProcesses.delete(child)
+
+          // Process remaining buffer
+          if (buffer.trim()) {
+            try {
+              const event = JSON.parse(buffer)
+              handleStreamEvent({
+                event,
+                reply: reply.raw,
+                onText: (text) => { fullAssistantText += text },
+                onSessionId: (sid) => { newSessionId = sid },
+                onResumeFailed: () => { resumeFailed = true },
+              })
+            } catch { /* ignore */ }
+          }
+
+          // Session recovery: if resume failed and this isn't already a recovery attempt
+          if (resumeFailed && !isRecovery && sessionId) {
+            console.log(`Session resume failed for thread ${id}, attempting recovery...`)
+            const freshThread = await getDb().collection('threads').findOne({ id })
+            const messages = (freshThread?.messages ?? []) as Message[]
+            const recoveryPrompt = buildRecoveryPrompt({ messages })
+            const recoveryArgs = buildClaudeArgs({ message: recoveryPrompt, mode, sessionId: null })
+            spawnClaude({ cliArgs: recoveryArgs, isRecovery: true }).then(resolve)
+            return
+          }
+
+          // Store assistant message if we got content
+          if (fullAssistantText) {
+            const assistantMessage: Message = {
+              role: 'assistant',
+              content: fullAssistantText,
+              timestamp: new Date().toISOString(),
+            }
+            await getDb().collection('threads').updateOne(
+              { id },
+              {
+                $push: { messages: assistantMessage } as any,
+                $set: {
+                  updatedAt: new Date().toISOString(),
+                  ...(newSessionId ? { claudeSessionId: newSessionId } : {}),
+                },
+              },
+            )
+            reply.raw.write(`event: assistant-message\ndata: ${JSON.stringify(assistantMessage)}\n\n`)
+          } else if (newSessionId) {
+            // Update session ID even if no content
+            await getDb().collection('threads').updateOne(
+              { id },
+              { $set: { claudeSessionId: newSessionId, updatedAt: new Date().toISOString() } },
+            )
+          }
+
+          if (code !== 0 && !resumeFailed) {
+            reply.raw.write(`event: error\ndata: ${JSON.stringify({ error: `Claude exited with code ${code}` })}\n\n`)
+          }
+
+          reply.raw.write(`event: done\ndata: {}\n\n`)
+          reply.raw.end()
+          resolve()
+        })
+
+        child.on('error', (err) => {
+          activeProcesses.delete(child)
+          reply.raw.write(`event: error\ndata: ${JSON.stringify({ error: err.message })}\n\n`)
+          reply.raw.write(`event: done\ndata: {}\n\n`)
+          reply.raw.end()
+          resolve()
+        })
+
+        // Handle client disconnect
+        req.raw.on('close', () => {
+          if (!child.killed) {
+            child.kill('SIGTERM')
+          }
+        })
+      })
+    }
+
+    await spawnClaude({ cliArgs: args, isRecovery: false })
+  })
+}
+
+function handleStreamEvent({ event, reply, onText, onSessionId, onResumeFailed }: {
+  event: any
+  reply: any
+  onText: (text: string) => void
+  onSessionId: (sid: string) => void
+  onResumeFailed: () => void
+}): void {
+  // stream-json format from Claude CLI
+  // Events have a type field: "system", "assistant", "result", etc.
+
+  if (event.type === 'system' && event.session_id) {
+    onSessionId(event.session_id)
+  }
+
+  // Content block with text
+  if (event.type === 'assistant' && event.message) {
+    // Full message events
+    const content = event.message.content
+    if (Array.isArray(content)) {
+      for (const block of content) {
+        if (block.type === 'text' && block.text) {
+          onText(block.text)
+          reply.write(`event: assistant-chunk\ndata: ${JSON.stringify({ content: block.text })}\n\n`)
+        }
+      }
+    }
+  }
+
+  // Content block delta (streaming partial text)
+  if (event.type === 'content_block_delta') {
+    const delta = event.delta
+    if (delta?.type === 'text_delta' && delta.text) {
+      onText(delta.text)
+      reply.write(`event: assistant-chunk\ndata: ${JSON.stringify({ content: delta.text })}\n\n`)
+    }
+  }
+
+  // Partial message content (--include-partial-messages)
+  if (event.type === 'assistant' && event.partial) {
+    const content = event.message?.content
+    if (Array.isArray(content)) {
+      // For partial messages, we get the full accumulated text each time
+      // We only want to send the delta, so we track this outside
+      // For simplicity, just relay the latest text block
+    }
+  }
+
+  // Error events
+  if (event.type === 'error') {
+    const msg = event.error?.message ?? event.message ?? 'Unknown error'
+    reply.write(`event: error\ndata: ${JSON.stringify({ error: msg })}\n\n`)
+    if (msg.includes('session') && (msg.includes('not found') || msg.includes('expired'))) {
+      onResumeFailed()
+    }
+  }
+
+  // Result event (final)
+  if (event.type === 'result') {
+    if (event.session_id) {
+      onSessionId(event.session_id)
+    }
+    // result.result contains the final text
+    if (event.result) {
+      onText(event.result)
+      reply.write(`event: assistant-chunk\ndata: ${JSON.stringify({ content: event.result })}\n\n`)
+    }
+  }
+}
+
+export function stopAllChatProcesses(): void {
+  for (const proc of activeProcesses) {
+    if (!proc.killed) proc.kill('SIGTERM')
+  }
+  activeProcesses.clear()
+}

@@ -20,8 +20,8 @@ export function MessageFeed({ messages, streamingContent, isStreaming, streamErr
     <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
       {messages
         .filter((m) => m.role === 'user' || m.content)
-        .map((message) => (
-          <MessageBubble key={message.id} message={message} />
+        .map((message, i) => (
+          <MessageBubble key={i} message={message} />
         ))}
 
       {isStreaming && streamingContent && (
@@ -89,20 +89,6 @@ function MessageBubble({ message }: { message: Message }) {
             <ReactMarkdown>{message.content}</ReactMarkdown>
           </div>
         )}
-
-        {/* Image attachments */}
-        {message.attachments?.map((att, i) => (
-          <div key={i} className="mt-2">
-            <img
-              src={`/api/file?path=${encodeURIComponent(att.path)}`}
-              alt="attachment"
-              className="max-w-full rounded"
-              onError={(e) => {
-                (e.target as HTMLImageElement).style.display = 'none'
-              }}
-            />
-          </div>
-        ))}
       </div>
     </div>
   )

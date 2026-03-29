@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams, useNavigate } from '@tanstack/react-router'
-import { threadsApi, contextsApi } from '../api.js'
+import { threadsApi } from '../api.js'
+import type { Mode } from '@dialocus/shared'
 
 export function ThreadSetupForm() {
   const params = useParams({ strict: false }) as { projectId: string }
@@ -9,19 +10,13 @@ export function ThreadSetupForm() {
   const queryClient = useQueryClient()
 
   const [title, setTitle] = useState('')
-  const [selectedContextIds, setSelectedContextIds] = useState<string[]>([])
-  const [contextSearch, setContextSearch] = useState('')
-
-  const { data: allContexts = [] } = useQuery({
-    queryKey: ['contexts'],
-    queryFn: () => contextsApi.list(),
-  })
+  const [mode, setMode] = useState<Mode>('engineer')
 
   const createMutation = useMutation({
     mutationFn: () =>
       threadsApi.create(params.projectId, {
         title: title.trim(),
-        contextIds: selectedContextIds.length > 0 ? selectedContextIds : undefined,
+        mode,
       }),
     onSuccess: (thread) => {
       queryClient.invalidateQueries({ queryKey: ['threads', params.projectId] })
@@ -31,16 +26,6 @@ export function ThreadSetupForm() {
       })
     },
   })
-
-  function toggleContext(id: string) {
-    setSelectedContextIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    )
-  }
-
-  const filteredContexts = allContexts.filter(
-    (c) => !contextSearch || c.title.toLowerCase().includes(contextSearch.toLowerCase()),
-  )
 
   const canSubmit = title.trim().length > 0 && !createMutation.isPending
 
@@ -66,46 +51,34 @@ export function ThreadSetupForm() {
             autoFocus
           />
 
-          {/* Context selection */}
-          <div className="mt-8">
-            <label className="block text-sm text-gray-300 mb-1.5">
-              Contexts
-              {selectedContextIds.length > 0 && (
-                <span className="ml-2 text-xs text-blue-400">
-                  {selectedContextIds.length} selected
-                </span>
-              )}
-            </label>
-
-            <input
-              type="text"
-              value={contextSearch}
-              onChange={(e) => setContextSearch(e.target.value)}
-              placeholder="Search contexts..."
-              className="w-full bg-transparent border border-gray-600 rounded-md px-3 py-2 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-blue-500 mb-3"
-            />
-
-            <div className="max-h-48 overflow-y-auto space-y-0.5">
-              {filteredContexts.map((ctx) => (
-                <label
-                  key={ctx.id}
-                  className="flex items-center gap-2.5 px-2 py-1.5 rounded hover:bg-gray-700/50 cursor-pointer"
-                >
-                  <input
-                    type="checkbox"
-                    checked={selectedContextIds.includes(ctx.id)}
-                    onChange={() => toggleContext(ctx.id)}
-                    className="rounded border-gray-500"
-                  />
-                  <span className="text-sm text-gray-200">{ctx.title}</span>
-                </label>
-              ))}
-              {filteredContexts.length === 0 && allContexts.length > 0 && (
-                <p className="text-sm text-gray-500 py-2 px-2">No contexts match your search</p>
-              )}
-              {allContexts.length === 0 && (
-                <p className="text-sm text-gray-500 py-2 px-2">No contexts created yet</p>
-              )}
+          {/* Mode selection */}
+          <div className="mt-6">
+            <label className="block text-sm text-gray-300 mb-2">Mode</label>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setMode('engineer')}
+                className={`flex-1 px-4 py-3 rounded-md border text-sm font-medium transition-colors ${
+                  mode === 'engineer'
+                    ? 'border-green-500 bg-green-500/10 text-green-400'
+                    : 'border-gray-600 text-gray-400 hover:border-gray-500'
+                }`}
+              >
+                <div className="font-medium">Engineer</div>
+                <div className="text-xs mt-1 opacity-70">Full tools — read, write, execute</div>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMode('product-design')}
+                className={`flex-1 px-4 py-3 rounded-md border text-sm font-medium transition-colors ${
+                  mode === 'product-design'
+                    ? 'border-purple-500 bg-purple-500/10 text-purple-400'
+                    : 'border-gray-600 text-gray-400 hover:border-gray-500'
+                }`}
+              >
+                <div className="font-medium">Product Design</div>
+                <div className="text-xs mt-1 opacity-70">Read-only — specs and decisions</div>
+              </button>
             </div>
           </div>
 

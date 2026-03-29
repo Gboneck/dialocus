@@ -1,10 +1,7 @@
 import { Outlet, Link } from '@tanstack/react-router'
 import { ProjectSidebar } from './components/project-sidebar.js'
-import { useScreenshotWatcher } from './hooks/use-screenshot-watcher.js'
 
 export function App() {
-  useScreenshotWatcher()
-
   return (
     <div className="flex h-full">
       {/* Sidebar */}
@@ -13,14 +10,9 @@ export function App() {
           <Link to="/" className="text-lg font-bold text-white hover:text-gray-300">
             Dialocus
           </Link>
-          <div className="flex gap-2">
-            <Link to="/contexts" className="text-xs text-gray-400 hover:text-white px-2 py-1 rounded bg-gray-700">
-              Contexts
-            </Link>
-            <Link to="/settings" className="text-xs text-gray-400 hover:text-white px-2 py-1 rounded bg-gray-700">
-              Settings
-            </Link>
-          </div>
+          <Link to="/settings" className="text-xs text-gray-400 hover:text-white px-2 py-1 rounded bg-gray-700">
+            Settings
+          </Link>
         </div>
         <ProjectSidebar />
       </div>

@@ -1,12 +1,23 @@
 import { z } from 'zod'
 
+export const ModeSchema = z.enum(['engineer', 'product-design'])
+export type Mode = z.infer<typeof ModeSchema>
+
+export const MessageSchema = z.object({
+  role: z.enum(['user', 'assistant']),
+  content: z.string(),
+  timestamp: z.string().datetime(),
+})
+
+export type Message = z.infer<typeof MessageSchema>
+
 export const ThreadSchema = z.object({
   id: z.string().uuid(),
   projectId: z.string().uuid(),
+  mode: ModeSchema,
   title: z.string().min(1),
-  engineerMode: z.boolean().default(false),
-  contextIds: z.array(z.string().uuid()).default([]),
-  compressedMemory: z.string().nullable().default(null),
+  claudeSessionId: z.string().nullable().default(null),
+  messages: z.array(MessageSchema).default([]),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 })
@@ -14,16 +25,14 @@ export const ThreadSchema = z.object({
 export type Thread = z.infer<typeof ThreadSchema>
 
 export const CreateThreadSchema = z.object({
+  mode: ModeSchema,
   title: z.string().min(1),
-  contextIds: z.array(z.string().uuid()).optional(),
 })
 
 export type CreateThreadInput = z.infer<typeof CreateThreadSchema>
 
-export const UpdateThreadSchema = z.object({
-  title: z.string().min(1).optional(),
-  engineerMode: z.boolean().optional(),
-  contextIds: z.array(z.string().uuid()).optional(),
+export const SendMessageSchema = z.object({
+  content: z.string().min(1),
 })
 
-export type UpdateThreadInput = z.infer<typeof UpdateThreadSchema>
+export type SendMessageInput = z.infer<typeof SendMessageSchema>

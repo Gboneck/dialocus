@@ -1,5 +1,3 @@
 export * from './schemas/project.js'
-export * from './schemas/context.js'
 export * from './schemas/thread.js'
-export * from './schemas/message.js'
-export * from './schemas/provider.js'
+export * from './schemas/global-config.js'

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { v4 as uuid } from 'uuid'
-import { CreateThreadSchema, UpdateThreadSchema } from '@dialocus/shared'
+import { CreateThreadSchema } from '@dialocus/shared'
 import { getDb } from '../db.js'
 
 function col() {
@@ -17,10 +17,10 @@ export function registerThreadRoutes({ app }: { app: FastifyInstance }): void {
     const thread = {
       id: uuid(),
       projectId,
+      mode: input.mode,
       title: input.title,
-      engineerMode: false,
-      contextIds: input.contextIds ?? [],
-      compressedMemory: null,
+      claudeSessionId: null,
+      messages: [],
       createdAt: now,
       updatedAt: now,
     }
@@ -42,35 +42,10 @@ export function registerThreadRoutes({ app }: { app: FastifyInstance }): void {
     return t
   })
 
-  app.put('/api/threads/:id', async (req, reply) => {
-    const { id } = req.params as { id: string }
-    const input = UpdateThreadSchema.parse(req.body)
-
-    // If enabling engineer mode, verify project has working directory
-    if (input.engineerMode === true) {
-      const thread = await col().findOne({ id })
-      if (!thread) return reply.code(404).send({ error: 'Thread not found' })
-      const project = await getDb().collection('projects').findOne({ id: thread.projectId })
-      if (!project?.workingDirectory) {
-        return reply.code(400).send({ error: 'Cannot enable engineer mode: project has no working directory' })
-      }
-    }
-
-    const result = await col().findOneAndUpdate(
-      { id },
-      { $set: { ...input, updatedAt: new Date().toISOString() } },
-      { returnDocument: 'after' },
-    )
-    if (!result) return reply.code(404).send({ error: 'Thread not found' })
-    const { _id, ...t } = result
-    return t
-  })
-
   app.delete('/api/threads/:id', async (req, reply) => {
     const { id } = req.params as { id: string }
     const result = await col().deleteOne({ id })
     if (result.deletedCount === 0) return reply.code(404).send({ error: 'Thread not found' })
-    await getDb().collection('messages').deleteMany({ threadId: id })
     return reply.code(204).send()
   })
 }
