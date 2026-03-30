@@ -78,7 +78,7 @@ export function ProjectSettings() {
 
   return (
     <div className="flex flex-col h-full">
-      <div className="px-4 py-3 border-b border-gray-700 bg-gray-800/50">
+      <div className="px-6 pt-6">
         <h2 className="text-lg font-semibold text-white">Project Settings</h2>
       </div>
 
@@ -108,23 +108,20 @@ export function ProjectSettings() {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className={`text-xs font-mono ${
-              wordCount >= 3000 ? 'text-red-400' : wordCount >= 2000 ? 'text-yellow-400' : 'text-green-400'
-            }`}>
-              {wordCount}w
-            </span>
-          </div>
-
           <textarea
             value={currentDoc}
             onChange={(e) => setCurrentDoc(e.target.value)}
             placeholder={activeTab === 'product'
               ? 'What the product is, decisions, current state...'
               : 'App-specific architecture, data models, API shape...'}
-            rows={16}
-            className="w-full border border-gray-600 rounded px-3 py-2 text-sm text-gray-200 font-mono resize-y focus:outline-none focus:border-blue-500 placeholder-gray-500"
+            className="w-full min-h-[60vh] bg-gray-900 border border-gray-700 rounded px-3 py-2 text-sm text-gray-200 font-mono resize-y focus:outline-none focus:border-blue-500 placeholder-gray-500"
           />
+
+          <span className={`text-xs font-mono ${
+            wordCount >= 3000 ? 'text-red-400' : wordCount >= 2000 ? 'text-yellow-400' : 'text-gray-500'
+          }`}>
+            {wordCount}w
+          </span>
 
           <button
             onClick={() => saveDocMutation.mutate()}
