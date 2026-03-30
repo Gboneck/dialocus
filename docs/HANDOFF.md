@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-022: Tickets subtab in project settings
+**Date:** 2026-03-29
+**Built:** Moved the ticket queue table and progress modal out of the Overview tab into its own "Tickets" subtab in project settings. Added 'tickets' to the SettingsTab type and a new tab button between Overview and Context. The Overview tab now only contains project name, directory, ports, dev server controls, and action buttons.
+**Files changed:**
+- `packages/app/src/components/project-settings.tsx` — added 'tickets' to SettingsTab type, added Tickets tab button, moved ticket queue and progress modal into new tickets tab block
+**Patterns/decisions:** Ticket-related queries (`ticketQueue`, `progressTicketId`, `progressData`) remain at component top level so they're available regardless of active tab. The progress modal renders inside the tickets tab block.
+**Gotchas:** None.
+---
+
 ## T-021: Add combined dev script to studio (divyer)
 **Date:** 2026-03-29
 **Built:** Added a combined `dev` script to studio's root `package.json` using `concurrently` to start both the Vite frontend (port 3010) and tsx backend (port 3011) simultaneously. Renamed existing `dev` to `dev:fe` and `dev:server` to `dev:be` for cross-repo consistency. Installed `concurrently` as a dev dependency.

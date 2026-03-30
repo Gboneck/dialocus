@@ -4,7 +4,7 @@ import { useParams, useNavigate } from '@tanstack/react-router'
 import { projectsApi } from '../api.js'
 import { MarkdownEditor } from './markdown-editor.js'
 
-type SettingsTab = 'overview' | 'context'
+type SettingsTab = 'overview' | 'tickets' | 'context'
 
 export function ProjectSettings() {
   const params = useParams({ strict: false }) as { projectId: string }
@@ -172,6 +172,16 @@ export function ProjectSettings() {
             Overview
           </button>
           <button
+            onClick={() => setSettingsTab('tickets')}
+            className={`px-3 py-1.5 text-sm font-medium rounded-t transition-colors ${
+              settingsTab === 'tickets'
+                ? 'text-white border-b-2 border-blue-500'
+                : 'text-gray-400 hover:text-gray-200'
+            }`}
+          >
+            Tickets
+          </button>
+          <button
             onClick={() => setSettingsTab('context')}
             className={`px-3 py-1.5 text-sm font-medium rounded-t transition-colors ${
               settingsTab === 'context'
@@ -291,6 +301,41 @@ export function ProjectSettings() {
               )}
             </div>
 
+            {/* Action buttons */}
+            <div className="flex gap-2 pt-2">
+              <button
+                onClick={() => updateMutation.mutate()}
+                disabled={!name.trim() || !directory.trim() || updateMutation.isPending}
+                className="px-4 py-2 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-500 disabled:opacity-50"
+              >
+                {updateMutation.isPending ? 'Saving...' : 'Save Settings'}
+              </button>
+              <button
+                onClick={() => syncMutation.mutate()}
+                disabled={syncMutation.isPending}
+                className="px-4 py-2 border border-gray-600 text-gray-300 rounded text-sm hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
+              >
+                {syncMutation.isPending ? 'Syncing...' : 'Sync CLAUDE.md'}
+              </button>
+              <button
+                onClick={() => navigate({ to: '/projects/$projectId', params: { projectId: params.projectId } })}
+                className="px-4 py-2 border border-gray-600 text-gray-300 rounded text-sm hover:border-gray-400 hover:text-white transition-colors"
+              >
+                Cancel
+              </button>
+            </div>
+
+            {updateMutation.isSuccess && (
+              <p className="text-sm text-green-400">Settings saved</p>
+            )}
+            {syncMutation.isSuccess && (
+              <p className="text-sm text-green-400">CLAUDE.md synced to project directory</p>
+            )}
+          </div>
+        )}
+
+        {settingsTab === 'tickets' && (
+          <div className="space-y-6">
             {/* Ticket Queue */}
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-2">Ticket Queue</label>
@@ -351,37 +396,6 @@ export function ProjectSettings() {
                   </div>
                 </div>
               </div>
-            )}
-
-            {/* Action buttons */}
-            <div className="flex gap-2 pt-2">
-              <button
-                onClick={() => updateMutation.mutate()}
-                disabled={!name.trim() || !directory.trim() || updateMutation.isPending}
-                className="px-4 py-2 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-500 disabled:opacity-50"
-              >
-                {updateMutation.isPending ? 'Saving...' : 'Save Settings'}
-              </button>
-              <button
-                onClick={() => syncMutation.mutate()}
-                disabled={syncMutation.isPending}
-                className="px-4 py-2 border border-gray-600 text-gray-300 rounded text-sm hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
-              >
-                {syncMutation.isPending ? 'Syncing...' : 'Sync CLAUDE.md'}
-              </button>
-              <button
-                onClick={() => navigate({ to: '/projects/$projectId', params: { projectId: params.projectId } })}
-                className="px-4 py-2 border border-gray-600 text-gray-300 rounded text-sm hover:border-gray-400 hover:text-white transition-colors"
-              >
-                Cancel
-              </button>
-            </div>
-
-            {updateMutation.isSuccess && (
-              <p className="text-sm text-green-400">Settings saved</p>
-            )}
-            {syncMutation.isSuccess && (
-              <p className="text-sm text-green-400">CLAUDE.md synced to project directory</p>
             )}
           </div>
         )}
