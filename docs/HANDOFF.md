@@ -2,6 +2,20 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-016: Sync run-tickets.sh to studio (divyer)
+**Date:** 2026-03-29
+**Built:** Set up ticket infrastructure in the studio repo. Copied the canonical `scripts/run-tickets.sh` from dialocus to `/Users/neal/workspace/studio/scripts/run-tickets.sh` verbatim. Renamed four existing ticket files to the T-NNN convention (T-001 through T-004) and reformatted `queue.txt` with the standard header. Verified the script is identical via diff and is executable.
+**Files changed:**
+- `/Users/neal/workspace/studio/scripts/run-tickets.sh` — created (verbatim copy from dialocus)
+- `/Users/neal/workspace/studio/docs/tickets/T-001-fix-sidebar-dual-active-tab.md` — renamed from `fix-sidebar-dual-active-tab.md`
+- `/Users/neal/workspace/studio/docs/tickets/T-002-temp-add-client-error-detail.md` — renamed from `temp-add-client-error-detail.md`
+- `/Users/neal/workspace/studio/docs/tickets/T-003-sentry-error-tracking.md` — renamed from `sentry-error-tracking.md`
+- `/Users/neal/workspace/studio/docs/tickets/T-004-remove-in-session-asset-submission.md` — renamed from `remove-in-session-asset-submission.md`
+- `/Users/neal/workspace/studio/docs/tickets/queue.txt` — reformatted with standard header and T-NNN filenames
+**Patterns/decisions:** Ticket files were untracked in studio's git, so plain `mv` was used instead of `git mv`. Verbatim copy of run-tickets.sh, no modifications.
+**Gotchas:** None.
+---
+
 ## T-015: Sync run-tickets.sh to pactful
 **Date:** 2026-03-29
 **Built:** Copied the canonical `scripts/run-tickets.sh` from dialocus to `/Users/neal/workspace/pactful/scripts/run-tickets.sh` verbatim. Verified the file is executable and that `docs/tickets/queue.txt` in pactful already existed with the standard header. Files confirmed identical via diff.
