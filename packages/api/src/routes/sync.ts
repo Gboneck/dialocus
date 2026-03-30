@@ -55,7 +55,7 @@ async function readFileOrEmpty({ path }: { path: string }): Promise<string> {
 
 async function syncProject({ projectId, config }: { projectId: string; config: GlobalConfig }): Promise<boolean> {
   const project = await getDb().collection('projects').findOne({ id: projectId })
-  if (!project?.directory) return false
+  if (!project?.workingDirectory && !project?.directory) return false
 
   const dir = (project.workingDirectory ?? project.directory) as string
 
