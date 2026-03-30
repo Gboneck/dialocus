@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-020: Add combined dev script to pactful
+**Date:** 2026-03-29
+**Built:** Added a combined `dev` script to pactful's root `package.json` using `concurrently` to start both the Vite frontend (port 3040) and tsx backend (port 3041) simultaneously. Added standardized `dev:fe` and `dev:be` script names while keeping existing `dev:app` and `dev:api` as aliases. Installed `concurrently` as a dev dependency.
+**Files changed:**
+- `/Users/neal/workspace/pactful/package.json` — added `dev`, `dev:fe`, `dev:be` scripts; added `concurrently` to devDependencies
+**Patterns/decisions:** Used `-k` flag to kill all processes when one exits, `-n fe,be` and `-c cyan,yellow` for colored labeled output. Script naming (`dev:fe`/`dev:be`) matches the convention used across other repos. Kept `dev:app`/`dev:api` aliases for backward compatibility.
+**Gotchas:** Root-level `tsc --noEmit` has pre-existing JSX config errors in the app package (not related to this change). Per-package typecheck passes clean.
+---
+
 ## T-019: Add combined dev script to quickcam
 **Date:** 2026-03-29
 **Built:** Added a combined `dev` script to quickcam's root `package.json` using `pnpm --parallel -r run dev` to start both the Vite frontend (port 3070) and tsx backend (port 3071) simultaneously. Added standardized `dev:fe` and `dev:be` script names while keeping existing `dev:app` and `dev:api` as aliases. No new dependencies needed — pnpm's `--parallel` flag handles concurrency.
