@@ -46,14 +46,6 @@ function buildClaudeArgs({ message, mode, sessionId }: {
     args.push('--resume', sessionId)
   }
 
-  // Mode-based tool restrictions
-  if (mode === 'tech-lead') {
-    args.push('--allowedTools', 'Read,Glob,Grep,Bash')
-  } else {
-    // product-design: read-only tools
-    args.push('--allowedTools', 'Read,Glob,Grep,Bash')
-  }
-
   // Mode-specific system prompt
   const modePrompt = mode === 'tech-lead'
     ? 'You are in Tech Lead mode. You have read access to the full codebase. Read files as needed to answer questions and write precise specs.'
