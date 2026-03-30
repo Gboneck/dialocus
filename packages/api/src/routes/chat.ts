@@ -103,6 +103,7 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
         let fullAssistantText = ''
         let newSessionId: string | null = null
         let resumeFailed = false
+        let receivedDeltas = false
 
         child.stdout?.on('data', (data: Buffer) => {
           buffer += data.toString()
@@ -117,8 +118,10 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
                 event,
                 reply: reply.raw,
                 onText: (text) => { fullAssistantText += text },
+                onFullText: (text) => { if (!receivedDeltas) fullAssistantText = text },
                 onSessionId: (sid) => { newSessionId = sid },
                 onResumeFailed: () => { resumeFailed = true },
+                onDelta: () => { receivedDeltas = true },
               })
             } catch {
               // Not valid JSON, skip
@@ -146,8 +149,10 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
                 event,
                 reply: reply.raw,
                 onText: (text) => { fullAssistantText += text },
+                onFullText: (text) => { if (!receivedDeltas) fullAssistantText = text },
                 onSessionId: (sid) => { newSessionId = sid },
                 onResumeFailed: () => { resumeFailed = true },
+                onDelta: () => { receivedDeltas = true },
               })
             } catch { /* ignore */ }
           }
@@ -219,12 +224,14 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
   })
 }
 
-function handleStreamEvent({ event, reply, onText, onSessionId, onResumeFailed }: {
+function handleStreamEvent({ event, reply, onText, onFullText, onSessionId, onResumeFailed, onDelta }: {
   event: any
   reply: any
   onText: (text: string) => void
+  onFullText: (text: string) => void
   onSessionId: (sid: string) => void
   onResumeFailed: () => void
+  onDelta: () => void
 }): void {
   // stream-json format from Claude CLI
   // Events have a type field: "system", "assistant", "result", etc.
@@ -233,36 +240,27 @@ function handleStreamEvent({ event, reply, onText, onSessionId, onResumeFailed }
     onSessionId(event.session_id)
   }
 
-  // Content block with text
-  if (event.type === 'assistant' && event.message) {
-    // Full message events
-    const content = event.message.content
-    if (Array.isArray(content)) {
-      for (const block of content) {
-        if (block.type === 'text' && block.text) {
-          onText(block.text)
-          reply.write(`event: assistant-chunk\ndata: ${JSON.stringify({ content: block.text })}\n\n`)
-        }
-      }
-    }
-  }
-
-  // Content block delta (streaming partial text)
+  // Content block delta (streaming partial text) — primary source of streamed text
   if (event.type === 'content_block_delta') {
     const delta = event.delta
     if (delta?.type === 'text_delta' && delta.text) {
+      onDelta()
       onText(delta.text)
       reply.write(`event: assistant-chunk\ndata: ${JSON.stringify({ content: delta.text })}\n\n`)
     }
   }
 
-  // Partial message content (--include-partial-messages)
-  if (event.type === 'assistant' && event.partial) {
-    const content = event.message?.content
+  // Final assistant message — used for bookkeeping only (fallback text if no deltas received)
+  if (event.type === 'assistant' && !event.partial && event.message) {
+    const content = event.message.content
     if (Array.isArray(content)) {
-      // For partial messages, we get the full accumulated text each time
-      // We only want to send the delta, so we track this outside
-      // For simplicity, just relay the latest text block
+      const text = content
+        .filter((block: any) => block.type === 'text' && block.text)
+        .map((block: any) => block.text)
+        .join('')
+      if (text) {
+        onFullText(text)
+      }
     }
   }
 
@@ -275,15 +273,10 @@ function handleStreamEvent({ event, reply, onText, onSessionId, onResumeFailed }
     }
   }
 
-  // Result event (final)
+  // Result event (final) — session_id extraction only
   if (event.type === 'result') {
     if (event.session_id) {
       onSessionId(event.session_id)
-    }
-    // result.result contains the final text
-    if (event.result) {
-      onText(event.result)
-      reply.write(`event: assistant-chunk\ndata: ${JSON.stringify({ content: event.result })}\n\n`)
     }
   }
 }
