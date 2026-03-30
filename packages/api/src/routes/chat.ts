@@ -25,8 +25,7 @@ function buildClaudeArgs({ message, mode, sessionId }: {
 
   // Mode-based tool restrictions
   if (mode === 'engineer') {
-    args.push('--permission-mode', 'bypassPermissions')
-    args.push('--allowedTools', 'Read,Edit,Write,Bash,Glob,Grep')
+    args.push('--allowedTools', 'Read,Glob,Grep,Bash')
   } else {
     // product-design: read-only tools
     args.push('--allowedTools', 'Read,Glob,Grep,Bash')
@@ -34,7 +33,7 @@ function buildClaudeArgs({ message, mode, sessionId }: {
 
   // Append system prompt based on mode
   const modePrompt = mode === 'engineer'
-    ? 'You are in Engineer mode. You have full access to read, write, and execute code. Produce code changes as needed.'
+    ? 'You are in Engineer mode. You can read code, explore the codebase, and answer technical questions. However, you must NOT make code changes directly. Instead, when work is needed:\n1. Analyze the problem thoroughly by reading relevant code\n2. Write a clear spec/ticket describing what needs to change and why\n3. Save the ticket to docs/tickets/ as a markdown file\n4. Add the ticket filename to docs/tickets/queue.txt\n\nYour job is to understand the codebase and produce precise specs — not to implement changes yourself.'
     : 'You are in Product Design mode. You have read-only access to the codebase. Produce specs, decisions, and analysis — do not write code.'
   args.push('--append-system-prompt', modePrompt)
 
