@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-014: Sync run-tickets.sh to quickcam
+**Date:** 2026-03-29
+**Built:** Copied the canonical `scripts/run-tickets.sh` from dialocus to `/Users/neal/workspace/quickcam/scripts/run-tickets.sh` verbatim. Verified the file is executable and that `docs/tickets/queue.txt` in quickcam already exists. Files confirmed identical via diff.
+**Files changed:**
+- `/Users/neal/workspace/quickcam/scripts/run-tickets.sh` — overwritten with canonical version from dialocus
+**Patterns/decisions:** Verbatim copy, no modifications. Quickcam queue.txt already existed with ticket entries.
+**Gotchas:** None.
+---
+
 ## T-013: Sync run-tickets.sh to Peerwise
 **Date:** 2026-03-29
 **Built:** Copied the canonical `scripts/run-tickets.sh` from dialocus to `/Users/neal/workspace/peerwise/scripts/run-tickets.sh` verbatim. Verified the file is executable and that `docs/tickets/queue.txt` in peerwise already had the standard header. Files confirmed identical via diff.
