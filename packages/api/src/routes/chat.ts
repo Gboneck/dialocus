@@ -286,11 +286,41 @@ function handleStreamEvent({ event, reply, onText, onFullText, onSessionId, onRe
     }
   }
 
+  // Tool use — forward activity events so the frontend can show status
+  if (event.type === 'content_block_start' && event.content_block?.type === 'tool_use') {
+    const tool = event.content_block.name ?? 'Tool'
+    const input = formatToolInput(tool, event.content_block.input)
+    reply.write(`event: tool-activity\ndata: ${JSON.stringify({ tool, input, status: 'running' })}\n\n`)
+  }
+
+  if (event.type === 'content_block_stop') {
+    // We don't know the tool name here, but frontend only needs the status change
+    reply.write(`event: tool-activity\ndata: ${JSON.stringify({ status: 'done' })}\n\n`)
+  }
+
   // Result event (final) — session_id extraction only
   if (event.type === 'result') {
     if (event.session_id) {
       onSessionId(event.session_id)
     }
+  }
+}
+
+function formatToolInput(tool: string, input: any): string {
+  if (!input) return ''
+  switch (tool) {
+    case 'Read':
+    case 'Write':
+    case 'Edit':
+      return input.file_path ?? ''
+    case 'Bash':
+      return (input.command ?? '').slice(0, 80)
+    case 'Glob':
+      return input.pattern ?? ''
+    case 'Grep':
+      return input.pattern ?? ''
+    default:
+      return ''
   }
 }
 

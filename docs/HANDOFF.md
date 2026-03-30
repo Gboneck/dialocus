@@ -2,6 +2,17 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-003: Stream Tool Activity to Frontend
+**Date:** 2026-03-29
+**Built:** Backend now forwards `content_block_start` (tool_use) and `content_block_stop` events from Claude CLI as `tool-activity` SSE events. Frontend renders a muted status line showing what tool is running (e.g., "Read packages/api/src/routes/chat.ts"). Status shows inline in the "Thinking..." bubble when no text is streaming, or as a small line below the streaming content.
+**Files changed:**
+- `packages/api/src/routes/chat.ts` — added tool-activity SSE events in `handleStreamEvent`, added `formatToolInput` helper
+- `packages/app/src/components/message-panel.tsx` — added `toolActivity` state, parses `tool-activity` SSE events
+- `packages/app/src/components/message-feed.tsx` — accepts `toolActivity` prop, renders status in thinking bubble and below streaming content
+**Patterns/decisions:** `content_block_stop` doesn't carry the tool name, so we just send `status: "done"` and the frontend clears the activity. Tool input formatting extracts the most relevant field per tool type.
+**Gotchas:** The `content_block_start` event's `input` field may be empty or partially populated depending on Claude CLI version — `formatToolInput` handles missing input gracefully.
+---
+
 ## T-002: Slim Context Docs — Stop Inlining, Start Pointing
 **Date:** 2026-03-29
 **Built:** Made CLAUDE.md a slim pointer file (~10 lines). PRODUCT.md and ENGINEERING.md are now slim overviews; full detail moved to PRODUCT_ZOOMED.md and ENGINEERING_ZOOMED.md. Sync writes the template directly (no placeholder replacement). The docs editor in project settings now has 4 tabs: Product, Product (detailed), Engineering, Engineering (detailed).

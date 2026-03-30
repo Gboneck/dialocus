@@ -12,6 +12,7 @@ export function MessagePanel() {
   const [isStreaming, setIsStreaming] = useState(false)
   const [streamingContent, setStreamingContent] = useState('')
   const [streamError, setStreamError] = useState<string | null>(null)
+  const [toolActivity, setToolActivity] = useState<string | null>(null)
 
   const { data: thread } = useQuery({
     queryKey: ['thread', params.threadId],
@@ -25,6 +26,7 @@ export function MessagePanel() {
     setIsStreaming(true)
     setStreamingContent('')
     setStreamError(null)
+    setToolActivity(null)
 
     // Optimistic user message
     const optimisticMessage: Message = {
@@ -62,6 +64,16 @@ export function MessagePanel() {
                 const data = JSON.parse(line.slice(6))
                 setStreamingContent((prev) => prev + data.content)
               } catch { /* ignore */ }
+            } else if (eventLine?.startsWith('event: tool-activity')) {
+              try {
+                const data = JSON.parse(line.slice(6))
+                if (data.status === 'done') {
+                  setToolActivity(null)
+                } else {
+                  const label = data.input ? `${data.tool} ${data.input}` : data.tool
+                  setToolActivity(label)
+                }
+              } catch { /* ignore */ }
             } else if (eventLine?.startsWith('event: error')) {
               try {
                 const data = JSON.parse(line.slice(6))
@@ -77,6 +89,7 @@ export function MessagePanel() {
     } finally {
       setIsStreaming(false)
       setStreamingContent('')
+      setToolActivity(null)
     }
   }
 
@@ -115,7 +128,7 @@ export function MessagePanel() {
       {modeIndicator}
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-3xl mx-auto h-full flex flex-col">
-          <MessageFeed messages={messages} streamingContent={streamingContent} isStreaming={isStreaming} streamError={streamError} />
+          <MessageFeed messages={messages} streamingContent={streamingContent} isStreaming={isStreaming} streamError={streamError} toolActivity={toolActivity} />
         </div>
       </div>
       <div className="max-w-3xl mx-auto w-full">

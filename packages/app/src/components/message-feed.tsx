@@ -7,9 +7,10 @@ interface MessageFeedProps {
   streamingContent: string
   isStreaming: boolean
   streamError: string | null
+  toolActivity: string | null
 }
 
-export function MessageFeed({ messages, streamingContent, isStreaming, streamError }: MessageFeedProps) {
+export function MessageFeed({ messages, streamingContent, isStreaming, streamError, toolActivity }: MessageFeedProps) {
   const bottomRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -44,9 +45,13 @@ export function MessageFeed({ messages, streamingContent, isStreaming, streamErr
             AI
           </div>
           <div className="bg-gray-800 rounded-lg px-4 py-3 text-sm text-gray-400">
-            Thinking...
+            {toolActivity ?? 'Thinking...'}
           </div>
         </div>
+      )}
+
+      {isStreaming && streamingContent && toolActivity && (
+        <div className="text-xs text-gray-500 pl-11">{toolActivity}</div>
       )}
 
       {streamError && (

@@ -1,8 +1,8 @@
 # Ticket queue — add ticket filenames below, one per line
 # Prefix with ✅ when complete
 ✅ T-001-project-settings-subtabs.md
-T-002-slim-context-docs.md
-T-003-stream-tool-activity.md
+✅ T-002-slim-context-docs.md
+✅ T-003-stream-tool-activity.md
 T-004-slim-docs-dialocus.md
 T-005-slim-docs-peerwise.md
 T-006-slim-docs-quickcam.md
