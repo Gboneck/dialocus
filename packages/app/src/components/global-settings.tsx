@@ -8,8 +8,8 @@ export function GlobalSettings() {
     <div className="h-full overflow-y-auto p-6 max-w-3xl">
       <h1 className="text-lg font-semibold text-white">Global Settings</h1>
       <ClaudeMdTemplateSection />
-      <StandardsSection title="frontend.md" field="frontendMd" placeholder="Frontend/UX standards..." />
-      <StandardsSection title="backend.md" field="backendMd" placeholder="Backend standards (Fastify, MongoDB, patterns)..." />
+      <StandardsSection title="FRONTEND.md" field="frontendMd" placeholder="Frontend/UX standards..." />
+      <StandardsSection title="STANDARDS.md" field="backendMd" placeholder="Backend standards (Fastify, MongoDB, patterns)..." />
       <ToolsSection />
       <SyncAllSection />
     </div>
@@ -98,7 +98,7 @@ function StandardsSection({ title, field, placeholder }: {
     <section>
       <h2 className="text-base font-medium text-white mt-10 mb-1">{title}</h2>
       <p className="text-sm text-gray-400 mb-2">
-        Shared across all projects. Synced to docs/standards/ in each project directory.
+        Shared across all projects. Synced as siblings of CLAUDE.md in each project directory.
       </p>
       <textarea
         value={draft}

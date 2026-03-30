@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { writeFile, mkdir } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getDb } from '../db.js'
 import { getConfig } from './global-config.js'
@@ -14,15 +14,12 @@ async function syncProject({ projectId, config }: { projectId: string; config: G
   // Write CLAUDE.md directly from template (no placeholder replacement)
   await writeFile(join(dir, 'CLAUDE.md'), config.claudeMdTemplate || '', 'utf-8')
 
-  // Write global standards files
-  const docsDir = join(dir, 'docs', 'standards')
-  await mkdir(docsDir, { recursive: true })
-
+  // Write global standards files as siblings of CLAUDE.md
   if (config.frontendMd) {
-    await writeFile(join(docsDir, 'frontend.md'), config.frontendMd, 'utf-8')
+    await writeFile(join(dir, 'FRONTEND.md'), config.frontendMd, 'utf-8')
   }
   if (config.backendMd) {
-    await writeFile(join(docsDir, 'backend.md'), config.backendMd, 'utf-8')
+    await writeFile(join(dir, 'STANDARDS.md'), config.backendMd, 'utf-8')
   }
 
   return true
