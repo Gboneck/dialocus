@@ -2,6 +2,17 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-026: Ticket editor modal
+**Date:** 2026-03-30
+**Built:** Added a ticket editor modal that opens when clicking a ticket row in the queue. Backend: three new endpoints in server.ts — GET/PUT/DELETE for individual ticket files, with PUT supporting rename (updates queue.txt) and DELETE cleaning up queue.txt. Frontend: clicking a ticket row opens a modal with an editable filename field, MarkdownEditor for content, and Delete/Cancel/Save buttons. Delete confirms via window.confirm. Save/delete invalidate the ticket queue query.
+**Files changed:**
+- `packages/api/src/routes/server.ts` — added `writeFile`/`unlink` imports, added GET/PUT/DELETE ticket endpoints
+- `packages/app/src/api.ts` — added `ticketContent`, `ticketSave`, `ticketDelete` methods
+- `packages/app/src/components/project-settings.tsx` — added editor state/queries/mutations, made ticket rows clickable with hover, added ticket editor modal
+**Patterns/decisions:** Reuses existing MarkdownEditor component. Modal follows same pattern as progress modal (fixed overlay, backdrop click to close). Fastify static routes (`/tickets/queue`, `/tickets/run`) take precedence over parametric (`/tickets/:filename`).
+**Gotchas:** None.
+---
+
 ## T-025: Fix project directory field mismatch
 **Date:** 2026-03-30
 **Built:** Renamed `workingDirectory` to `directory` in MongoDB for all 5 projects so the DB field matches the shared schema. Removed the `workingDirectory ?? directory` fallback in the doc read/write endpoints.

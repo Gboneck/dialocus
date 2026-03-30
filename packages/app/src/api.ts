@@ -53,6 +53,17 @@ export const projectsApi = {
       method: 'POST',
       body: JSON.stringify({ mode }),
     }),
+  ticketContent: (id: string, filename: string) =>
+    fetchJSON<{ content: string }>(`${BASE}/projects/${id}/tickets/${encodeURIComponent(filename)}`),
+  ticketSave: (id: string, filename: string, body: { content: string; filename: string }) =>
+    fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/tickets/${encodeURIComponent(filename)}`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  ticketDelete: (id: string, filename: string) =>
+    fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/tickets/${encodeURIComponent(filename)}`, {
+      method: 'DELETE',
+    }),
 }
 
 // Threads

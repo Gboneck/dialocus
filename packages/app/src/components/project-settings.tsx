@@ -83,11 +83,47 @@ export function ProjectSettings() {
     mutationFn: (mode: 'next' | 'all') => projectsApi.runTickets(params.projectId, mode),
   })
   const [progressTicketId, setProgressTicketId] = useState<string | null>(null)
+  const [editingTicketFilename, setEditingTicketFilename] = useState<string | null>(null)
   const { data: progressData } = useQuery({
     queryKey: ['ticketProgress', params.projectId, progressTicketId],
     queryFn: () => projectsApi.ticketProgress(params.projectId, progressTicketId!),
     enabled: !!progressTicketId,
     refetchInterval: progressTicketId ? 3000 : false,
+  })
+
+  // --- Ticket editor ---
+  const { data: ticketContentData } = useQuery({
+    queryKey: ['ticketContent', params.projectId, editingTicketFilename],
+    queryFn: () => projectsApi.ticketContent(params.projectId, editingTicketFilename!),
+    enabled: !!editingTicketFilename,
+  })
+  const [editorFilename, setEditorFilename] = useState('')
+  const [editorContent, setEditorContent] = useState('')
+
+  useEffect(() => {
+    if (ticketContentData && editingTicketFilename) {
+      setEditorContent(ticketContentData.content)
+      setEditorFilename(editingTicketFilename)
+    }
+  }, [ticketContentData, editingTicketFilename])
+
+  const ticketSaveMutation = useMutation({
+    mutationFn: () => projectsApi.ticketSave(params.projectId, editingTicketFilename!, {
+      content: editorContent,
+      filename: editorFilename,
+    }),
+    onSuccess: () => {
+      setEditingTicketFilename(null)
+      queryClient.invalidateQueries({ queryKey: ['ticketQueue', params.projectId] })
+    },
+  })
+
+  const ticketDeleteMutation = useMutation({
+    mutationFn: () => projectsApi.ticketDelete(params.projectId, editingTicketFilename!),
+    onSuccess: () => {
+      setEditingTicketFilename(null)
+      queryClient.invalidateQueries({ queryKey: ['ticketQueue', params.projectId] })
+    },
   })
 
   // --- Context tab state ---
@@ -372,7 +408,11 @@ export function ProjectSettings() {
                   </thead>
                   <tbody>
                     {ticketQueue.tickets.map((ticket) => (
-                      <tr key={ticket.ticketId} className="border-b border-gray-700/50">
+                      <tr
+                        key={ticket.ticketId}
+                        className="border-b border-gray-700/50 cursor-pointer hover:bg-gray-700/30"
+                        onClick={() => setEditingTicketFilename(ticket.filename)}
+                      >
                         <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketId}</td>
                         <td className={`py-1.5 pr-3 ${ticket.completed ? 'text-gray-500' : 'text-gray-300'}`}>
                           {ticket.title}
@@ -389,7 +429,7 @@ export function ProjectSettings() {
                         </td>
                         <td className="py-1.5 text-right">
                           <button
-                            onClick={() => setProgressTicketId(ticket.ticketId)}
+                            onClick={(e) => { e.stopPropagation(); setProgressTicketId(ticket.ticketId) }}
                             className="text-xs text-blue-400 hover:text-blue-300"
                           >
                             Progress
@@ -414,6 +454,62 @@ export function ProjectSettings() {
                   </div>
                   <div className="flex-1 overflow-y-auto p-4">
                     <pre className="text-xs text-gray-300 font-mono whitespace-pre-wrap">{progressData?.content || 'No progress data yet.'}</pre>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Ticket Editor Modal */}
+            {editingTicketFilename && (
+              <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setEditingTicketFilename(null)}>
+                <div className="bg-gray-800 border border-gray-700 rounded-lg w-[800px] max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+                  <div className="px-4 py-3 border-b border-gray-700">
+                    <label className="block text-xs text-gray-400 mb-1">Filename</label>
+                    <input
+                      type="text"
+                      value={editorFilename}
+                      onChange={(e) => setEditorFilename(e.target.value)}
+                      className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-1.5 text-sm text-white font-mono focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                  <div className="flex-1 overflow-y-auto p-4">
+                    {ticketContentData ? (
+                      <MarkdownEditor
+                        value={editorContent}
+                        onChange={setEditorContent}
+                        className="min-h-[50vh]"
+                      />
+                    ) : (
+                      <p className="text-sm text-gray-500">Loading...</p>
+                    )}
+                  </div>
+                  <div className="flex items-center justify-between px-4 py-3 border-t border-gray-700">
+                    <button
+                      onClick={() => {
+                        if (window.confirm(`Delete ${editingTicketFilename}?`)) {
+                          ticketDeleteMutation.mutate()
+                        }
+                      }}
+                      disabled={ticketDeleteMutation.isPending}
+                      className="px-3 py-1.5 text-sm text-red-400 border border-red-400/50 rounded hover:bg-red-400/10 disabled:opacity-50 transition-colors"
+                    >
+                      {ticketDeleteMutation.isPending ? 'Deleting...' : 'Delete'}
+                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => setEditingTicketFilename(null)}
+                        className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white transition-colors"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        onClick={() => ticketSaveMutation.mutate()}
+                        disabled={ticketSaveMutation.isPending}
+                        className="px-3 py-1.5 text-sm bg-blue-600 text-white rounded hover:bg-blue-500 disabled:opacity-50 transition-colors"
+                      >
+                        {ticketSaveMutation.isPending ? 'Saving...' : 'Save'}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

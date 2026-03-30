@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { spawn, execSync } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import { createConnection } from 'node:net'
-import { readFile, access } from 'node:fs/promises'
+import { readFile, writeFile, unlink, access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getDb } from '../db.js'
 
@@ -161,6 +161,94 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
       detached: true,
     })
     child.unref()
+
+    return { ok: true }
+  })
+
+  // Read ticket content
+  app.get('/api/projects/:id/tickets/:filename', async (req, reply) => {
+    const { id, filename } = req.params as { id: string; filename: string }
+    const project = await getDb().collection('projects').findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const dir = (project.workingDirectory ?? project.directory) as string
+    const ticketPath = join(dir, 'docs', 'tickets', filename)
+
+    try {
+      const content = await readFile(ticketPath, 'utf-8')
+      return { content }
+    } catch {
+      return reply.code(404).send({ error: 'Ticket not found' })
+    }
+  })
+
+  // Save ticket (with optional rename)
+  app.put('/api/projects/:id/tickets/:filename', async (req, reply) => {
+    const { id, filename } = req.params as { id: string; filename: string }
+    const { content, filename: newFilename } = req.body as { content: string; filename: string }
+    const project = await getDb().collection('projects').findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const dir = (project.workingDirectory ?? project.directory) as string
+    const ticketsDir = join(dir, 'docs', 'tickets')
+    const isRename = newFilename !== filename
+
+    // Write content to the target file
+    const targetPath = join(ticketsDir, isRename ? newFilename : filename)
+    await writeFile(targetPath, content, 'utf-8')
+
+    if (isRename) {
+      // Delete old file
+      const oldPath = join(ticketsDir, filename)
+      try { await unlink(oldPath) } catch { /* already gone */ }
+
+      // Update queue.txt — replace old filename with new one
+      const queuePath = join(ticketsDir, 'queue.txt')
+      try {
+        const queueContent = await readFile(queuePath, 'utf-8')
+        const updatedQueue = queueContent
+          .split('\n')
+          .map((line) => {
+            const trimmed = line.replace(/^✅\s*/, '').trim()
+            if (trimmed === filename) {
+              return line.replace(filename, newFilename)
+            }
+            return line
+          })
+          .join('\n')
+        await writeFile(queuePath, updatedQueue, 'utf-8')
+      } catch { /* no queue.txt */ }
+    }
+
+    return { ok: true }
+  })
+
+  // Delete ticket
+  app.delete('/api/projects/:id/tickets/:filename', async (req, reply) => {
+    const { id, filename } = req.params as { id: string; filename: string }
+    const project = await getDb().collection('projects').findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const dir = (project.workingDirectory ?? project.directory) as string
+    const ticketsDir = join(dir, 'docs', 'tickets')
+
+    // Delete the ticket file
+    const ticketPath = join(ticketsDir, filename)
+    try { await unlink(ticketPath) } catch { /* already gone */ }
+
+    // Remove from queue.txt
+    const queuePath = join(ticketsDir, 'queue.txt')
+    try {
+      const queueContent = await readFile(queuePath, 'utf-8')
+      const updatedQueue = queueContent
+        .split('\n')
+        .filter((line) => {
+          const trimmed = line.replace(/^✅\s*/, '').trim()
+          return trimmed !== filename
+        })
+        .join('\n')
+      await writeFile(queuePath, updatedQueue, 'utf-8')
+    } catch { /* no queue.txt */ }
 
     return { ok: true }
   })

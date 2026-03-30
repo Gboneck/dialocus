@@ -24,4 +24,5 @@
 ✅ T-022-tickets-subtab.md
 ✅ T-023-taller-chat-input.md
 ✅ T-024-run-tickets-from-ui.md
-T-025-set-project-directories.md
+✅ T-025-set-project-directories.md
+T-026-ticket-editor-modal.md
