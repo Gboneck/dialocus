@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-018: Add combined dev script to peerwise
+**Date:** 2026-03-29
+**Built:** Added a combined `dev` script to peerwise's root `package.json` using `concurrently` to start both the Vite frontend (port 3050) and tsx backend (port 3051) simultaneously. Renamed existing `dev` to `dev:fe` and `dev:server` to `dev:be` for cross-repo consistency. Installed `concurrently` as a dev dependency.
+**Files changed:**
+- `/Users/neal/workspace/peerwise/package.json` — updated scripts (`dev`, `dev:fe`, `dev:be`), added `concurrently` to devDependencies
+**Patterns/decisions:** Used `-k` flag to kill all processes when one exits, `-n fe,be` and `-c cyan,yellow` for colored labeled output. Script naming (`dev:fe`/`dev:be`) matches the convention used across other repos.
+**Gotchas:** None.
+---
+
 ## T-017: Dual-port server management
 **Date:** 2026-03-29
 **Built:** Upgraded the project model from a single `port` field to separate `fePort` / `bePort` fields for independent frontend and backend server health monitoring. Updated the schema (shared), API routes (status returns `{ fe: { running, port }, be: { running, port } }`, start uses `npm run dev` and kills stale processes on both ports, stop kills both ports), the API client type, and the frontend UI (two port inputs side by side, two independent status dots showing "FE :3060" / "BE :3061" style, stop button enabled when either server is running).
