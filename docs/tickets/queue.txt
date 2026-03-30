@@ -15,4 +15,9 @@
 ✅ T-013-sync-run-tickets-peerwise.md
 ✅ T-014-sync-run-tickets-quickcam.md
 ✅ T-015-sync-run-tickets-pactful.md
-T-016-sync-run-tickets-studio.md
+✅ T-016-sync-run-tickets-studio.md
+T-017-dual-port-server-management.md
+T-018-dev-script-peerwise.md
+T-019-dev-script-quickcam.md
+T-020-dev-script-pactful.md
+T-021-dev-script-studio.md

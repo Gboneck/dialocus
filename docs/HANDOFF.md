@@ -2,6 +2,17 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-017: Dual-port server management
+**Date:** 2026-03-29
+**Built:** Upgraded the project model from a single `port` field to separate `fePort` / `bePort` fields for independent frontend and backend server health monitoring. Updated the schema (shared), API routes (status returns `{ fe: { running, port }, be: { running, port } }`, start uses `npm run dev` and kills stale processes on both ports, stop kills both ports), the API client type, and the frontend UI (two port inputs side by side, two independent status dots showing "FE :3060" / "BE :3061" style, stop button enabled when either server is running).
+**Files changed:**
+- `packages/shared/src/schemas/project.ts` — replaced `port` with `fePort` + `bePort` in ProjectSchema and UpdateProjectSchema
+- `packages/api/src/routes/server.ts` — dual-port status check, pre-start kill on both ports, `npm run dev` instead of `npm start`, dual-port stop
+- `packages/app/src/api.ts` — updated `serverStatus` return type to dual-port shape
+- `packages/app/src/components/project-settings.tsx` — two port inputs, two status dots, updated stop button logic
+**Patterns/decisions:** No migration — existing `port` field is simply dropped. The 5 projects will need fePort/bePort set via the UI. Start always kills+restarts (handles stale tsx watch processes).
+**Gotchas:** Existing projects with `port` set will need their `fePort`/`bePort` values configured through the settings UI.
+
 ## T-016: Sync run-tickets.sh to studio (divyer)
 **Date:** 2026-03-29
 **Built:** Set up ticket infrastructure in the studio repo. Copied the canonical `scripts/run-tickets.sh` from dialocus to `/Users/neal/workspace/studio/scripts/run-tickets.sh` verbatim. Renamed four existing ticket files to the T-NNN convention (T-001 through T-004) and reformatted `queue.txt` with the standard header. Verified the script is identical via diff and is executable.

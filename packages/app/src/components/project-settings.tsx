@@ -22,13 +22,15 @@ export function ProjectSettings() {
   // --- Overview state ---
   const [name, setName] = useState('')
   const [directory, setDirectory] = useState('')
-  const [port, setPort] = useState('')
+  const [fePort, setFePort] = useState('')
+  const [bePort, setBePort] = useState('')
 
   useEffect(() => {
     if (project) {
       setName(project.name)
       setDirectory(project.directory ?? '')
-      setPort(project.port != null ? String(project.port) : '')
+      setFePort(project.fePort != null ? String(project.fePort) : '')
+      setBePort(project.bePort != null ? String(project.bePort) : '')
     }
   }, [project])
 
@@ -37,7 +39,8 @@ export function ProjectSettings() {
       projectsApi.update(params.projectId, {
         name: name.trim(),
         directory: directory.trim(),
-        port: port.trim() ? Number(port.trim()) : null,
+        fePort: fePort.trim() ? Number(fePort.trim()) : null,
+        bePort: bePort.trim() ? Number(bePort.trim()) : null,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['project', params.projectId] })
@@ -205,18 +208,33 @@ export function ProjectSettings() {
               />
             </div>
 
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-1">Port</label>
-              <input
-                type="text"
-                value={port}
-                onChange={(e) => {
-                  const v = e.target.value
-                  if (v === '' || /^\d+$/.test(v)) setPort(v)
-                }}
-                placeholder="3000"
-                className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-blue-500"
-              />
+            <div className="flex gap-4">
+              <div className="flex-1">
+                <label className="block text-sm font-medium text-gray-300 mb-1">FE Port</label>
+                <input
+                  type="text"
+                  value={fePort}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    if (v === '' || /^\d+$/.test(v)) setFePort(v)
+                  }}
+                  placeholder="3060"
+                  className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-blue-500"
+                />
+              </div>
+              <div className="flex-1">
+                <label className="block text-sm font-medium text-gray-300 mb-1">BE Port</label>
+                <input
+                  type="text"
+                  value={bePort}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    if (v === '' || /^\d+$/.test(v)) setBePort(v)
+                  }}
+                  placeholder="3061"
+                  className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-blue-500"
+                />
+              </div>
             </div>
 
             {/* Dev Server Controls */}
@@ -232,22 +250,31 @@ export function ProjectSettings() {
                 </button>
                 <button
                   onClick={() => stopServerMutation.mutate()}
-                  disabled={stopServerMutation.isPending || !port.trim()}
+                  disabled={stopServerMutation.isPending || (!serverStatus?.fe?.running && !serverStatus?.be?.running)}
                   className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
                 >
                   {stopServerMutation.isPending ? 'Stopping...' : 'Stop'}
                 </button>
-                <span className="flex items-center gap-1.5 text-sm">
-                  <span
-                    className={`inline-block w-2 h-2 rounded-full ${
-                      serverStatus?.running ? 'bg-green-400' : 'bg-gray-600'
-                    }`}
-                  />
-                  <span className={serverStatus?.running ? 'text-green-400' : 'text-gray-500'}>
-                    {serverStatus?.running
-                      ? `Running on :${serverStatus.port}`
-                      : 'Not running'}
-                  </span>
+                <span className="flex items-center gap-3 text-sm">
+                  {serverStatus?.fe?.port != null && (
+                    <span className="flex items-center gap-1.5">
+                      <span className={`inline-block w-2 h-2 rounded-full ${serverStatus.fe.running ? 'bg-green-400' : 'bg-gray-600'}`} />
+                      <span className={serverStatus.fe.running ? 'text-green-400' : 'text-gray-500'}>
+                        FE :{serverStatus.fe.port}
+                      </span>
+                    </span>
+                  )}
+                  {serverStatus?.be?.port != null && (
+                    <span className="flex items-center gap-1.5">
+                      <span className={`inline-block w-2 h-2 rounded-full ${serverStatus.be.running ? 'bg-green-400' : 'bg-gray-600'}`} />
+                      <span className={serverStatus.be.running ? 'text-green-400' : 'text-gray-500'}>
+                        BE :{serverStatus.be.port}
+                      </span>
+                    </span>
+                  )}
+                  {!serverStatus?.fe?.port && !serverStatus?.be?.port && (
+                    <span className="text-gray-500">No ports configured</span>
+                  )}
                 </span>
               </div>
               {startServerMutation.isSuccess && (

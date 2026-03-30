@@ -25,7 +25,20 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
       devServerProcesses.delete(id)
     }
 
-    const child = spawn('npm', ['start'], {
+    // Kill any stale processes on both ports before starting
+    const fePort = project.fePort as number | undefined
+    const bePort = project.bePort as number | undefined
+    for (const p of [fePort, bePort]) {
+      if (p) {
+        try {
+          execSync(`lsof -ti :${p} | xargs kill 2>/dev/null`, { timeout: 5000 })
+        } catch {
+          // No process on port, or already killed — that's fine
+        }
+      }
+    }
+
+    const child = spawn('npm', ['run', 'dev'], {
       cwd: dir,
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: true,
@@ -54,8 +67,9 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const port = project.port as number | undefined
-    if (!port) return reply.code(400).send({ error: 'No port configured for this project' })
+    const fePort = project.fePort as number | undefined
+    const bePort = project.bePort as number | undefined
+    if (!fePort && !bePort) return reply.code(400).send({ error: 'No ports configured for this project' })
 
     // Kill tracked process if exists
     const tracked = devServerProcesses.get(id)
@@ -64,11 +78,15 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
       devServerProcesses.delete(id)
     }
 
-    // Also kill anything on the port using lsof
-    try {
-      execSync(`lsof -ti :${port} | xargs kill 2>/dev/null`, { timeout: 5000 })
-    } catch {
-      // No process on port, or already killed — that's fine
+    // Also kill anything on both ports using lsof
+    for (const p of [fePort, bePort]) {
+      if (p) {
+        try {
+          execSync(`lsof -ti :${p} | xargs kill 2>/dev/null`, { timeout: 5000 })
+        } catch {
+          // No process on port, or already killed — that's fine
+        }
+      }
     }
 
     return { ok: true }
@@ -80,11 +98,18 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const port = project.port as number | undefined
-    if (!port) return { running: false, port: null }
+    const fePort = project.fePort as number | undefined
+    const bePort = project.bePort as number | undefined
 
-    const running = await checkPort(port)
-    return { running, port }
+    const [feRunning, beRunning] = await Promise.all([
+      fePort ? checkPort(fePort) : Promise.resolve(false),
+      bePort ? checkPort(bePort) : Promise.resolve(false),
+    ])
+
+    return {
+      fe: { running: feRunning, port: fePort ?? null },
+      be: { running: beRunning, port: bePort ?? null },
+    }
   })
 
   // Get ticket queue (structured)
