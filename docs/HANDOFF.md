@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-021: Add combined dev script to studio (divyer)
+**Date:** 2026-03-29
+**Built:** Added a combined `dev` script to studio's root `package.json` using `concurrently` to start both the Vite frontend (port 3010) and tsx backend (port 3011) simultaneously. Renamed existing `dev` to `dev:fe` and `dev:server` to `dev:be` for cross-repo consistency. Installed `concurrently` as a dev dependency.
+**Files changed:**
+- `/Users/neal/workspace/studio/package.json` — updated scripts (`dev`, `dev:fe`, `dev:be`), added `concurrently` to devDependencies
+**Patterns/decisions:** Used `-k` flag to kill all processes when one exits, `-n fe,be` and `-c cyan,yellow` for colored labeled output. Script naming (`dev:fe`/`dev:be`) matches the convention used across other repos.
+**Gotchas:** Pre-existing `tsc --noEmit` errors in `src/app/dashboard/assets/page.tsx` and `src/app/dashboard/professional/components/client-assets-modal.tsx` (missing modules `agent-mode-modal`, `use-voice`, and `exportClientAssets`) — not related to this change.
+---
+
 ## T-020: Add combined dev script to pactful
 **Date:** 2026-03-29
 **Built:** Added a combined `dev` script to pactful's root `package.json` using `concurrently` to start both the Vite frontend (port 3040) and tsx backend (port 3041) simultaneously. Added standardized `dev:fe` and `dev:be` script names while keeping existing `dev:app` and `dev:api` as aliases. Installed `concurrently` as a dev dependency.
