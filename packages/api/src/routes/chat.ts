@@ -61,7 +61,7 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
     const mode = thread.mode as Mode
-    const cwd = project.directory as string
+    const cwd = (project.workingDirectory ?? project.directory) as string
 
     // Store user message
     const userMessage: Message = {
