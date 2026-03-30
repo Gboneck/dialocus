@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { writeFile, mkdir } from 'node:fs/promises'
+import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getDb } from '../db.js'
 import { getConfig } from './global-config.js'
@@ -31,18 +31,26 @@ function assembleClaudeMd({ config, productMd, engineeringMd }: {
   return template
 }
 
+async function readFileOrEmpty({ path }: { path: string }): Promise<string> {
+  try {
+    return await readFile(path, 'utf-8')
+  } catch {
+    return ''
+  }
+}
+
 async function syncProject({ projectId, config }: { projectId: string; config: GlobalConfig }): Promise<boolean> {
   const project = await getDb().collection('projects').findOne({ id: projectId })
   if (!project?.directory) return false
 
-  const dir = project.directory as string
+  const dir = (project.workingDirectory ?? project.directory) as string
+
+  // Read PRODUCT.md and ENGINEERING.md from the filesystem (source of truth)
+  const productMd = await readFileOrEmpty({ path: join(dir, 'PRODUCT.md') })
+  const engineeringMd = await readFileOrEmpty({ path: join(dir, 'ENGINEERING.md') })
 
   // Write CLAUDE.md
-  const claudeMd = assembleClaudeMd({
-    config,
-    productMd: (project.productMd as string) || '',
-    engineeringMd: (project.engineeringMd as string) || '',
-  })
+  const claudeMd = assembleClaudeMd({ config, productMd, engineeringMd })
   await writeFile(join(dir, 'CLAUDE.md'), claudeMd, 'utf-8')
 
   // Write global standards files
@@ -54,14 +62,6 @@ async function syncProject({ projectId, config }: { projectId: string; config: G
   }
   if (config.backendMd) {
     await writeFile(join(docsDir, 'backend.md'), config.backendMd, 'utf-8')
-  }
-
-  // Write per-project docs
-  if (project.productMd) {
-    await writeFile(join(dir, 'product.md'), project.productMd as string, 'utf-8')
-  }
-  if (project.engineeringMd) {
-    await writeFile(join(dir, 'engineering.md'), project.engineeringMd as string, 'utf-8')
   }
 
   return true

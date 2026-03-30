@@ -13,6 +13,16 @@ export function ProjectSettings() {
     queryFn: () => projectsApi.get(params.projectId),
   })
 
+  const { data: productDoc } = useQuery({
+    queryKey: ['projectDoc', params.projectId, 'product'],
+    queryFn: () => projectsApi.getDoc(params.projectId, 'product'),
+  })
+
+  const { data: engineeringDoc } = useQuery({
+    queryKey: ['projectDoc', params.projectId, 'engineering'],
+    queryFn: () => projectsApi.getDoc(params.projectId, 'engineering'),
+  })
+
   const [name, setName] = useState('')
   const [directory, setDirectory] = useState('')
   const [productMd, setProductMd] = useState('')
@@ -22,23 +32,39 @@ export function ProjectSettings() {
   useEffect(() => {
     if (project) {
       setName(project.name)
-      setDirectory(project.directory)
-      setProductMd(project.productMd)
-      setEngineeringMd(project.engineeringMd)
+      setDirectory(project.directory ?? '')
     }
   }, [project])
+
+  useEffect(() => {
+    if (productDoc) setProductMd(productDoc.content)
+  }, [productDoc])
+
+  useEffect(() => {
+    if (engineeringDoc) setEngineeringMd(engineeringDoc.content)
+  }, [engineeringDoc])
 
   const updateMutation = useMutation({
     mutationFn: () =>
       projectsApi.update(params.projectId, {
         name: name.trim(),
         directory: directory.trim(),
-        productMd,
-        engineeringMd,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['project', params.projectId] })
       queryClient.invalidateQueries({ queryKey: ['projects'] })
+    },
+  })
+
+  const saveDocMutation = useMutation({
+    mutationFn: async () => {
+      await Promise.all([
+        projectsApi.saveDoc(params.projectId, 'product', productMd),
+        projectsApi.saveDoc(params.projectId, 'engineering', engineeringMd),
+      ])
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['projectDoc', params.projectId] })
     },
   })
 
@@ -48,7 +74,7 @@ export function ProjectSettings() {
 
   const currentDoc = activeTab === 'product' ? productMd : engineeringMd
   const setCurrentDoc = activeTab === 'product' ? setProductMd : setEngineeringMd
-  const wordCount = currentDoc.split(/\s+/).filter(Boolean).length
+  const wordCount = (currentDoc ?? '').split(/\s+/).filter(Boolean).length
 
   return (
     <div className="flex flex-col h-full">
@@ -68,7 +94,7 @@ export function ProjectSettings() {
                   : 'text-gray-400 hover:text-gray-200'
               }`}
             >
-              product.md
+              PRODUCT.md
             </button>
             <button
               onClick={() => setActiveTab('engineering')}
@@ -78,7 +104,7 @@ export function ProjectSettings() {
                   : 'text-gray-400 hover:text-gray-200'
               }`}
             >
-              engineering.md
+              ENGINEERING.md
             </button>
           </div>
 
@@ -99,6 +125,17 @@ export function ProjectSettings() {
             rows={16}
             className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-sm text-gray-200 font-mono resize-y focus:outline-none focus:border-blue-500 placeholder-gray-500"
           />
+
+          <button
+            onClick={() => saveDocMutation.mutate()}
+            className="px-4 py-2 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-500 disabled:opacity-50"
+            disabled={saveDocMutation.isPending}
+          >
+            {saveDocMutation.isPending ? 'Saving docs...' : 'Save Docs'}
+          </button>
+          {saveDocMutation.isSuccess && (
+            <span className="text-sm text-green-400 ml-2">Docs saved to filesystem</span>
+          )}
         </div>
 
         <div>
@@ -128,7 +165,7 @@ export function ProjectSettings() {
             disabled={!name.trim() || !directory.trim()}
             className="px-4 py-2 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-500 disabled:opacity-50"
           >
-            {updateMutation.isPending ? 'Saving...' : 'Save'}
+            {updateMutation.isPending ? 'Saving...' : 'Save Settings'}
           </button>
           <button
             onClick={() => syncMutation.mutate()}
@@ -146,7 +183,7 @@ export function ProjectSettings() {
         </div>
 
         {updateMutation.isSuccess && (
-          <p className="text-sm text-green-400">Saved</p>
+          <p className="text-sm text-green-400">Settings saved</p>
         )}
         {syncMutation.isSuccess && (
           <p className="text-sm text-green-400">CLAUDE.md synced to project directory</p>

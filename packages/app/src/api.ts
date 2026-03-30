@@ -32,6 +32,13 @@ export const projectsApi = {
     fetchJSON<void>(`${BASE}/projects/${id}`, { method: 'DELETE' }),
   sync: (id: string) =>
     fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/sync`, { method: 'POST' }),
+  getDoc: (id: string, docType: 'product' | 'engineering') =>
+    fetchJSON<{ content: string }>(`${BASE}/projects/${id}/docs/${docType}`),
+  saveDoc: (id: string, docType: 'product' | 'engineering', content: string) =>
+    fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/docs/${docType}`, {
+      method: 'PUT',
+      body: JSON.stringify({ content }),
+    }),
 }
 
 // Threads
