@@ -2,6 +2,23 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-009: WebSocket + Redis — Decouple Chat from HTTP Lifecycle
+**Date:** 2026-03-29
+**Built:** Decoupled Claude process from client connection using Redis Streams for event persistence and WebSockets for real-time delivery. Claude processes now run to completion regardless of client state. Events are published to Redis Streams (`thread:<threadId>:events`) and consumed by WebSocket subscribers or the HTTP SSE fallback. On reconnect, clients resume from their last seen event ID via XRANGE replay. Added connection status indicator (green/yellow/red dot) in the UI.
+**Files changed:**
+- `packages/api/src/redis.ts` — created: Redis connection singleton (ioredis)
+- `packages/api/src/claude-runner.ts` — created: extracted Claude spawning from chat.ts, publishes events to Redis Streams instead of writing to reply.raw
+- `packages/api/src/ws.ts` — created: WebSocket server using @fastify/websocket, subscribes to Redis Streams, supports resume via lastEventId
+- `packages/api/src/routes/chat.ts` — rewritten: HTTP fallback now subscribes to Redis Stream for SSE instead of piping stdout directly; no longer kills Claude on disconnect
+- `packages/api/src/index.ts` — updated: registers WebSocket routes, connects/disconnects Redis
+- `packages/api/package.json` — added: ioredis, @fastify/websocket
+- `packages/app/src/hooks/useThreadSocket.ts` — created: WebSocket client hook with auto-reconnect (exponential backoff, max 5 retries), resume support
+- `packages/app/src/components/message-panel.tsx` — rewritten: uses useThreadSocket instead of fetch+SSE, shows connection status dot
+- `packages/app/vite.config.ts` — added: /ws proxy for WebSocket
+**Patterns/decisions:** Redis Streams chosen over pub/sub for durability — events persist for 24h, enabling replay on reconnect. Subscriber Redis connections are duplicated per-client (blocking XREAD requires dedicated connection). Claude processes spawned with `detached: true` and `unref()` so they survive parent concerns. The `xread` call uses `as any` cast because ioredis types don't have a clean overload for `BLOCK + COUNT + STREAMS` combined.
+**Gotchas:** Requires Redis (REDIS_URL env var, default localhost:6379). The ioredis `xread` BLOCK overload typing is incomplete — used `as any` cast as workaround.
+---
+
 ## T-008: Slim Docs — Pactful
 **Date:** 2026-03-29
 **Built:** Verified that PRODUCT.md and ENGINEERING.md in the Pactful project (`/Users/neal/workspace/pactful`) were already split into slim overviews + detailed zoomed files. PRODUCT.md (37 lines), PRODUCT_ZOOMED.md (142 lines), ENGINEERING.md (54 lines), ENGINEERING_ZOOMED.md (245 lines) — all already in place. No changes needed.

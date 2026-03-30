@@ -1,0 +1,293 @@
+import { spawn } from 'child_process'
+import type { ChildProcess } from 'child_process'
+import type { Mode, Message } from '@dialocus/shared'
+import { getDb } from './db.js'
+import { getRedis } from './redis.js'
+
+// Track active processes so we can clean up on shutdown
+const activeProcesses = new Set<ChildProcess>()
+
+const DEV_FLOW_PREAMBLE = `## Development Process
+Our workflow is:
+1. Dialogue — explore requirements, edge cases, constraints through conversation
+2. Tickets — compress decisions into specs saved as docs/tickets/*.md with queue.txt ordering
+3. Agents execute — run-tickets.sh spawns coding agents per ticket
+4. Review and iterate
+
+You are a thinking partner. You read code to understand context. You do NOT write or edit code directly.
+
+When work is identified:
+- Write a clear ticket spec to docs/tickets/
+- Add the filename to docs/tickets/queue.txt
+- The ticket will be executed by a coding agent separately`
+
+const DEV_FLOW_REMINDER = `[Remember: dialogue first, then tickets. You spec, you don't implement. Save tickets to docs/tickets/.]`
+
+function buildClaudeArgs({ message, mode, sessionId }: {
+  message: string
+  mode: Mode
+  sessionId: string | null
+}): string[] {
+  const fullPrompt = DEV_FLOW_PREAMBLE + '\n\n' + message + '\n\n' + DEV_FLOW_REMINDER
+
+  const args: string[] = [
+    '-p', fullPrompt,
+    '--output-format', 'stream-json',
+    '--verbose',
+  ]
+
+  if (sessionId) {
+    args.push('--resume', sessionId)
+  }
+
+  const modePrompt = mode === 'tech-lead'
+    ? 'You are in Tech Lead mode. You have read access to the full codebase. Read files as needed to answer questions and write precise specs.'
+    : 'You are in Product Design mode. Focus on product strategy, UX decisions, and analysis. Read code only when needed for context.'
+  args.push('--append-system-prompt', modePrompt)
+
+  args.push('--permission-mode', 'bypassPermissions')
+  args.push('--allowedTools', 'Read,Edit,Write,Bash,Glob,Grep')
+
+  return args
+}
+
+function buildRecoveryPrompt({ messages }: { messages: Message[] }): string {
+  const lines = messages.map((m) => {
+    const prefix = m.role === 'user' ? 'User' : 'Assistant'
+    return `${prefix}: ${m.content}`
+  })
+  return `Here is the conversation history so far:\n\n${lines.join('\n\n')}\n\nPlease continue from where we left off.`
+}
+
+function streamKey(threadId: string): string {
+  return `thread:${threadId}:events`
+}
+
+async function publishEvent(threadId: string, type: string, data: Record<string, unknown>): Promise<void> {
+  const redis = getRedis()
+  const key = streamKey(threadId)
+  await redis.xadd(key, '*', 'type', type, 'data', JSON.stringify(data))
+  // Set TTL on stream (24 hours), refresh on each event
+  await redis.expire(key, 86400)
+}
+
+function formatToolInput(tool: string, input: any): string {
+  if (!input) return ''
+  switch (tool) {
+    case 'Read':
+    case 'Write':
+    case 'Edit':
+      return input.file_path ?? ''
+    case 'Bash':
+      return (input.command ?? '').slice(0, 80)
+    case 'Glob':
+      return input.pattern ?? ''
+    case 'Grep':
+      return input.pattern ?? ''
+    default:
+      return ''
+  }
+}
+
+interface RunClaudeOptions {
+  threadId: string
+  message: string
+  mode: Mode
+  sessionId: string | null
+  cwd: string
+}
+
+export async function runClaude({ threadId, message, mode, sessionId, cwd }: RunClaudeOptions): Promise<void> {
+  const args = buildClaudeArgs({ message, mode, sessionId })
+
+  const spawnProcess = ({ cliArgs, isRecovery }: { cliArgs: string[]; isRecovery: boolean }): Promise<void> => {
+    return new Promise<void>((resolve) => {
+      const child = spawn('claude', cliArgs, {
+        cwd,
+        stdio: ['pipe', 'pipe', 'pipe'],
+        env: { ...process.env },
+        detached: true,
+      })
+      // Don't let the child keep the parent alive
+      child.unref()
+      activeProcesses.add(child)
+
+      let buffer = ''
+      let fullAssistantText = ''
+      let newSessionId: string | null = null
+      let resumeFailed = false
+      let receivedDeltas = false
+
+      child.stdout?.on('data', (data: Buffer) => {
+        buffer += data.toString()
+        const lines = buffer.split('\n')
+        buffer = lines.pop() ?? ''
+
+        for (const line of lines) {
+          if (!line.trim()) continue
+          try {
+            const event = JSON.parse(line)
+            handleStreamEvent({
+              event,
+              threadId,
+              onText: (text) => { fullAssistantText += text },
+              onFullText: (text) => { if (!receivedDeltas) fullAssistantText = text },
+              onSessionId: (sid) => { newSessionId = sid },
+              onResumeFailed: () => { resumeFailed = true },
+              onDelta: () => { receivedDeltas = true },
+            })
+          } catch {
+            // Not valid JSON, skip
+          }
+        }
+      })
+
+      child.stderr?.on('data', (data: Buffer) => {
+        const text = data.toString()
+        console.error(`[claude stderr] ${text}`)
+        if (text.includes('session') && (text.includes('not found') || text.includes('error'))) {
+          resumeFailed = true
+        }
+      })
+
+      child.on('close', async (code) => {
+        activeProcesses.delete(child)
+
+        // Process remaining buffer
+        if (buffer.trim()) {
+          try {
+            const event = JSON.parse(buffer)
+            handleStreamEvent({
+              event,
+              threadId,
+              onText: (text) => { fullAssistantText += text },
+              onFullText: (text) => { if (!receivedDeltas) fullAssistantText = text },
+              onSessionId: (sid) => { newSessionId = sid },
+              onResumeFailed: () => { resumeFailed = true },
+              onDelta: () => { receivedDeltas = true },
+            })
+          } catch { /* ignore */ }
+        }
+
+        // Session recovery: if resume failed and this isn't already a recovery attempt
+        if (resumeFailed && !isRecovery && sessionId) {
+          console.log(`Session resume failed for thread ${threadId}, attempting recovery...`)
+          const freshThread = await getDb().collection('threads').findOne({ id: threadId })
+          const messages = (freshThread?.messages ?? []) as Message[]
+          const recoveryPrompt = buildRecoveryPrompt({ messages })
+          const recoveryArgs = buildClaudeArgs({ message: recoveryPrompt, mode, sessionId: null })
+          spawnProcess({ cliArgs: recoveryArgs, isRecovery: true }).then(resolve)
+          return
+        }
+
+        // Store assistant message if we got content
+        if (fullAssistantText) {
+          const assistantMessage: Message = {
+            role: 'assistant',
+            content: fullAssistantText,
+            timestamp: new Date().toISOString(),
+          }
+          await getDb().collection('threads').updateOne(
+            { id: threadId },
+            {
+              $push: { messages: assistantMessage } as any,
+              $set: {
+                updatedAt: new Date().toISOString(),
+                ...(newSessionId ? { claudeSessionId: newSessionId } : {}),
+              },
+            },
+          )
+          await publishEvent(threadId, 'assistant-message', assistantMessage)
+        } else if (newSessionId) {
+          await getDb().collection('threads').updateOne(
+            { id: threadId },
+            { $set: { claudeSessionId: newSessionId, updatedAt: new Date().toISOString() } },
+          )
+        }
+
+        if (code !== 0 && !resumeFailed) {
+          await publishEvent(threadId, 'error', { error: `Claude exited with code ${code}` })
+        }
+
+        await publishEvent(threadId, 'done', {})
+        resolve()
+      })
+
+      child.on('error', async (err) => {
+        activeProcesses.delete(child)
+        await publishEvent(threadId, 'error', { error: err.message })
+        await publishEvent(threadId, 'done', {})
+        resolve()
+      })
+    })
+  }
+
+  await spawnProcess({ cliArgs: args, isRecovery: false })
+}
+
+function handleStreamEvent({ event, threadId, onText, onFullText, onSessionId, onResumeFailed, onDelta }: {
+  event: any
+  threadId: string
+  onText: (text: string) => void
+  onFullText: (text: string) => void
+  onSessionId: (sid: string) => void
+  onResumeFailed: () => void
+  onDelta: () => void
+}): void {
+  if (event.type === 'system' && event.session_id) {
+    onSessionId(event.session_id)
+  }
+
+  if (event.type === 'content_block_delta') {
+    const delta = event.delta
+    if (delta?.type === 'text_delta' && delta.text) {
+      onDelta()
+      onText(delta.text)
+      publishEvent(threadId, 'assistant-chunk', { content: delta.text })
+    }
+  }
+
+  if (event.type === 'assistant' && !event.partial && event.message) {
+    const content = event.message.content
+    if (Array.isArray(content)) {
+      const text = content
+        .filter((block: any) => block.type === 'text' && block.text)
+        .map((block: any) => block.text)
+        .join('')
+      if (text) {
+        onFullText(text)
+      }
+    }
+  }
+
+  if (event.type === 'error') {
+    const msg = event.error?.message ?? event.message ?? 'Unknown error'
+    publishEvent(threadId, 'error', { error: msg })
+    if (msg.includes('session') && (msg.includes('not found') || msg.includes('expired'))) {
+      onResumeFailed()
+    }
+  }
+
+  if (event.type === 'content_block_start' && event.content_block?.type === 'tool_use') {
+    const tool = event.content_block.name ?? 'Tool'
+    const input = formatToolInput(tool, event.content_block.input)
+    publishEvent(threadId, 'tool-activity', { tool, input, status: 'running' })
+  }
+
+  if (event.type === 'content_block_stop') {
+    publishEvent(threadId, 'tool-activity', { status: 'done' })
+  }
+
+  if (event.type === 'result') {
+    if (event.session_id) {
+      onSessionId(event.session_id)
+    }
+  }
+}
+
+export function stopAllChatProcesses(): void {
+  for (const proc of activeProcesses) {
+    if (!proc.killed) proc.kill('SIGTERM')
+  }
+  activeProcesses.clear()
+}

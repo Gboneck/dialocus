@@ -7,5 +7,5 @@
 ✅ T-005-slim-docs-peerwise.md
 ✅ T-006-slim-docs-quickcam.md
 ✅ T-007-slim-docs-divyer.md
-T-008-slim-docs-pactful.md
+✅ T-008-slim-docs-pactful.md
 T-009-websocket-redis-chat.md
