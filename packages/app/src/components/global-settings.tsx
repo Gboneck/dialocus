@@ -27,7 +27,7 @@ function ClaudeMdTemplateSection() {
   })
 
   useEffect(() => {
-    if (data) setDraft(data.claudeMdTemplate)
+    if (data) setDraft(data.claudeMdTemplate ?? '')
   }, [data])
 
   const saveMutation = useMutation({
@@ -82,7 +82,7 @@ function StandardsSection({ title, field, placeholder }: {
   })
 
   useEffect(() => {
-    if (data) setDraft(data[field])
+    if (data) setDraft(data[field] ?? '')
   }, [data, field])
 
   const saveMutation = useMutation({
@@ -131,7 +131,7 @@ function ToolsSection() {
   })
 
   useEffect(() => {
-    if (data) setTools(data.tools)
+    if (data) setTools(data.tools ?? [])
   }, [data])
 
   const saveMutation = useMutation({
