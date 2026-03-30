@@ -11,4 +11,8 @@
 ✅ T-009-websocket-redis-chat.md
 ✅ T-010-fix-tool-activity-stream.md
 ✅ T-011-fix-tool-activity-event-format.md
-T-012-fix-streaming-state-bugs.md
+✅ T-012-fix-streaming-state-bugs.md
+T-013-sync-run-tickets-peerwise.md
+T-014-sync-run-tickets-quickcam.md
+T-015-sync-run-tickets-pactful.md
+T-016-sync-run-tickets-studio.md

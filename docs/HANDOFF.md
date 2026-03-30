@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-013: Sync run-tickets.sh to Peerwise
+**Date:** 2026-03-29
+**Built:** Copied the canonical `scripts/run-tickets.sh` from dialocus to `/Users/neal/workspace/peerwise/scripts/run-tickets.sh` verbatim. Verified the file is executable and that `docs/tickets/queue.txt` in peerwise already had the standard header. Files confirmed identical via diff.
+**Files changed:**
+- `/Users/neal/workspace/peerwise/scripts/run-tickets.sh` — overwritten with canonical version from dialocus
+**Patterns/decisions:** Verbatim copy, no modifications. Peerwise queue.txt already had the correct header format.
+**Gotchas:** None.
+---
+
 ## T-012: Fix Streaming State — Reload Loss + Cross-Thread Bleed
 **Date:** 2026-03-29
 **Built:** Fixed two streaming state bugs. (1) Reload losing streaming indicator: `isStreaming` was independent `useState(false)` that ignored `chatStatus` from the WebSocket hook on reconnect. Replaced with `const isStreaming = chatStatus === 'streaming'` derived from `useThreadChat`. (2) Cross-thread bleed: switching threads kept stale `isStreaming=true` from the previous thread. Added `setStatus('idle')` reset in `useThreadChat` when `threadId` changes, and a `useEffect` in `message-panel.tsx` that resets `streamingContent`, `streamError`, and `toolActivity` on thread switch.
