@@ -2,6 +2,14 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-008: Slim Docs — Pactful
+**Date:** 2026-03-29
+**Built:** Verified that PRODUCT.md and ENGINEERING.md in the Pactful project (`/Users/neal/workspace/pactful`) were already split into slim overviews + detailed zoomed files. PRODUCT.md (37 lines), PRODUCT_ZOOMED.md (142 lines), ENGINEERING.md (54 lines), ENGINEERING_ZOOMED.md (245 lines) — all already in place. No changes needed.
+**Files changed:** None (already done)
+**Patterns/decisions:** Same slim/zoomed pattern as T-002 (Dialocus), T-005 (Peerwise), T-006 (QuickCam), T-007 (Divyer). The Pactful project had this split done prior to this ticket.
+**Gotchas:** Pre-existing tsc JSX errors in Pactful's TodayPage.tsx — unrelated to this task.
+---
+
 ## T-007: Slim Docs — Divyer
 **Date:** 2026-03-29
 **Built:** Verified that PRODUCT.md and ENGINEERING.md in the Divyer project (`/Users/neal/workspace/studio`) were already split into slim overviews + detailed zoomed files in commit `0a5ff68`. PRODUCT.md (45 lines), PRODUCT_ZOOMED.md (148 lines), ENGINEERING.md (52 lines), ENGINEERING_ZOOMED.md (221 lines) — all already in place. No changes needed.
