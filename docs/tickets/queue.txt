@@ -8,4 +8,4 @@
 ✅ T-006-slim-docs-quickcam.md
 ✅ T-007-slim-docs-divyer.md
 ✅ T-008-slim-docs-pactful.md
-T-009-websocket-redis-chat.md
+✅ T-009-websocket-redis-chat.md
