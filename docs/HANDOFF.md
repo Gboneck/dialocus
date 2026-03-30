@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-019: Add combined dev script to quickcam
+**Date:** 2026-03-29
+**Built:** Added a combined `dev` script to quickcam's root `package.json` using `pnpm --parallel -r run dev` to start both the Vite frontend (port 3070) and tsx backend (port 3071) simultaneously. Added standardized `dev:fe` and `dev:be` script names while keeping existing `dev:app` and `dev:api` as aliases. No new dependencies needed — pnpm's `--parallel` flag handles concurrency.
+**Files changed:**
+- `/Users/neal/workspace/quickcam/package.json` — added `dev`, `dev:fe`, `dev:be` scripts
+**Patterns/decisions:** Used pnpm's built-in `--parallel` flag (matches dialocus pattern). Kept `dev:app`/`dev:api` aliases for backward compatibility.
+**Gotchas:** None.
+---
+
 ## T-018: Add combined dev script to peerwise
 **Date:** 2026-03-29
 **Built:** Added a combined `dev` script to peerwise's root `package.json` using `concurrently` to start both the Vite frontend (port 3050) and tsx backend (port 3051) simultaneously. Renamed existing `dev` to `dev:fe` and `dev:server` to `dev:be` for cross-repo consistency. Installed `concurrently` as a dev dependency.
