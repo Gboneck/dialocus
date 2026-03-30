@@ -8,13 +8,36 @@ import { getDb } from '../db.js'
 // Track active processes so we can clean up on shutdown
 const activeProcesses = new Set<ChildProcess>()
 
+const DEV_FLOW_PREAMBLE = `---
+## Development Process
+Our workflow is:
+1. Dialogue — explore requirements, edge cases, constraints through conversation
+2. Tickets — compress decisions into specs saved as docs/tickets/*.md with queue.txt ordering
+3. Agents execute — run-tickets.sh spawns coding agents per ticket
+4. Review and iterate
+
+You are a thinking partner. You read code to understand context. You do NOT write or edit code directly.
+
+When work is identified:
+- Write a clear ticket spec to docs/tickets/
+- Add the filename to docs/tickets/queue.txt
+- The ticket will be executed by a coding agent separately
+---`
+
+const DEV_FLOW_REMINDER = `---
+Remember: dialogue first, then tickets. You spec, you don't implement. Save tickets to docs/tickets/.
+---`
+
 function buildClaudeArgs({ message, mode, sessionId }: {
   message: string
   mode: Mode
   sessionId: string | null
 }): string[] {
+  // Construct the full prompt with dev flow bookends
+  const fullPrompt = DEV_FLOW_PREAMBLE + '\n\n' + message + '\n\n' + DEV_FLOW_REMINDER
+
   const args: string[] = [
-    '-p', message,
+    '-p', fullPrompt,
     '--output-format', 'stream-json',
     '--verbose',
   ]
@@ -31,10 +54,10 @@ function buildClaudeArgs({ message, mode, sessionId }: {
     args.push('--allowedTools', 'Read,Glob,Grep,Bash')
   }
 
-  // Append system prompt based on mode
+  // Mode-specific system prompt
   const modePrompt = mode === 'tech-lead'
-    ? 'You are in Tech Lead mode. You can read code, explore the codebase, and answer technical questions. However, you must NOT make code changes directly. Instead, when work is needed:\n1. Analyze the problem thoroughly by reading relevant code\n2. Write a clear spec/ticket describing what needs to change and why\n3. Save the ticket to docs/tickets/ as a markdown file\n4. Add the ticket filename to docs/tickets/queue.txt\n\nYour job is to understand the codebase and produce precise specs — not to implement changes yourself.'
-    : 'You are in Product Design mode. You have read-only access to the codebase. Produce specs, decisions, and analysis — do not write code.'
+    ? 'You are in Tech Lead mode. You have read access to the full codebase. Read files as needed to answer questions and write precise specs.'
+    : 'You are in Product Design mode. Focus on product strategy, UX decisions, and analysis. Read code only when needed for context.'
   args.push('--append-system-prompt', modePrompt)
 
   return args

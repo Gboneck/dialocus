@@ -5,6 +5,17 @@ import { getDb } from '../db.js'
 import { getConfig } from './global-config.js'
 import type { GlobalConfig } from '@dialocus/shared'
 
+const CONTEXT_FILES_SECTION = `
+
+## Context Files
+These files contain additional context. Read them AS NEEDED — do not load all upfront.
+- PRODUCT.md — product overview, business rules, what's built vs missing
+- ENGINEERING.md — how the system works, data flows, patterns
+- docs/contexts/*.md — shared standards (frontend, etc.)
+
+Read the relevant file when you need that context, not before.
+`
+
 function assembleClaudeMd({ config, productMd, engineeringMd }: {
   config: GlobalConfig
   productMd: string
@@ -27,6 +38,9 @@ function assembleClaudeMd({ config, productMd, engineeringMd }: {
   } else {
     template = template.replace(/\{\{tools\}\}/g, 'No tools configured.')
   }
+
+  // Append lazy context loading convention
+  template += CONTEXT_FILES_SECTION
 
   return template
 }
