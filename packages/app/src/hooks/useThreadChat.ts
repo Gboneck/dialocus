@@ -86,9 +86,10 @@ export function useThreadChat(
     }
   }
 
-  // On mount: check localStorage for a pending turn to resume
+  // On mount / thread change: reset state, check localStorage for a pending turn to resume
   useEffect(() => {
     if (!threadId) return
+    setStatus('idle')
     const pendingTurnKey = localStorage.getItem(STORAGE_PREFIX + threadId)
     if (pendingTurnKey) {
       connectToTurn(pendingTurnKey)

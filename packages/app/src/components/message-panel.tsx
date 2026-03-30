@@ -3,13 +3,12 @@ import { useParams } from '@tanstack/react-router'
 import { threadsApi } from '../api.js'
 import { MessageFeed } from './message-feed.js'
 import { Composer } from './composer.js'
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useEffect } from 'react'
 import { useThreadChat } from '../hooks/useThreadChat.js'
 
 export function MessagePanel() {
   const params = useParams({ strict: false }) as { projectId: string; threadId: string }
   const queryClient = useQueryClient()
-  const [isStreaming, setIsStreaming] = useState(false)
   const [streamingContent, setStreamingContent] = useState('')
   const [streamError, setStreamError] = useState<string | null>(null)
   const [toolActivity, setToolActivity] = useState<string | null>(null)
@@ -27,12 +26,9 @@ export function MessagePanel() {
   }, [])
 
   const onToolActivity = useCallback((tool: string, _input: string, status: string) => {
-    if (status === 'done') {
-      setToolActivity(null)
-    } else {
-      const label = _input ? `${tool} ${_input}` : tool
-      setToolActivity(label)
-    }
+    if (status === 'done') return
+    const label = _input ? `${tool} ${_input}` : tool
+    setToolActivity(label)
   }, [])
 
   const onAssistantMessage = useCallback(() => {
@@ -44,7 +40,6 @@ export function MessagePanel() {
   }, [])
 
   const onDone = useCallback(() => {
-    setIsStreaming(false)
     setStreamingContent('')
     setToolActivity(null)
     queryClient.invalidateQueries({ queryKey: ['thread', params.threadId] })
@@ -58,8 +53,16 @@ export function MessagePanel() {
     onDone,
   })
 
+  const isStreaming = chatStatus === 'streaming'
+
+  // Reset streaming-related state when switching threads
+  useEffect(() => {
+    setStreamingContent('')
+    setStreamError(null)
+    setToolActivity(null)
+  }, [params.threadId])
+
   const handleSend = (content: string) => {
-    setIsStreaming(true)
     setStreamingContent('')
     setStreamError(null)
     setToolActivity(null)

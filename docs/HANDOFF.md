@@ -2,6 +2,16 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-012: Fix Streaming State — Reload Loss + Cross-Thread Bleed
+**Date:** 2026-03-29
+**Built:** Fixed two streaming state bugs. (1) Reload losing streaming indicator: `isStreaming` was independent `useState(false)` that ignored `chatStatus` from the WebSocket hook on reconnect. Replaced with `const isStreaming = chatStatus === 'streaming'` derived from `useThreadChat`. (2) Cross-thread bleed: switching threads kept stale `isStreaming=true` from the previous thread. Added `setStatus('idle')` reset in `useThreadChat` when `threadId` changes, and a `useEffect` in `message-panel.tsx` that resets `streamingContent`, `streamError`, and `toolActivity` on thread switch.
+**Files changed:**
+- `packages/app/src/components/message-panel.tsx` — removed `isStreaming` state, derived it from `chatStatus`, added thread-change reset effect, removed manual `setIsStreaming` calls
+- `packages/app/src/hooks/useThreadChat.ts` — added `setStatus('idle')` at start of `threadId` effect to reset before potential reconnect
+**Patterns/decisions:** Single source of truth for streaming state is `useThreadChat.status`. Component-level streaming UI state (content, errors, tool activity) is reset via `useEffect` on `threadId` change.
+**Gotchas:** None.
+---
+
 ## T-011: Fix Tool Activity — Correct CLI Event Format
 **Date:** 2026-03-29
 **Built:** Rewrote tool activity handling in `claude-runner.ts` to match the actual Claude CLI `stream-json` event format. Removed dead code that listened for raw API events (`content_block_start`, `content_block_delta`, `content_block_stop`, `input_json_delta`) which the CLI never emits. Tool activity is now extracted from `assistant` events containing `tool_use` content blocks (name and full input available immediately), and cleared when `user` events with `tool_result` blocks arrive. Removed the `toolState` tracking object that was no longer needed.

@@ -10,4 +10,5 @@
 ✅ T-008-slim-docs-pactful.md
 ✅ T-009-websocket-redis-chat.md
 ✅ T-010-fix-tool-activity-stream.md
-T-011-fix-tool-activity-event-format.md
+✅ T-011-fix-tool-activity-event-format.md
+T-012-fix-streaming-state-bugs.md
