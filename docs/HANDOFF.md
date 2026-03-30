@@ -2,6 +2,17 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-024: Run tickets from UI
+**Date:** 2026-03-29
+**Built:** Added "Run Next" and "Run All" buttons to the Tickets subtab so users can trigger ticket execution from the UI. Added a new `POST /api/projects/:id/tickets/run` endpoint that looks for `scripts/run-tickets.sh` in the project directory and spawns it in fire-and-forget mode. The frontend buttons disable when no pending tickets exist or while a mutation is in-flight.
+**Files changed:**
+- `packages/api/src/routes/server.ts` — added `access` import, added `/tickets/run` POST endpoint
+- `packages/app/src/api.ts` — added `runTickets` method to `projectsApi`
+- `packages/app/src/components/project-settings.tsx` — added `runTicketsMutation`, added Run Next/Run All button row above the ticket queue table
+**Patterns/decisions:** Follows existing fire-and-forget spawn pattern (detached, unref'd, stdio ignored). No process tracking — existing queue polling handles visibility. Button style matches Dev Server Start/Stop buttons.
+**Gotchas:** None.
+---
+
 ## T-023: Taller chat input
 **Date:** 2026-03-29
 **Built:** Increased the chat input textarea height from 3 rows to 6 rows in the Composer component, making it roughly twice as tall for better usability.

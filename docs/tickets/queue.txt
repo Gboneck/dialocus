@@ -22,4 +22,5 @@
 ✅ T-020-dev-script-pactful.md
 ✅ T-021-dev-script-studio.md
 ✅ T-022-tickets-subtab.md
-T-023-taller-chat-input.md
+✅ T-023-taller-chat-input.md
+T-024-run-tickets-from-ui.md

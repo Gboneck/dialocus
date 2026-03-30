@@ -48,6 +48,11 @@ export const projectsApi = {
     fetchJSON<{ tickets: { filename: string; ticketId: string; title: string; completed: boolean }[] }>(`${BASE}/projects/${id}/tickets/queue`),
   ticketProgress: (id: string, ticketId: string) =>
     fetchJSON<{ content: string }>(`${BASE}/projects/${id}/tickets/${ticketId}/progress`),
+  runTickets: (id: string, mode: 'next' | 'all') =>
+    fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/tickets/run`, {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
+    }),
 }
 
 // Threads

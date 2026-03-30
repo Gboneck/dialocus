@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { spawn, execSync } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import { createConnection } from 'node:net'
-import { readFile } from 'node:fs/promises'
+import { readFile, access } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getDb } from '../db.js'
 
@@ -136,6 +136,33 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     } catch {
       return { tickets: [] }
     }
+  })
+
+  // Run tickets
+  app.post('/api/projects/:id/tickets/run', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const { mode } = req.body as { mode: 'next' | 'all' }
+    const project = await getDb().collection('projects').findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const dir = (project.workingDirectory ?? project.directory) as string
+    const scriptPath = join(dir, 'scripts', 'run-tickets.sh')
+
+    try {
+      await access(scriptPath)
+    } catch {
+      return reply.code(404).send({ error: 'No run-tickets.sh found in project' })
+    }
+
+    const args = mode === 'all' ? ['scripts/run-tickets.sh', '--all'] : ['scripts/run-tickets.sh']
+    const child = spawn('bash', args, {
+      cwd: dir,
+      stdio: 'ignore',
+      detached: true,
+    })
+    child.unref()
+
+    return { ok: true }
   })
 
   // Get ticket progress log

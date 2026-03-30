@@ -79,6 +79,9 @@ export function ProjectSettings() {
     queryFn: () => projectsApi.ticketQueue(params.projectId),
     refetchInterval: 5000,
   })
+  const runTicketsMutation = useMutation({
+    mutationFn: (mode: 'next' | 'all') => projectsApi.runTickets(params.projectId, mode),
+  })
   const [progressTicketId, setProgressTicketId] = useState<string | null>(null)
   const { data: progressData } = useQuery({
     queryKey: ['ticketProgress', params.projectId, progressTicketId],
@@ -336,6 +339,24 @@ export function ProjectSettings() {
 
         {settingsTab === 'tickets' && (
           <div className="space-y-6">
+            {/* Run Tickets */}
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => runTicketsMutation.mutate('next')}
+                disabled={runTicketsMutation.isPending || !ticketQueue?.tickets.some((t) => !t.completed)}
+                className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
+              >
+                {runTicketsMutation.isPending ? 'Running...' : 'Run Next'}
+              </button>
+              <button
+                onClick={() => runTicketsMutation.mutate('all')}
+                disabled={runTicketsMutation.isPending || !ticketQueue?.tickets.some((t) => !t.completed)}
+                className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
+              >
+                {runTicketsMutation.isPending ? 'Running...' : 'Run All'}
+              </button>
+            </div>
+
             {/* Ticket Queue */}
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-2">Ticket Queue</label>
