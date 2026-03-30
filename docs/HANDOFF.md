@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-015: Sync run-tickets.sh to pactful
+**Date:** 2026-03-29
+**Built:** Copied the canonical `scripts/run-tickets.sh` from dialocus to `/Users/neal/workspace/pactful/scripts/run-tickets.sh` verbatim. Verified the file is executable and that `docs/tickets/queue.txt` in pactful already existed with the standard header. Files confirmed identical via diff.
+**Files changed:**
+- `/Users/neal/workspace/pactful/scripts/run-tickets.sh` — overwritten with canonical version from dialocus
+**Patterns/decisions:** Verbatim copy, no modifications. Pactful queue.txt already had the correct header format.
+**Gotchas:** None.
+---
+
 ## T-014: Sync run-tickets.sh to quickcam
 **Date:** 2026-03-29
 **Built:** Copied the canonical `scripts/run-tickets.sh` from dialocus to `/Users/neal/workspace/quickcam/scripts/run-tickets.sh` verbatim. Verified the file is executable and that `docs/tickets/queue.txt` in quickcam already exists. Files confirmed identical via diff.
