@@ -2,6 +2,14 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-004: Slim Docs — Dialocus
+**Date:** 2026-03-29
+**Built:** Verified that PRODUCT.md and ENGINEERING.md were already split into slim overviews + detailed PRODUCT_ZOOMED.md and ENGINEERING_ZOOMED.md files during T-002. No changes needed — the slim/zoomed structure was already in place for the Dialocus project itself.
+**Files changed:** None (already done in T-002)
+**Patterns/decisions:** T-002 implemented the slim docs pattern for the Dialocus app, which is the same project T-004 targeted. This ticket was effectively a no-op.
+**Gotchas:** None.
+---
+
 ## T-003: Stream Tool Activity to Frontend
 **Date:** 2026-03-29
 **Built:** Backend now forwards `content_block_start` (tool_use) and `content_block_stop` events from Claude CLI as `tool-activity` SSE events. Frontend renders a muted status line showing what tool is running (e.g., "Read packages/api/src/routes/chat.ts"). Status shows inline in the "Thinking..." bubble when no text is streaming, or as a small line below the streaming content.
