@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-025: Fix project directory field mismatch
+**Date:** 2026-03-30
+**Built:** Renamed `workingDirectory` to `directory` in MongoDB for all 5 projects so the DB field matches the shared schema. Removed the `workingDirectory ?? directory` fallback in the doc read/write endpoints.
+**Files changed:**
+- `packages/api/src/routes/projects.ts` — removed `workingDirectory` fallback on lines 74 and 103
+**Patterns/decisions:** DB migration via mongosh `updateMany` with aggregation pipeline to copy then unset the old field. No code-level migration needed since the schema already used `directory`.
+**Gotchas:** None.
+---
+
 ## T-024: Run tickets from UI
 **Date:** 2026-03-29
 **Built:** Added "Run Next" and "Run All" buttons to the Tickets subtab so users can trigger ticket execution from the UI. Added a new `POST /api/projects/:id/tickets/run` endpoint that looks for `scripts/run-tickets.sh` in the project directory and spawns it in fire-and-forget mode. The frontend buttons disable when no pending tickets exist or while a mutation is in-flight.

@@ -71,7 +71,7 @@ export function registerProjectRoutes({ app }: { app: FastifyInstance }): void {
     const project = await col().findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = (project.workingDirectory ?? project.directory) as string
+    const dir = project.directory as string
     const filenameMap: Record<z.infer<typeof docTypeEnum>, string> = {
       product: 'PRODUCT.md',
       engineering: 'ENGINEERING.md',
@@ -100,7 +100,7 @@ export function registerProjectRoutes({ app }: { app: FastifyInstance }): void {
     const project = await col().findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = (project.workingDirectory ?? project.directory) as string
+    const dir = project.directory as string
     const filenameMap: Record<z.infer<typeof docTypeEnum>, string> = {
       product: 'PRODUCT.md',
       engineering: 'ENGINEERING.md',
