@@ -1,200 +1,36 @@
-# Dialocus — Engineering Reference
+# Dialocus — Engineering Overview
 
-**What this is:** A web UI for managing Claude Code conversations across multiple projects. You define projects (each pointing to a codebase directory), create threads within them, and chat with Claude — which runs as a real CLI subprocess with access to that project's filesystem.
+Web UI for Claude Code conversations across projects. Each project points to a codebase directory; threads spawn `claude` CLI as a child process with filesystem access.
 
----
+## Core Loop
+User message → API stores it → spawns `claude` CLI in project dir → streams response via SSE → stores final response
 
-## How It Works
-
-The core loop: **User sends a message → API stores it → spawns `claude` CLI as a child process in the project's directory → streams Claude's response back via SSE → stores the final response.**
-
-### The Chat Flow (end to end)
-
-1. **Frontend:** User types a message in a thread. The `MessagePanel` component optimistically adds the user message to TanStack Query's cache, then POSTs to `/api/threads/:id/messages` with `{ content }`.
-
-2. **API receives the message.** Stores the user message immediately in the thread's `messages` array (MongoDB `$push`). Sets up SSE response headers on the raw HTTP response (bypasses Fastify's response handling).
-
-3. **API spawns `claude` CLI** as a child process:
-   - `cwd` is set to the project's filesystem directory — Claude operates on real files
-   - `--output-format stream-json` gives us newline-delimited JSON events
-   - `--resume <sessionId>` continues an existing Claude session (if the thread has one)
-   - Mode determines tool access (see Modes below)
-   - `--append-system-prompt` injects a mode-specific instruction
-
-4. **Stream parsing.** Claude CLI emits JSON events on stdout. The API parses them line by line:
-   - `content_block_delta` → extract `delta.text`, forward as `assistant-chunk` SSE event (this is the primary streaming source)
-   - `system` or `result` → extract `session_id` for future resume
-   - `assistant` (non-partial) → fallback full text if no deltas were received
-   - `error` → forward to client, check for session resume failure
-
-5. **On process exit:** The collected assistant text is stored in the thread's `messages` array. The `claudeSessionId` is updated. SSE events `assistant-message` and `done` are sent, then the response ends.
-
-6. **Frontend receives chunks.** `MessagePanel` reads the response body as a stream, manually parsing SSE lines. Each `assistant-chunk` appends to `streamingContent` state. On `done`, it invalidates the thread query to fetch the canonical stored messages.
-
-### Session Resume & Recovery
-
-Threads track `claudeSessionId`. When a thread already has a session, subsequent messages pass `--resume <id>` so Claude has full context without replaying history.
-
-If resume fails (session expired or not found — detected via stderr or error events containing "session" + "not found"/"expired"):
-1. Fetch the thread's full message history from MongoDB
-2. Build a recovery prompt: all messages formatted as `"User: ... / Assistant: ..."` with "Please continue from where we left off"
-3. Spawn a fresh Claude process without `--resume`
-4. This only happens once per message (recovery attempts don't retry recovery)
-
-### Modes
-
-Thread mode is set at creation time and determines Claude's capabilities:
-
-| Mode | Permission | Allowed Tools | System Prompt |
-|---|---|---|---|
-| `engineer` | `bypassPermissions` | Read, Edit, Write, Bash, Glob, Grep | "You have full access to read, write, and execute code." |
-| `product-design` | (default) | Read, Glob, Grep, Bash | "You have read-only access. Produce specs and analysis — do not write code." |
-
-Engineer mode gives Claude full write access. Product-design mode restricts to read-only tools — useful for spec writing and analysis without risk of code changes.
-
----
+## Architecture
+- **API:** Fastify, MongoDB native driver (no ORM), routes in `packages/api/src/routes/`
+- **Frontend:** React + TanStack Query + Router, Zustand for global state, Vite dev server
+- **Streaming:** SSE written directly to `reply.raw`; frontend manually parses (POST, not GET)
+- **Process mgmt:** Active CLI processes tracked in `Set<ChildProcess>`, killed on disconnect/shutdown
 
 ## Key Subsystems
-
-### Project & Doc Management
-
-A **project** is a pointer to a filesystem directory (a codebase). Projects store metadata in MongoDB but their docs (PRODUCT.md, ENGINEERING.md) live on the filesystem as source of truth.
-
-The docs API (`GET/PUT /api/projects/:id/docs/:docType`) reads from and writes to `<projectDir>/PRODUCT.md` or `<projectDir>/ENGINEERING.md` directly. The database doesn't store doc content — it's always the filesystem.
-
-### Sync System (CLAUDE.md Assembly)
-
-The sync system assembles a CLAUDE.md file for each project from a global template + project-specific docs. This is how you propagate standards to Claude across all projects.
-
-**How it works:**
-1. Global config stores a `claudeMdTemplate` — a template string with placeholders: `{{product.md}}`, `{{engineering.md}}`, `{{frontend.md}}`, `{{backend.md}}`, `{{tools}}`
-2. On sync, the API reads PRODUCT.md and ENGINEERING.md from the project's filesystem
-3. Replaces placeholders with actual content (frontend/backend standards come from global config, tools get formatted as a bullet list)
-4. Writes the assembled result to `<projectDir>/CLAUDE.md`
-5. Also writes `docs/standards/frontend.md` and `docs/standards/backend.md` if global standards are non-empty
-
-Sync is triggered manually — either per-project (`POST /api/projects/:id/sync`) or all at once (`POST /api/config/sync-all`).
-
-### Global Config
-
-A singleton document in MongoDB (`_key: 'singleton'`, upserted on write). Stores:
-- `claudeMdTemplate` — the CLAUDE.md template with `{{placeholder}}` syntax
-- `frontendMd` / `backendMd` — shared standards propagated to all projects on sync
-- `tools` — array of `{ name, description, path }` objects, formatted into the template
-
-### Process Lifecycle
-
-Active Claude CLI child processes are tracked in a `Set<ChildProcess>`. This matters for:
-- **Client disconnect:** If the browser closes the connection, the spawned Claude process is killed via SIGTERM
-- **Server shutdown:** `SIGINT`/`SIGTERM` handlers kill all active processes, close the Fastify server, and disconnect from MongoDB
-
----
+- **Chat** — spawns CLI, parses stream events, handles resume + recovery
+- **Sync** — writes CLAUDE.md template + standards files to project directories
+- **Docs** — filesystem-backed PRODUCT.md / ENGINEERING.md per project
+- **Global Config** — singleton: CLAUDE.md template, frontend/backend standards, tools list
 
 ## Data Model
+- `projects` — id, name, directory, timestamps
+- `threads` — id, projectId, mode, title, claudeSessionId, messages[], timestamps
+- `global_config` — singleton with template + standards + tools
 
-### Project
-```
-projects collection
-├── id: UUID (app-level primary key, all queries use this)
-├── name: string
-├── directory: string (absolute filesystem path to codebase)
-├── createdAt / updatedAt: ISO datetime strings
-```
-
-A project is a thin pointer. Its real content (docs) lives on the filesystem. Deleting a project cascades to delete all its threads.
-
-### Thread
-```
-threads collection
-├── id: UUID
-├── projectId: UUID → projects.id
-├── mode: 'engineer' | 'product-design' (set at creation, never changes)
-├── title: string
-├── claudeSessionId: string | null (tracks Claude CLI session for resume)
-├── messages: Message[] (embedded array, grows with each exchange)
-├── createdAt / updatedAt: ISO datetime strings
-```
-
-Messages are embedded in the thread document — the entire conversation is a single MongoDB document. There's no pagination; the full history loads on every fetch. This is fine for the current scale but won't work for very long conversations.
-
-**Message shape:** `{ role: 'user' | 'assistant', content: string, timestamp: ISO datetime }`
-
-Messages are append-only. User messages are stored before Claude responds. Assistant messages are stored after the full response is collected.
-
-### Global Config
-```
-global_config collection (single document)
-├── _key: 'singleton'
-├── claudeMdTemplate: string
-├── frontendMd / backendMd: string
-├── tools: Array<{ name, description, path }>
-├── updatedAt: ISO datetime
-```
-
-### Relationships
-- Project → Thread: one-to-many (cascade delete)
-- Thread → Message: one-to-many (embedded, append-only)
-- Global Config: standalone singleton, consumed during sync
-
-### ID Strategy
-All entities use `uuid.v4()` as the `id` field. MongoDB's `_id` (ObjectId) exists but is stripped from all API responses via destructuring (`const { _id, ...rest } = doc`). All queries filter by the app-level `id`, not `_id`. No explicit indexes are created — this would need attention at scale.
-
----
-
-## Patterns and Conventions
-
-### Zod as Source of Truth
-All entity shapes are defined as Zod schemas in `@dialocus/shared`. Types are derived via `z.infer<typeof Schema>`. Validation happens at API boundaries — routes call `Schema.parse(req.body)` which throws on invalid input (Fastify's default error handler returns 500).
-
-### Database Access
-No ORM, no BaseModel. Each route file defines a local `col()` function returning the MongoDB collection, then uses the native driver directly (`insertOne`, `findOne`, `findOneAndUpdate`, `deleteOne`, `updateOne`). Queries are inline in route handlers.
-
-### Route Registration
-Routes are organized by resource in `packages/api/src/routes/`. Each file exports a `registerXRoutes({ app })` function that takes the Fastify instance and registers endpoints. The server entry point calls each registration function explicitly — no auto-discovery.
-
-### SSE Streaming
-Chat responses bypass Fastify's response handling entirely. The route writes directly to `reply.raw` (Node's `http.ServerResponse`) with `writeHead` + `write` + `end`. This is necessary because Fastify expects to own the response lifecycle, but SSE needs manual control.
-
-### Frontend State
-- **Server data:** TanStack Query (staleTime 5s, retry 1). Query keys follow `['entity', id]` or `['entities', parentId]` pattern.
-- **Global UI state:** Zustand store with `activeProjectId` persisted to localStorage. Currently underused — URL params drive most state.
-- **Streaming state:** Local React state in `MessagePanel` (`isStreaming`, `streamingContent`, `streamError`). Not in any store because it's ephemeral and component-scoped.
-- **Mutations:** TanStack Query mutations with `onSuccess` invalidation of related queries.
-
-### Frontend-Backend Communication
-Thin fetch wrapper in `api.ts`. `fetchJSON<T>()` handles content-type, error extraction, and 204 responses. Chat is special — `chatApi.send()` returns the raw `Response` for manual stream reading. Vite proxies `/api` and `/events` to the API server during dev.
-
----
+## Patterns
+- Zod schemas in `@dialocus/shared` as source of truth; types via `z.infer`
+- DB queries inline in route handlers, no abstraction layer
+- Frontend state: TanStack Query (server), Zustand (global UI), React state (streaming)
 
 ## How to Run
-
 ```bash
-pnpm install
-pnpm dev          # Starts API (:3061) + frontend (:3060) in parallel
+pnpm install && pnpm dev  # API :3061, frontend :3060
 ```
+Prereqs: Node >= 22, pnpm, MongoDB localhost:27017, `claude` CLI on PATH
 
-**Prerequisites:** Node.js >= 22, pnpm, MongoDB on localhost:27017, `claude` CLI on PATH.
-
-**Environment** (`packages/api/.env`):
-```
-MONGODB_URI=mongodb://localhost:27017
-MONGODB_DB=dialocus_v2
-```
-
-No migrations needed — MongoDB creates collections on first write.
-
----
-
-## Known Complexity
-
-**`workingDirectory` vs `directory`:** The chat and sync routes use `project.workingDirectory ?? project.directory` as the cwd. The schema only defines `directory`. The `workingDirectory` field appears to be a remnant or undocumented override — code defensively falls back to `directory`.
-
-**SSE parsing is manual on both sides.** The backend manually writes SSE format strings. The frontend manually parses them with a `ReadableStream` reader and line-by-line buffer splitting (not using the `EventSource` API, because this is a POST request, not GET). Buffer handling edge cases (partial lines, incomplete JSON) are handled but worth understanding if you're debugging streaming issues.
-
-**Session resume is fragile.** Detection of resume failure relies on string matching ("session" + "not found"/"expired") in both stderr output and error events. If Claude CLI changes its error messages, recovery won't trigger. The recovery prompt replays the full conversation as text, which loses tool-use context.
-
-**Messages embedded in thread documents.** The entire conversation is one MongoDB document. No pagination, no message-level queries. Acceptable now, will need extraction to a separate collection for long conversations.
-
-**No auth, no rate limiting.** This is a single-user local tool. All routes are open. CORS is `origin: true`. If this ever becomes multi-user, the entire auth layer needs to be built from scratch.
-
-**Timestamps are ISO strings, not BSON dates.** Stored as strings in MongoDB, which means date-range queries would need string comparison or conversion. Works fine for the current sort-by-createdAt usage.
+> For full detail, read **ENGINEERING_ZOOMED.md**

@@ -74,9 +74,19 @@ export function ProjectSettings() {
   const { data: ticketQueue } = useQuery({
     queryKey: ['ticketQueue', params.projectId],
     queryFn: () => projectsApi.ticketQueue(params.projectId),
+    refetchInterval: 5000,
+  })
+  const [progressTicketId, setProgressTicketId] = useState<string | null>(null)
+  const { data: progressData } = useQuery({
+    queryKey: ['ticketProgress', params.projectId, progressTicketId],
+    queryFn: () => projectsApi.ticketProgress(params.projectId, progressTicketId!),
+    enabled: !!progressTicketId,
+    refetchInterval: progressTicketId ? 3000 : false,
   })
 
   // --- Context tab state ---
+  type DocTab = 'product' | 'engineering' | 'product-zoomed' | 'engineering-zoomed'
+
   const { data: productDoc } = useQuery({
     queryKey: ['projectDoc', params.projectId, 'product'],
     queryFn: () => projectsApi.getDoc(params.projectId, 'product'),
@@ -87,9 +97,21 @@ export function ProjectSettings() {
     queryFn: () => projectsApi.getDoc(params.projectId, 'engineering'),
   })
 
+  const { data: productZoomedDoc } = useQuery({
+    queryKey: ['projectDoc', params.projectId, 'product-zoomed'],
+    queryFn: () => projectsApi.getDoc(params.projectId, 'product-zoomed'),
+  })
+
+  const { data: engineeringZoomedDoc } = useQuery({
+    queryKey: ['projectDoc', params.projectId, 'engineering-zoomed'],
+    queryFn: () => projectsApi.getDoc(params.projectId, 'engineering-zoomed'),
+  })
+
   const [productMd, setProductMd] = useState('')
   const [engineeringMd, setEngineeringMd] = useState('')
-  const [activeDocTab, setActiveDocTab] = useState<'product' | 'engineering'>('product')
+  const [productZoomedMd, setProductZoomedMd] = useState('')
+  const [engineeringZoomedMd, setEngineeringZoomedMd] = useState('')
+  const [activeDocTab, setActiveDocTab] = useState<DocTab>('product')
 
   useEffect(() => {
     if (productDoc) setProductMd(productDoc.content)
@@ -99,11 +121,21 @@ export function ProjectSettings() {
     if (engineeringDoc) setEngineeringMd(engineeringDoc.content)
   }, [engineeringDoc])
 
+  useEffect(() => {
+    if (productZoomedDoc) setProductZoomedMd(productZoomedDoc.content)
+  }, [productZoomedDoc])
+
+  useEffect(() => {
+    if (engineeringZoomedDoc) setEngineeringZoomedMd(engineeringZoomedDoc.content)
+  }, [engineeringZoomedDoc])
+
   const saveDocMutation = useMutation({
     mutationFn: async () => {
       await Promise.all([
         projectsApi.saveDoc(params.projectId, 'product', productMd),
         projectsApi.saveDoc(params.projectId, 'engineering', engineeringMd),
+        projectsApi.saveDoc(params.projectId, 'product-zoomed', productZoomedMd),
+        projectsApi.saveDoc(params.projectId, 'engineering-zoomed', engineeringZoomedMd),
       ])
     },
     onSuccess: () => {
@@ -111,8 +143,13 @@ export function ProjectSettings() {
     },
   })
 
-  const currentDoc = activeDocTab === 'product' ? productMd : engineeringMd
-  const setCurrentDoc = activeDocTab === 'product' ? setProductMd : setEngineeringMd
+  const docStateMap: Record<DocTab, [string, (v: string) => void]> = {
+    product: [productMd, setProductMd],
+    engineering: [engineeringMd, setEngineeringMd],
+    'product-zoomed': [productZoomedMd, setProductZoomedMd],
+    'engineering-zoomed': [engineeringZoomedMd, setEngineeringZoomedMd],
+  }
+  const [currentDoc, setCurrentDoc] = docStateMap[activeDocTab]
   const wordCount = (currentDoc ?? '').split(/\s+/).filter(Boolean).length
 
   return (
@@ -230,26 +267,64 @@ export function ProjectSettings() {
             {/* Ticket Queue */}
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-2">Ticket Queue</label>
-              {ticketQueue && ticketQueue.lines.length > 0 ? (
-                <ul className="space-y-1">
-                  {ticketQueue.lines.map((line, i) => {
-                    const isCompleted = line.trimStart().startsWith('✓') || line.trimStart().startsWith('[x]') || line.trimStart().startsWith('[X]')
-                    return (
-                      <li
-                        key={i}
-                        className={`text-sm font-mono py-0.5 ${
-                          isCompleted ? 'text-gray-500 line-through' : 'text-gray-300'
-                        }`}
-                      >
-                        {line}
-                      </li>
-                    )
-                  })}
-                </ul>
+              {ticketQueue && ticketQueue.tickets.length > 0 ? (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-gray-400 border-b border-gray-700">
+                      <th className="py-1.5 pr-3 font-medium">ID</th>
+                      <th className="py-1.5 pr-3 font-medium">Title</th>
+                      <th className="py-1.5 pr-3 font-medium">Status</th>
+                      <th className="py-1.5 font-medium"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ticketQueue.tickets.map((ticket) => (
+                      <tr key={ticket.ticketId} className="border-b border-gray-700/50">
+                        <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketId}</td>
+                        <td className={`py-1.5 pr-3 ${ticket.completed ? 'text-gray-500' : 'text-gray-300'}`}>
+                          {ticket.title}
+                        </td>
+                        <td className="py-1.5 pr-3">
+                          <span className={`inline-flex items-center gap-1 text-xs ${
+                            ticket.completed ? 'text-green-400' : 'text-gray-500'
+                          }`}>
+                            <span className={`inline-block w-1.5 h-1.5 rounded-full ${
+                              ticket.completed ? 'bg-green-400' : 'bg-gray-600'
+                            }`} />
+                            {ticket.completed ? 'Done' : 'Pending'}
+                          </span>
+                        </td>
+                        <td className="py-1.5 text-right">
+                          <button
+                            onClick={() => setProgressTicketId(ticket.ticketId)}
+                            className="text-xs text-blue-400 hover:text-blue-300"
+                          >
+                            Progress
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               ) : (
                 <p className="text-sm text-gray-500">No tickets in queue</p>
               )}
             </div>
+
+            {/* Progress Modal */}
+            {progressTicketId && (
+              <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setProgressTicketId(null)}>
+                <div className="bg-gray-800 border border-gray-700 rounded-lg w-[640px] max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700">
+                    <h3 className="text-sm font-medium text-white">{progressTicketId} — Progress</h3>
+                    <button onClick={() => setProgressTicketId(null)} className="text-gray-400 hover:text-white text-lg leading-none">&times;</button>
+                  </div>
+                  <div className="flex-1 overflow-y-auto p-4">
+                    <pre className="text-xs text-gray-300 font-mono whitespace-pre-wrap">{progressData?.content || 'No progress data yet.'}</pre>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Action buttons */}
             <div className="flex gap-2 pt-2">
@@ -287,26 +362,24 @@ export function ProjectSettings() {
         {settingsTab === 'context' && (
           <div className="space-y-3">
             <div className="flex items-center gap-1">
-              <button
-                onClick={() => setActiveDocTab('product')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-t ${
-                  activeDocTab === 'product'
-                    ? 'bg-gray-700 text-white'
-                    : 'text-gray-400 hover:text-gray-200'
-                }`}
-              >
-                PRODUCT.md
-              </button>
-              <button
-                onClick={() => setActiveDocTab('engineering')}
-                className={`px-3 py-1.5 text-xs font-medium rounded-t ${
-                  activeDocTab === 'engineering'
-                    ? 'bg-gray-700 text-white'
-                    : 'text-gray-400 hover:text-gray-200'
-                }`}
-              >
-                ENGINEERING.md
-              </button>
+              {([
+                ['product', 'Product'],
+                ['product-zoomed', 'Product (detailed)'],
+                ['engineering', 'Engineering'],
+                ['engineering-zoomed', 'Engineering (detailed)'],
+              ] as [DocTab, string][]).map(([tab, label]) => (
+                <button
+                  key={tab}
+                  onClick={() => setActiveDocTab(tab)}
+                  className={`px-3 py-1.5 text-xs font-medium rounded-t ${
+                    activeDocTab === tab
+                      ? 'bg-gray-700 text-white'
+                      : 'text-gray-400 hover:text-gray-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
 
             <MarkdownEditor

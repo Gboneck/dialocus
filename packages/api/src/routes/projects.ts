@@ -64,14 +64,21 @@ export function registerProjectRoutes({ app }: { app: FastifyInstance }): void {
   // Read a doc file (PRODUCT.md or ENGINEERING.md) from the project's working directory
   app.get('/api/projects/:id/docs/:docType', async (req, reply) => {
     const { id, docType } = req.params as { id: string; docType: string }
-    const parsed = z.enum(['product', 'engineering']).safeParse(docType)
-    if (!parsed.success) return reply.code(400).send({ error: 'docType must be "product" or "engineering"' })
+    const docTypeEnum = z.enum(['product', 'engineering', 'product-zoomed', 'engineering-zoomed'])
+    const parsed = docTypeEnum.safeParse(docType)
+    if (!parsed.success) return reply.code(400).send({ error: 'Invalid docType' })
 
     const project = await col().findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
     const dir = (project.workingDirectory ?? project.directory) as string
-    const filename = parsed.data === 'product' ? 'PRODUCT.md' : 'ENGINEERING.md'
+    const filenameMap: Record<z.infer<typeof docTypeEnum>, string> = {
+      product: 'PRODUCT.md',
+      engineering: 'ENGINEERING.md',
+      'product-zoomed': 'PRODUCT_ZOOMED.md',
+      'engineering-zoomed': 'ENGINEERING_ZOOMED.md',
+    }
+    const filename = filenameMap[parsed.data]
 
     try {
       const content = await readFile(join(dir, filename), 'utf-8')
@@ -81,11 +88,12 @@ export function registerProjectRoutes({ app }: { app: FastifyInstance }): void {
     }
   })
 
-  // Write a doc file (PRODUCT.md or ENGINEERING.md) to the project's working directory
+  // Write a doc file to the project's working directory
   app.put('/api/projects/:id/docs/:docType', async (req, reply) => {
     const { id, docType } = req.params as { id: string; docType: string }
-    const parsed = z.enum(['product', 'engineering']).safeParse(docType)
-    if (!parsed.success) return reply.code(400).send({ error: 'docType must be "product" or "engineering"' })
+    const docTypeEnum = z.enum(['product', 'engineering', 'product-zoomed', 'engineering-zoomed'])
+    const parsed = docTypeEnum.safeParse(docType)
+    if (!parsed.success) return reply.code(400).send({ error: 'Invalid docType' })
 
     const body = z.object({ content: z.string() }).parse(req.body)
 
@@ -93,7 +101,13 @@ export function registerProjectRoutes({ app }: { app: FastifyInstance }): void {
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
     const dir = (project.workingDirectory ?? project.directory) as string
-    const filename = parsed.data === 'product' ? 'PRODUCT.md' : 'ENGINEERING.md'
+    const filenameMap: Record<z.infer<typeof docTypeEnum>, string> = {
+      product: 'PRODUCT.md',
+      engineering: 'ENGINEERING.md',
+      'product-zoomed': 'PRODUCT_ZOOMED.md',
+      'engineering-zoomed': 'ENGINEERING_ZOOMED.md',
+    }
+    const filename = filenameMap[parsed.data]
 
     await writeFile(join(dir, filename), body.content, 'utf-8')
     return { ok: true }

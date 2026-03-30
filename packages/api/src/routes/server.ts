@@ -87,7 +87,7 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     return { running, port }
   })
 
-  // Get ticket queue
+  // Get ticket queue (structured)
   app.get('/api/projects/:id/tickets/queue', async (req, reply) => {
     const { id } = req.params as { id: string }
     const project = await getDb().collection('projects').findOne({ id })
@@ -98,10 +98,35 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
 
     try {
       const content = await readFile(queuePath, 'utf-8')
-      const lines = content.split('\n').filter((l) => l.trim() !== '')
-      return { lines }
+      const lines = content.split('\n').filter((l) => l.trim() !== '' && !l.trim().startsWith('#'))
+      const tickets = lines.map((line) => {
+        const isCompleted = line.trimStart().startsWith('✅')
+        const filename = line.replace(/^✅\s*/, '').trim()
+        const idMatch = filename.match(/^(T-\d+)/)
+        const ticketId = idMatch ? idMatch[1] : filename
+        const title = filename.replace(/^T-\d+-/, '').replace(/\.md$/, '').replace(/-/g, ' ')
+        return { filename, ticketId, title, completed: isCompleted }
+      })
+      return { tickets }
     } catch {
-      return { lines: [] }
+      return { tickets: [] }
+    }
+  })
+
+  // Get ticket progress log
+  app.get('/api/projects/:id/tickets/:ticketId/progress', async (req, reply) => {
+    const { id, ticketId } = req.params as { id: string; ticketId: string }
+    const project = await getDb().collection('projects').findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const dir = (project.workingDirectory ?? project.directory) as string
+    const progressPath = join(dir, 'logs', `${ticketId}-progress.log`)
+
+    try {
+      const content = await readFile(progressPath, 'utf-8')
+      return { content }
+    } catch {
+      return { content: '' }
     }
   })
 }

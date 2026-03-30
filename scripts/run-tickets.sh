@@ -152,11 +152,28 @@ run_ticket() {
     handoff_before="$(md5 -q "$HANDOFF_FILE" 2>/dev/null || md5sum "$HANDOFF_FILE" | cut -d' ' -f1)"
   fi
 
-  # Spawn Claude Code
+  # Spawn Claude Code with streaming output for progress tracking
+  local progress_file="$LOG_DIR/${ticket_id}-progress.log"
   echo "Spawning Claude Code..."
-  local exit_code=0
-  cd "$REPO_ROOT" && claude --permission-mode bypassPermissions --print "$(cat "$prompt_file")" \
-    > "$log_file" 2>&1 || exit_code=$?
+  echo "[$(date '+%H:%M:%S')] Starting $ticket_id" > "$progress_file"
+  set +o pipefail
+  cd "$REPO_ROOT" && claude --permission-mode bypassPermissions --output-format stream-json --verbose \
+    -p "$(cat "$prompt_file")" 2>>"$progress_file" | \
+    tee "$log_file" | \
+    while IFS= read -r line; do
+      # Extract tool use events and append to progress file
+      tool_name=$(echo "$line" | grep -o '"tool_name":"[^"]*"' | head -1 | cut -d'"' -f4)
+      if [ -n "$tool_name" ]; then
+        tool_input=$(echo "$line" | grep -o '"input":{[^}]*}' | head -1 | sed 's/"input"://')
+        echo "[$(date '+%H:%M:%S')] Tool: $tool_name $tool_input" >> "$progress_file"
+      fi
+      # Capture result event
+      if echo "$line" | grep -q '"type":"result"'; then
+        echo "[$(date '+%H:%M:%S')] Completed" >> "$progress_file"
+      fi
+    done
+  local exit_code=${PIPESTATUS[0]}
+  set -o pipefail
 
   if [ "$exit_code" -ne 0 ]; then
     echo "Claude Code exited with code $exit_code. See $log_file"

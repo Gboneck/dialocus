@@ -48,6 +48,9 @@ function buildClaudeArgs({ message, mode, sessionId }: {
     : 'You are in Product Design mode. Focus on product strategy, UX decisions, and analysis. Read code only when needed for context.'
   args.push('--append-system-prompt', modePrompt)
 
+  args.push('--permission-mode', 'bypassPermissions')
+  args.push('--allowedTools', 'Read,Edit,Write,Bash,Glob,Grep')
+
   return args
 }
 

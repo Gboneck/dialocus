@@ -31,9 +31,9 @@ export const projectsApi = {
     fetchJSON<void>(`${BASE}/projects/${id}`, { method: 'DELETE' }),
   sync: (id: string) =>
     fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/sync`, { method: 'POST' }),
-  getDoc: (id: string, docType: 'product' | 'engineering') =>
+  getDoc: (id: string, docType: 'product' | 'engineering' | 'product-zoomed' | 'engineering-zoomed') =>
     fetchJSON<{ content: string }>(`${BASE}/projects/${id}/docs/${docType}`),
-  saveDoc: (id: string, docType: 'product' | 'engineering', content: string) =>
+  saveDoc: (id: string, docType: 'product' | 'engineering' | 'product-zoomed' | 'engineering-zoomed', content: string) =>
     fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/docs/${docType}`, {
       method: 'PUT',
       body: JSON.stringify({ content }),
@@ -45,7 +45,9 @@ export const projectsApi = {
   serverStatus: (id: string) =>
     fetchJSON<{ running: boolean; port: number | null }>(`${BASE}/projects/${id}/server/status`),
   ticketQueue: (id: string) =>
-    fetchJSON<{ lines: string[] }>(`${BASE}/projects/${id}/tickets/queue`),
+    fetchJSON<{ tickets: { filename: string; ticketId: string; title: string; completed: boolean }[] }>(`${BASE}/projects/${id}/tickets/queue`),
+  ticketProgress: (id: string, ticketId: string) =>
+    fetchJSON<{ content: string }>(`${BASE}/projects/${id}/tickets/${ticketId}/progress`),
 }
 
 // Threads
