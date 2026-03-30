@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-023: Taller chat input
+**Date:** 2026-03-29
+**Built:** Increased the chat input textarea height from 3 rows to 6 rows in the Composer component, making it roughly twice as tall for better usability.
+**Files changed:**
+- `packages/app/src/components/composer.tsx` — changed `rows={3}` to `rows={6}` on the textarea element
+**Patterns/decisions:** Single prop change, no structural modifications needed.
+**Gotchas:** None.
+---
+
 ## T-022: Tickets subtab in project settings
 **Date:** 2026-03-29
 **Built:** Moved the ticket queue table and progress modal out of the Overview tab into its own "Tickets" subtab in project settings. Added 'tickets' to the SettingsTab type and a new tab button between Overview and Context. The Overview tab now only contains project name, directory, ports, dev server controls, and action buttons.

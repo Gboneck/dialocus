@@ -32,7 +32,7 @@ export function Composer({ onSend, disabled }: ComposerProps) {
         onKeyDown={handleKeyDown}
         placeholder="Type a message..."
         className="w-full bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-400 resize-none focus:outline-none focus:border-blue-500"
-        rows={3}
+        rows={6}
         disabled={disabled}
       />
     </div>
