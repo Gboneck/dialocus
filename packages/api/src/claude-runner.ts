@@ -124,8 +124,6 @@ export async function runClaude({ turnKey, threadId, message, mode, sessionId, c
       let newSessionId: string | null = null
       let resumeFailed = false
       let receivedDeltas = false
-      const toolState = { blockType: null as string | null, toolName: '', inputChunks: '' }
-
       child.stdout?.on('data', (data: Buffer) => {
         buffer += data.toString()
         const lines = buffer.split('\n')
@@ -138,7 +136,6 @@ export async function runClaude({ turnKey, threadId, message, mode, sessionId, c
             handleStreamEvent({
               event,
               turnKey,
-              toolState,
               onText: (text) => { fullAssistantText += text },
               onFullText: (text) => { if (!receivedDeltas) fullAssistantText = text },
               onSessionId: (sid) => { newSessionId = sid },
@@ -169,7 +166,6 @@ export async function runClaude({ turnKey, threadId, message, mode, sessionId, c
             handleStreamEvent({
               event,
               turnKey,
-              toolState,
               onText: (text) => { fullAssistantText += text },
               onFullText: (text) => { if (!receivedDeltas) fullAssistantText = text },
               onSessionId: (sid) => { newSessionId = sid },
@@ -235,10 +231,9 @@ export async function runClaude({ turnKey, threadId, message, mode, sessionId, c
   await spawnProcess({ cliArgs: args, isRecovery: false })
 }
 
-function handleStreamEvent({ event, turnKey, toolState, onText, onFullText, onSessionId, onResumeFailed, onDelta }: {
+function handleStreamEvent({ event, turnKey, onText, onFullText, onSessionId, onResumeFailed, onDelta }: {
   event: any
   turnKey: string
-  toolState: { blockType: string | null; toolName: string; inputChunks: string }
   onText: (text: string) => void
   onFullText: (text: string) => void
   onSessionId: (sid: string) => void
@@ -249,54 +244,33 @@ function handleStreamEvent({ event, turnKey, toolState, onText, onFullText, onSe
     onSessionId(event.session_id)
   }
 
-  if (event.type === 'content_block_start') {
-    const blockType = event.content_block?.type ?? 'text'
-    toolState.blockType = blockType
-    if (blockType === 'tool_use') {
-      toolState.toolName = event.content_block.name ?? 'Tool'
-      toolState.inputChunks = ''
-      publishEvent(turnKey, 'tool-activity', { tool: toolState.toolName, input: '', status: 'running' })
-    }
-  }
-
-  if (event.type === 'content_block_delta') {
-    const delta = event.delta
-    if (delta?.type === 'text_delta' && delta.text) {
-      onDelta()
-      onText(delta.text)
-      publishEvent(turnKey, 'assistant-chunk', { content: delta.text })
-    }
-    if (delta?.type === 'input_json_delta' && delta.partial_json) {
-      toolState.inputChunks += delta.partial_json
-      try {
-        const parsed = JSON.parse(toolState.inputChunks)
-        const input = formatToolInput(toolState.toolName, parsed)
-        if (input) {
-          publishEvent(turnKey, 'tool-activity', { tool: toolState.toolName, input, status: 'running' })
-        }
-      } catch {
-        // Incomplete JSON, wait for more chunks
-      }
-    }
-  }
-
-  if (event.type === 'content_block_stop') {
-    if (toolState.blockType === 'tool_use') {
-      publishEvent(turnKey, 'tool-activity', { status: 'done' })
-    }
-    toolState.blockType = null
-  }
-
-  if (event.type === 'assistant' && !event.partial && event.message) {
+  if (event.type === 'assistant' && event.message?.content) {
     const content = event.message.content
     if (Array.isArray(content)) {
-      const text = content
-        .filter((block: any) => block.type === 'text' && block.text)
-        .map((block: any) => block.text)
-        .join('')
-      if (text) {
-        onFullText(text)
+      for (const block of content) {
+        if (block.type === 'tool_use') {
+          const tool = block.name ?? 'Tool'
+          const input = formatToolInput(tool, block.input)
+          publishEvent(turnKey, 'tool-activity', { tool, input, status: 'running' })
+        }
       }
+      if (!event.partial) {
+        const text = content
+          .filter((block: any) => block.type === 'text' && block.text)
+          .map((block: any) => block.text)
+          .join('')
+        if (text) {
+          onFullText(text)
+        }
+      }
+    }
+  }
+
+  if (event.type === 'user' && event.message?.content) {
+    const hasToolResult = Array.isArray(event.message.content)
+      && event.message.content.some((b: any) => b.type === 'tool_result')
+    if (hasToolResult) {
+      publishEvent(turnKey, 'tool-activity', { status: 'done' })
     }
   }
 

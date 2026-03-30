@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-011: Fix Tool Activity — Correct CLI Event Format
+**Date:** 2026-03-29
+**Built:** Rewrote tool activity handling in `claude-runner.ts` to match the actual Claude CLI `stream-json` event format. Removed dead code that listened for raw API events (`content_block_start`, `content_block_delta`, `content_block_stop`, `input_json_delta`) which the CLI never emits. Tool activity is now extracted from `assistant` events containing `tool_use` content blocks (name and full input available immediately), and cleared when `user` events with `tool_result` blocks arrive. Removed the `toolState` tracking object that was no longer needed.
+**Files changed:**
+- `packages/api/src/claude-runner.ts` — removed `toolState` variable and `handleStreamEvent` param, removed `content_block_start/delta/stop` handlers, added tool_use detection in `assistant` handler, added tool_result detection in new `user` handler
+**Patterns/decisions:** CLI `stream-json` format delivers complete `assistant` messages with full tool_use blocks (not streamed deltas). Tool name and input are available immediately — no accumulation needed. Tool completion is signaled by `user` events containing `tool_result`, not `content_block_stop`.
+**Gotchas:** None.
+---
+
 ## T-010: Fix Tool Activity Streaming
 **Date:** 2026-03-29
 **Built:** Fixed two bugs in `claude-runner.ts` that prevented tool activity from streaming to the UI. (1) Added accumulation of `input_json_delta` chunks so tool inputs (file paths, commands) are parsed and sent to the frontend — previously `content_block_start` only had `input: {}`. (2) Guarded `content_block_stop` to only emit `tool-activity done` for `tool_use` blocks, preventing text block completions from clearing tool activity status.
