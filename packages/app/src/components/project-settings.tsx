@@ -84,8 +84,8 @@ export function ProjectSettings() {
 
       <div className="flex-1 overflow-y-auto p-6 space-y-6 max-w-2xl">
         {/* Project docs editor */}
-        <div className="border border-gray-700 rounded-lg p-4 space-y-3">
-          <div className="flex items-center gap-1 border-b border-gray-700 pb-2">
+        <div className="space-y-3">
+          <div className="flex items-center gap-1">
             <button
               onClick={() => setActiveTab('product')}
               className={`px-3 py-1.5 text-xs font-medium rounded-t ${
@@ -123,7 +123,7 @@ export function ProjectSettings() {
               ? 'What the product is, decisions, current state...'
               : 'App-specific architecture, data models, API shape...'}
             rows={16}
-            className="w-full bg-gray-800 border border-gray-600 rounded px-3 py-2 text-sm text-gray-200 font-mono resize-y focus:outline-none focus:border-blue-500 placeholder-gray-500"
+            className="w-full border border-gray-600 rounded px-3 py-2 text-sm text-gray-200 font-mono resize-y focus:outline-none focus:border-blue-500 placeholder-gray-500"
           />
 
           <button
