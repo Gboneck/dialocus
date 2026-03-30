@@ -10,7 +10,7 @@ export function ThreadSetupForm() {
   const queryClient = useQueryClient()
 
   const [title, setTitle] = useState('')
-  const [mode, setMode] = useState<Mode>('engineer')
+  const [mode, setMode] = useState<Mode>('tech-lead')
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -57,14 +57,14 @@ export function ThreadSetupForm() {
             <div className="flex gap-3">
               <button
                 type="button"
-                onClick={() => setMode('engineer')}
+                onClick={() => setMode('tech-lead')}
                 className={`flex-1 px-4 py-3 rounded-md border text-sm font-medium transition-colors ${
-                  mode === 'engineer'
+                  mode === 'tech-lead'
                     ? 'border-green-500 bg-green-500/10 text-green-400'
                     : 'border-gray-600 text-gray-400 hover:border-gray-500'
                 }`}
               >
-                <div className="font-medium">Engineer</div>
+                <div className="font-medium">Tech Lead</div>
                 <div className="text-xs mt-1 opacity-70">Full tools — read, write, execute</div>
               </button>
               <button

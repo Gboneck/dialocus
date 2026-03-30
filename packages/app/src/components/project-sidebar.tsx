@@ -110,6 +110,7 @@ interface ProjectItemProps {
 
 function ProjectItem({ project, selectedThreadId, onDelete }: ProjectItemProps) {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
 
   const { data: threads = [] } = useQuery({
     queryKey: ['threads', project.id],
@@ -118,8 +119,11 @@ function ProjectItem({ project, selectedThreadId, onDelete }: ProjectItemProps) 
 
   const deleteThreadMutation = useMutation({
     mutationFn: threadsApi.delete,
-    onSuccess: () => {
+    onSuccess: (_data, deletedId) => {
       queryClient.invalidateQueries({ queryKey: ['threads', project.id] })
+      if (selectedThreadId === deletedId) {
+        navigate({ to: '/projects/$projectId', params: { projectId: project.id } })
+      }
     },
   })
 
@@ -176,12 +180,12 @@ function ProjectItem({ project, selectedThreadId, onDelete }: ProjectItemProps) 
               <span className="truncate">{thread.title}</span>
               <span
                 className={`flex-shrink-0 text-[10px] rounded px-1 ${
-                  thread.mode === 'engineer'
+                  thread.mode === 'tech-lead'
                     ? 'bg-green-500/20 text-green-400'
                     : 'bg-purple-500/20 text-purple-400'
                 }`}
               >
-                {thread.mode === 'engineer' ? 'eng' : 'pd'}
+                {thread.mode === 'tech-lead' ? 'tl' : 'pd'}
               </span>
             </Link>
             <button

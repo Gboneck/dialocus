@@ -87,12 +87,12 @@ export function MessagePanel() {
     <div className="absolute top-3 right-3 z-10">
       <span
         className={`text-xs px-2 py-1 rounded ${
-          thread.mode === 'engineer'
+          thread.mode === 'tech-lead'
             ? 'bg-green-500/20 text-green-400'
             : 'bg-purple-500/20 text-purple-400'
         }`}
       >
-        {thread.mode === 'engineer' ? 'Engineer' : 'Product Design'}
+        {thread.mode === 'tech-lead' ? 'Tech Lead' : 'Product Design'}
       </span>
     </div>
   ) : null

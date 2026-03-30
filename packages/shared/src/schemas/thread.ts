@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const ModeSchema = z.enum(['engineer', 'product-design'])
+export const ModeSchema = z.enum(['tech-lead', 'product-design'])
 export type Mode = z.infer<typeof ModeSchema>
 
 export const MessageSchema = z.object({
