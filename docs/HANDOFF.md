@@ -2,6 +2,18 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-005: Slim Docs — Peerwise
+**Date:** 2026-03-29
+**Built:** Split PRODUCT.md and ENGINEERING.md in the Peerwise project into slim overviews + detailed zoomed files. Created PRODUCT_ZOOMED.md and ENGINEERING_ZOOMED.md as verbatim copies of the originals, then rewrote PRODUCT.md (~35 lines) and ENGINEERING.md (~55 lines) as genuinely useful summaries covering all key concepts.
+**Files changed:**
+- `/Users/neal/workspace/peerwise/PRODUCT_ZOOMED.md` — created (verbatim copy of original PRODUCT.md)
+- `/Users/neal/workspace/peerwise/ENGINEERING_ZOOMED.md` — created (verbatim copy of original ENGINEERING.md)
+- `/Users/neal/workspace/peerwise/PRODUCT.md` — rewritten as slim overview
+- `/Users/neal/workspace/peerwise/ENGINEERING.md` — rewritten as slim overview
+**Patterns/decisions:** Same slim/zoomed pattern as T-002 for the Dialocus project. Slim versions include real content (not stubs), covering lifecycle, architecture, subsystems, data model, invariants, and what's built vs missing.
+**Gotchas:** None. Peerwise has no TypeScript in its markdown files so tsc is unaffected.
+---
+
 ## T-004: Slim Docs — Dialocus
 **Date:** 2026-03-29
 **Built:** Verified that PRODUCT.md and ENGINEERING.md were already split into slim overviews + detailed PRODUCT_ZOOMED.md and ENGINEERING_ZOOMED.md files during T-002. No changes needed — the slim/zoomed structure was already in place for the Dialocus project itself.
