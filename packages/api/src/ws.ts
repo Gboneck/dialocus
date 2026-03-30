@@ -49,6 +49,10 @@ export function registerWsRoutes({ app }: { app: FastifyInstance }): void {
         maxRetriesPerRequest: null,
       })
 
+      subscriberRedis.on('error', (err) => {
+        console.error(`[ws] Subscriber Redis error for turn ${turnKey}:`, err.message)
+      })
+
       subscriberRedis.subscribe(channel, (err) => {
         if (err) console.error(`[ws] Subscribe error for turn ${turnKey}:`, err)
       })
@@ -72,7 +76,7 @@ export function registerWsRoutes({ app }: { app: FastifyInstance }): void {
       closed = true
       if (subscriberRedis) {
         subscriberRedis.unsubscribe()
-        subscriberRedis.disconnect()
+        subscriberRedis.quit().catch(() => {})
         subscriberRedis = null
       }
     }
