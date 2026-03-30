@@ -2,6 +2,14 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-007: Slim Docs — Divyer
+**Date:** 2026-03-29
+**Built:** Verified that PRODUCT.md and ENGINEERING.md in the Divyer project (`/Users/neal/workspace/studio`) were already split into slim overviews + detailed zoomed files in commit `0a5ff68`. PRODUCT.md (45 lines), PRODUCT_ZOOMED.md (148 lines), ENGINEERING.md (52 lines), ENGINEERING_ZOOMED.md (221 lines) — all already in place. No changes needed.
+**Files changed:** None (already done in commit 0a5ff68)
+**Patterns/decisions:** Same slim/zoomed pattern as T-002 (Dialocus), T-005 (Peerwise), T-006 (QuickCam). The Divyer project had this split done prior to this ticket.
+**Gotchas:** None.
+---
+
 ## T-006: Slim Docs — QuickCam
 **Date:** 2026-03-29
 **Built:** Fixed the slim/zoomed split for QuickCam. The previous T-006 commit incorrectly made zoomed files identical to the slim files. Restored PRODUCT_ZOOMED.md (117 lines) and ENGINEERING_ZOOMED.md (171 lines) from the detailed rewrites in commits 806f34a/e9e2b04. Slim PRODUCT.md (29 lines) and ENGINEERING.md (39 lines) were already correct overviews.
