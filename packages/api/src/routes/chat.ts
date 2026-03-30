@@ -8,8 +8,7 @@ import { getDb } from '../db.js'
 // Track active processes so we can clean up on shutdown
 const activeProcesses = new Set<ChildProcess>()
 
-const DEV_FLOW_PREAMBLE = `---
-## Development Process
+const DEV_FLOW_PREAMBLE = `## Development Process
 Our workflow is:
 1. Dialogue — explore requirements, edge cases, constraints through conversation
 2. Tickets — compress decisions into specs saved as docs/tickets/*.md with queue.txt ordering
@@ -21,12 +20,9 @@ You are a thinking partner. You read code to understand context. You do NOT writ
 When work is identified:
 - Write a clear ticket spec to docs/tickets/
 - Add the filename to docs/tickets/queue.txt
-- The ticket will be executed by a coding agent separately
----`
+- The ticket will be executed by a coding agent separately`
 
-const DEV_FLOW_REMINDER = `---
-Remember: dialogue first, then tickets. You spec, you don't implement. Save tickets to docs/tickets/.
----`
+const DEV_FLOW_REMINDER = `[Remember: dialogue first, then tickets. You spec, you don't implement. Save tickets to docs/tickets/.]`
 
 function buildClaudeArgs({ message, mode, sessionId }: {
   message: string
