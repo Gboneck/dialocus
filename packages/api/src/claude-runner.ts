@@ -59,16 +59,22 @@ function buildRecoveryPrompt({ messages }: { messages: Message[] }): string {
   return `Here is the conversation history so far:\n\n${lines.join('\n\n')}\n\nPlease continue from where we left off.`
 }
 
-function streamKey(threadId: string): string {
-  return `thread:${threadId}:events`
+function streamKey(turnKey: string): string {
+  return `turn:${turnKey}:log`
 }
 
-async function publishEvent(threadId: string, type: string, data: Record<string, unknown>): Promise<void> {
+function pubsubChannel(turnKey: string): string {
+  return `turn:${turnKey}`
+}
+
+async function publishEvent(turnKey: string, type: string, data: Record<string, unknown>): Promise<void> {
   const redis = getRedis()
-  const key = streamKey(threadId)
-  await redis.xadd(key, '*', 'type', type, 'data', JSON.stringify(data))
-  // Set TTL on stream (24 hours), refresh on each event
-  await redis.expire(key, 86400)
+  const key = streamKey(turnKey)
+  const payload = JSON.stringify(data)
+  // Dual publish: stream for replay, pub/sub for real-time
+  await redis.xadd(key, '*', 'type', type, 'data', payload)
+  await redis.expire(key, 3600) // 1 hour TTL
+  await redis.publish(pubsubChannel(turnKey), JSON.stringify({ type, data: payload }))
 }
 
 function formatToolInput(tool: string, input: any): string {
@@ -90,6 +96,7 @@ function formatToolInput(tool: string, input: any): string {
 }
 
 interface RunClaudeOptions {
+  turnKey: string
   threadId: string
   message: string
   mode: Mode
@@ -97,7 +104,7 @@ interface RunClaudeOptions {
   cwd: string
 }
 
-export async function runClaude({ threadId, message, mode, sessionId, cwd }: RunClaudeOptions): Promise<void> {
+export async function runClaude({ turnKey, threadId, message, mode, sessionId, cwd }: RunClaudeOptions): Promise<void> {
   const args = buildClaudeArgs({ message, mode, sessionId })
 
   const spawnProcess = ({ cliArgs, isRecovery }: { cliArgs: string[]; isRecovery: boolean }): Promise<void> => {
@@ -117,6 +124,7 @@ export async function runClaude({ threadId, message, mode, sessionId, cwd }: Run
       let newSessionId: string | null = null
       let resumeFailed = false
       let receivedDeltas = false
+      const toolState = { blockType: null as string | null, toolName: '', inputChunks: '' }
 
       child.stdout?.on('data', (data: Buffer) => {
         buffer += data.toString()
@@ -129,7 +137,8 @@ export async function runClaude({ threadId, message, mode, sessionId, cwd }: Run
             const event = JSON.parse(line)
             handleStreamEvent({
               event,
-              threadId,
+              turnKey,
+              toolState,
               onText: (text) => { fullAssistantText += text },
               onFullText: (text) => { if (!receivedDeltas) fullAssistantText = text },
               onSessionId: (sid) => { newSessionId = sid },
@@ -159,7 +168,8 @@ export async function runClaude({ threadId, message, mode, sessionId, cwd }: Run
             const event = JSON.parse(buffer)
             handleStreamEvent({
               event,
-              threadId,
+              turnKey,
+              toolState,
               onText: (text) => { fullAssistantText += text },
               onFullText: (text) => { if (!receivedDeltas) fullAssistantText = text },
               onSessionId: (sid) => { newSessionId = sid },
@@ -197,7 +207,7 @@ export async function runClaude({ threadId, message, mode, sessionId, cwd }: Run
               },
             },
           )
-          await publishEvent(threadId, 'assistant-message', assistantMessage)
+          await publishEvent(turnKey, 'assistant-message', assistantMessage)
         } else if (newSessionId) {
           await getDb().collection('threads').updateOne(
             { id: threadId },
@@ -206,17 +216,17 @@ export async function runClaude({ threadId, message, mode, sessionId, cwd }: Run
         }
 
         if (code !== 0 && !resumeFailed) {
-          await publishEvent(threadId, 'error', { error: `Claude exited with code ${code}` })
+          await publishEvent(turnKey, 'error', { error: `Claude exited with code ${code}` })
         }
 
-        await publishEvent(threadId, 'done', {})
+        await publishEvent(turnKey, 'done', {})
         resolve()
       })
 
       child.on('error', async (err) => {
         activeProcesses.delete(child)
-        await publishEvent(threadId, 'error', { error: err.message })
-        await publishEvent(threadId, 'done', {})
+        await publishEvent(turnKey, 'error', { error: err.message })
+        await publishEvent(turnKey, 'done', {})
         resolve()
       })
     })
@@ -225,9 +235,10 @@ export async function runClaude({ threadId, message, mode, sessionId, cwd }: Run
   await spawnProcess({ cliArgs: args, isRecovery: false })
 }
 
-function handleStreamEvent({ event, threadId, onText, onFullText, onSessionId, onResumeFailed, onDelta }: {
+function handleStreamEvent({ event, turnKey, toolState, onText, onFullText, onSessionId, onResumeFailed, onDelta }: {
   event: any
-  threadId: string
+  turnKey: string
+  toolState: { blockType: string | null; toolName: string; inputChunks: string }
   onText: (text: string) => void
   onFullText: (text: string) => void
   onSessionId: (sid: string) => void
@@ -238,13 +249,42 @@ function handleStreamEvent({ event, threadId, onText, onFullText, onSessionId, o
     onSessionId(event.session_id)
   }
 
+  if (event.type === 'content_block_start') {
+    const blockType = event.content_block?.type ?? 'text'
+    toolState.blockType = blockType
+    if (blockType === 'tool_use') {
+      toolState.toolName = event.content_block.name ?? 'Tool'
+      toolState.inputChunks = ''
+      publishEvent(turnKey, 'tool-activity', { tool: toolState.toolName, input: '', status: 'running' })
+    }
+  }
+
   if (event.type === 'content_block_delta') {
     const delta = event.delta
     if (delta?.type === 'text_delta' && delta.text) {
       onDelta()
       onText(delta.text)
-      publishEvent(threadId, 'assistant-chunk', { content: delta.text })
+      publishEvent(turnKey, 'assistant-chunk', { content: delta.text })
     }
+    if (delta?.type === 'input_json_delta' && delta.partial_json) {
+      toolState.inputChunks += delta.partial_json
+      try {
+        const parsed = JSON.parse(toolState.inputChunks)
+        const input = formatToolInput(toolState.toolName, parsed)
+        if (input) {
+          publishEvent(turnKey, 'tool-activity', { tool: toolState.toolName, input, status: 'running' })
+        }
+      } catch {
+        // Incomplete JSON, wait for more chunks
+      }
+    }
+  }
+
+  if (event.type === 'content_block_stop') {
+    if (toolState.blockType === 'tool_use') {
+      publishEvent(turnKey, 'tool-activity', { status: 'done' })
+    }
+    toolState.blockType = null
   }
 
   if (event.type === 'assistant' && !event.partial && event.message) {
@@ -262,20 +302,10 @@ function handleStreamEvent({ event, threadId, onText, onFullText, onSessionId, o
 
   if (event.type === 'error') {
     const msg = event.error?.message ?? event.message ?? 'Unknown error'
-    publishEvent(threadId, 'error', { error: msg })
+    publishEvent(turnKey, 'error', { error: msg })
     if (msg.includes('session') && (msg.includes('not found') || msg.includes('expired'))) {
       onResumeFailed()
     }
-  }
-
-  if (event.type === 'content_block_start' && event.content_block?.type === 'tool_use') {
-    const tool = event.content_block.name ?? 'Tool'
-    const input = formatToolInput(tool, event.content_block.input)
-    publishEvent(threadId, 'tool-activity', { tool, input, status: 'running' })
-  }
-
-  if (event.type === 'content_block_stop') {
-    publishEvent(threadId, 'tool-activity', { status: 'done' })
   }
 
   if (event.type === 'result') {

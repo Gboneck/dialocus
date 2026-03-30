@@ -60,15 +60,13 @@ export const threadsApi = {
     fetchJSON<void>(`${BASE}/threads/${id}`, { method: 'DELETE' }),
 }
 
-// Chat (returns raw Response for SSE streaming)
+// Chat — POST returns { turnKey } for ephemeral WS connection
 export const chatApi = {
-  send: (threadId: string, input: SendMessageInput) => {
-    return fetch(`${BASE}/threads/${threadId}/messages`, {
+  send: (threadId: string, input: SendMessageInput) =>
+    fetchJSON<{ turnKey: string }>(`${BASE}/threads/${threadId}/messages`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(input),
-    })
-  },
+    }),
 }
 
 // Global Config

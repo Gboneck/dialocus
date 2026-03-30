@@ -1,0 +1,118 @@
+import { useEffect, useRef, useState, useCallback } from 'react'
+import { chatApi } from '../api.js'
+
+export type ChatStatus = 'idle' | 'streaming'
+
+interface ThreadChatCallbacks {
+  onChunk: (content: string) => void
+  onToolActivity: (tool: string, input: string, status: string) => void
+  onAssistantMessage: (message: { role: string; content: string; timestamp: string }) => void
+  onError: (error: string) => void
+  onDone: () => void
+}
+
+interface UseThreadChatResult {
+  sendMessage: (threadId: string, content: string) => void
+  status: ChatStatus
+}
+
+const STORAGE_PREFIX = 'dialocus:turn:'
+
+export function useThreadChat(
+  threadId: string | undefined,
+  callbacks: ThreadChatCallbacks,
+): UseThreadChatResult {
+  const [status, setStatus] = useState<ChatStatus>('idle')
+  const wsRef = useRef<WebSocket | null>(null)
+  const callbacksRef = useRef(callbacks)
+  callbacksRef.current = callbacks
+
+  function connectToTurn(turnKey: string) {
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const apiHost = window.location.hostname + ':3061'
+    const ws = new WebSocket(`${protocol}//${apiHost}/ws/turns/${turnKey}`)
+    wsRef.current = ws
+    setStatus('streaming')
+
+    ws.onmessage = (event) => {
+      try {
+        const msg = JSON.parse(event.data)
+        const { type, data: dataStr } = msg
+        const data = typeof dataStr === 'string' ? JSON.parse(dataStr) : dataStr
+
+        const cb = callbacksRef.current
+        switch (type) {
+          case 'assistant-chunk':
+            cb.onChunk(data.content)
+            break
+          case 'tool-activity':
+            cb.onToolActivity(data.tool ?? '', data.input ?? '', data.status)
+            break
+          case 'assistant-message':
+            cb.onAssistantMessage(data)
+            break
+          case 'error':
+            cb.onError(data.error ?? 'Unknown error')
+            break
+          case 'done':
+            cb.onDone()
+            cleanup()
+            break
+        }
+      } catch {
+        // Ignore parse errors
+      }
+    }
+
+    ws.onclose = () => {
+      wsRef.current = null
+      // If status is still streaming when WS closes unexpectedly, stay streaming
+      // (the turn may still be running — user can reload to resume)
+    }
+
+    ws.onerror = () => {
+      // onclose will fire after this
+    }
+  }
+
+  function cleanup() {
+    setStatus('idle')
+    if (threadId) {
+      localStorage.removeItem(STORAGE_PREFIX + threadId)
+    }
+    if (wsRef.current) {
+      wsRef.current.close()
+      wsRef.current = null
+    }
+  }
+
+  // On mount: check localStorage for a pending turn to resume
+  useEffect(() => {
+    if (!threadId) return
+    const pendingTurnKey = localStorage.getItem(STORAGE_PREFIX + threadId)
+    if (pendingTurnKey) {
+      connectToTurn(pendingTurnKey)
+    }
+    return () => {
+      // Disconnect on unmount but don't clear localStorage (allow resume)
+      if (wsRef.current) {
+        wsRef.current.close()
+        wsRef.current = null
+      }
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threadId])
+
+  const sendMessage = useCallback(async (tid: string, content: string) => {
+    try {
+      const { turnKey } = await chatApi.send(tid, { content })
+      localStorage.setItem(STORAGE_PREFIX + tid, turnKey)
+      connectToTurn(turnKey)
+    } catch (err: any) {
+      callbacksRef.current.onError(err.message ?? 'Failed to send message')
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  return { sendMessage, status }
+}

@@ -4,8 +4,7 @@ import { threadsApi } from '../api.js'
 import { MessageFeed } from './message-feed.js'
 import { Composer } from './composer.js'
 import { useState, useCallback } from 'react'
-import { useThreadSocket } from '../hooks/useThreadSocket.js'
-import type { SocketStatus } from '../hooks/useThreadSocket.js'
+import { useThreadChat } from '../hooks/useThreadChat.js'
 
 export function MessagePanel() {
   const params = useParams({ strict: false }) as { projectId: string; threadId: string }
@@ -51,18 +50,12 @@ export function MessagePanel() {
     queryClient.invalidateQueries({ queryKey: ['thread', params.threadId] })
   }, [queryClient, params.threadId])
 
-  const onUserMessage = useCallback(() => {
-    // User message confirmed stored — refresh to show it
-    queryClient.invalidateQueries({ queryKey: ['thread', params.threadId] })
-  }, [queryClient, params.threadId])
-
-  const { send, status: socketStatus } = useThreadSocket(params.threadId, {
+  const { sendMessage, status: chatStatus } = useThreadChat(params.threadId, {
     onChunk,
     onToolActivity,
     onAssistantMessage,
     onError,
     onDone,
-    onUserMessage,
   })
 
   const handleSend = (content: string) => {
@@ -80,7 +73,7 @@ export function MessagePanel() {
       } : old,
     )
 
-    send(content)
+    sendMessage(params.threadId, content)
   }
 
   const isEmpty = messages.length === 0 && !isStreaming
@@ -88,7 +81,7 @@ export function MessagePanel() {
   // Mode indicator
   const modeIndicator = thread ? (
     <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
-      <ConnectionDot status={socketStatus} />
+      <StatusDot status={chatStatus} />
       <span
         className={`text-xs px-2 py-1 rounded ${
           thread.mode === 'tech-lead'
@@ -107,7 +100,7 @@ export function MessagePanel() {
         {modeIndicator}
         <div className="flex flex-col items-center justify-center flex-1">
           <div className="w-full max-w-3xl">
-            <Composer onSend={handleSend} disabled={isStreaming || socketStatus === 'disconnected'} />
+            <Composer onSend={handleSend} disabled={isStreaming} />
           </div>
         </div>
       </div>
@@ -123,27 +116,19 @@ export function MessagePanel() {
         </div>
       </div>
       <div className="max-w-3xl mx-auto w-full">
-        <Composer onSend={handleSend} disabled={isStreaming || socketStatus === 'disconnected'} />
+        <Composer onSend={handleSend} disabled={isStreaming} />
       </div>
     </div>
   )
 }
 
-function ConnectionDot({ status }: { status: SocketStatus }) {
-  const color =
-    status === 'connected' ? 'bg-green-400' :
-    status === 'reconnecting' || status === 'connecting' ? 'bg-yellow-400' :
-    'bg-red-400'
-
-  const label =
-    status === 'connected' ? 'Connected' :
-    status === 'reconnecting' ? 'Reconnecting...' :
-    status === 'connecting' ? 'Connecting...' :
-    'Disconnected'
+function StatusDot({ status }: { status: 'idle' | 'streaming' }) {
+  const color = status === 'streaming' ? 'bg-yellow-400' : 'bg-green-400'
+  const label = status === 'streaming' ? 'Streaming...' : 'Ready'
 
   return (
     <span className="relative flex h-2 w-2" title={label}>
-      {(status === 'reconnecting' || status === 'connecting') && (
+      {status === 'streaming' && (
         <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${color} opacity-75`} />
       )}
       <span className={`relative inline-flex rounded-full h-2 w-2 ${color}`} />

@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-010: Fix Tool Activity Streaming
+**Date:** 2026-03-29
+**Built:** Fixed two bugs in `claude-runner.ts` that prevented tool activity from streaming to the UI. (1) Added accumulation of `input_json_delta` chunks so tool inputs (file paths, commands) are parsed and sent to the frontend — previously `content_block_start` only had `input: {}`. (2) Guarded `content_block_stop` to only emit `tool-activity done` for `tool_use` blocks, preventing text block completions from clearing tool activity status.
+**Files changed:**
+- `packages/api/src/claude-runner.ts` — added `toolState` tracking object in `spawnProcess` closure, restructured `handleStreamEvent` to track block types, accumulate `input_json_delta` partials, and conditionally emit done events
+**Patterns/decisions:** Tool state (`blockType`, `toolName`, `inputChunks`) is scoped per `spawnProcess` call and passed to `handleStreamEvent`. Multiple `tool-activity` events may be emitted as input JSON accumulates — the frontend already overwrites the display string. No frontend changes needed.
+**Gotchas:** None.
+---
+
 ## T-009: WebSocket + Redis — Decouple Chat from HTTP Lifecycle
 **Date:** 2026-03-29
 **Built:** Decoupled Claude process from client connection using Redis Streams for event persistence and WebSockets for real-time delivery. Claude processes now run to completion regardless of client state. Events are published to Redis Streams (`thread:<threadId>:events`) and consumed by WebSocket subscribers or the HTTP SSE fallback. On reconnect, clients resume from their last seen event ID via XRANGE replay. Added connection status indicator (green/yellow/red dot) in the UI.
