@@ -2,6 +2,16 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-006: Slim Docs — QuickCam
+**Date:** 2026-03-29
+**Built:** Fixed the slim/zoomed split for QuickCam. The previous T-006 commit incorrectly made zoomed files identical to the slim files. Restored PRODUCT_ZOOMED.md (117 lines) and ENGINEERING_ZOOMED.md (171 lines) from the detailed rewrites in commits 806f34a/e9e2b04. Slim PRODUCT.md (29 lines) and ENGINEERING.md (39 lines) were already correct overviews.
+**Files changed:**
+- `/Users/neal/workspace/quickcam/PRODUCT_ZOOMED.md` — restored with verbose content from commit 806f34a
+- `/Users/neal/workspace/quickcam/ENGINEERING_ZOOMED.md` — restored with verbose content from commit e9e2b04
+**Patterns/decisions:** Same slim/zoomed pattern as T-002 (Dialocus) and T-005 (Peerwise). Zoomed files should contain the detailed rewrites, not the exhaustive originals or the slim versions.
+**Gotchas:** None.
+---
+
 ## T-005: Slim Docs — Peerwise
 **Date:** 2026-03-29
 **Built:** Split PRODUCT.md and ENGINEERING.md in the Peerwise project into slim overviews + detailed zoomed files. Created PRODUCT_ZOOMED.md and ENGINEERING_ZOOMED.md as verbatim copies of the originals, then rewrote PRODUCT.md (~35 lines) and ENGINEERING.md (~55 lines) as genuinely useful summaries covering all key concepts.
