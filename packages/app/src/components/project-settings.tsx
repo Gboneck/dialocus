@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams, useNavigate } from '@tanstack/react-router'
 import { projectsApi } from '../api.js'
+import { MarkdownEditor } from './markdown-editor.js'
 
 export function ProjectSettings() {
   const params = useParams({ strict: false }) as { projectId: string }
@@ -108,13 +109,10 @@ export function ProjectSettings() {
             </button>
           </div>
 
-          <textarea
+          <MarkdownEditor
             value={currentDoc}
-            onChange={(e) => setCurrentDoc(e.target.value)}
-            placeholder={activeTab === 'product'
-              ? 'What the product is, decisions, current state...'
-              : 'App-specific architecture, data models, API shape...'}
-            className="w-full min-h-[60vh] bg-gray-900 border border-gray-700 rounded px-3 py-2 text-sm text-gray-200 font-mono resize-y focus:outline-none focus:border-blue-500 placeholder-gray-500"
+            onChange={setCurrentDoc}
+            className="min-h-[60vh]"
           />
 
           <span className={`text-xs font-mono ${
