@@ -4,6 +4,7 @@ export const ProjectSchema = z.object({
   id: z.string().uuid(),
   name: z.string().min(1),
   directory: z.string().min(1),
+  port: z.number().optional(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 })
@@ -20,6 +21,7 @@ export type CreateProjectInput = z.infer<typeof CreateProjectSchema>
 export const UpdateProjectSchema = z.object({
   name: z.string().min(1).optional(),
   directory: z.string().min(1).optional(),
+  port: z.number().optional().nullable(),
 })
 
 export type UpdateProjectInput = z.infer<typeof UpdateProjectSchema>

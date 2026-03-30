@@ -1,0 +1,132 @@
+import type { FastifyInstance } from 'fastify'
+import { spawn, execSync } from 'child_process'
+import type { ChildProcess } from 'child_process'
+import { createConnection } from 'node:net'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { getDb } from '../db.js'
+
+// Track dev server processes so we can clean up on shutdown
+const devServerProcesses = new Map<string, ChildProcess>()
+
+export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
+  // Start dev server (npm start) in the project's directory
+  app.post('/api/projects/:id/server/start', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const project = await getDb().collection('projects').findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const dir = (project.workingDirectory ?? project.directory) as string
+
+    // Kill existing process for this project if any
+    const existing = devServerProcesses.get(id)
+    if (existing && !existing.killed) {
+      existing.kill('SIGTERM')
+      devServerProcesses.delete(id)
+    }
+
+    const child = spawn('npm', ['start'], {
+      cwd: dir,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: true,
+      env: { ...process.env },
+    })
+
+    devServerProcesses.set(id, child)
+
+    child.on('close', () => {
+      devServerProcesses.delete(id)
+    })
+
+    child.on('error', () => {
+      devServerProcesses.delete(id)
+    })
+
+    // Unref so the parent process isn't kept alive by the child
+    child.unref()
+
+    return { ok: true, pid: child.pid }
+  })
+
+  // Stop dev server by killing processes on the configured port
+  app.post('/api/projects/:id/server/stop', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const project = await getDb().collection('projects').findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const port = project.port as number | undefined
+    if (!port) return reply.code(400).send({ error: 'No port configured for this project' })
+
+    // Kill tracked process if exists
+    const tracked = devServerProcesses.get(id)
+    if (tracked && !tracked.killed) {
+      tracked.kill('SIGTERM')
+      devServerProcesses.delete(id)
+    }
+
+    // Also kill anything on the port using lsof
+    try {
+      execSync(`lsof -ti :${port} | xargs kill 2>/dev/null`, { timeout: 5000 })
+    } catch {
+      // No process on port, or already killed — that's fine
+    }
+
+    return { ok: true }
+  })
+
+  // Check if the configured port is in use
+  app.get('/api/projects/:id/server/status', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const project = await getDb().collection('projects').findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const port = project.port as number | undefined
+    if (!port) return { running: false, port: null }
+
+    const running = await checkPort(port)
+    return { running, port }
+  })
+
+  // Get ticket queue
+  app.get('/api/projects/:id/tickets/queue', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const project = await getDb().collection('projects').findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const dir = (project.workingDirectory ?? project.directory) as string
+    const queuePath = join(dir, 'docs', 'tickets', 'queue.txt')
+
+    try {
+      const content = await readFile(queuePath, 'utf-8')
+      const lines = content.split('\n').filter((l) => l.trim() !== '')
+      return { lines }
+    } catch {
+      return { lines: [] }
+    }
+  })
+}
+
+function checkPort(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = createConnection({ port, host: '127.0.0.1' })
+    socket.setTimeout(500)
+    socket.on('connect', () => {
+      socket.destroy()
+      resolve(true)
+    })
+    socket.on('timeout', () => {
+      socket.destroy()
+      resolve(false)
+    })
+    socket.on('error', () => {
+      resolve(false)
+    })
+  })
+}
+
+export function stopAllDevServers(): void {
+  for (const [, proc] of devServerProcesses) {
+    if (!proc.killed) proc.kill('SIGTERM')
+  }
+  devServerProcesses.clear()
+}

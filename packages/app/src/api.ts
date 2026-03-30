@@ -8,10 +8,9 @@ import type {
 const BASE = '/api'
 
 async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    ...options,
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
-  })
+  const headers: Record<string, string> = { ...options?.headers as Record<string, string> }
+  if (options?.body) headers['Content-Type'] = 'application/json'
+  const res = await fetch(url, { ...options, headers })
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
     throw new Error(err.error ?? `HTTP ${res.status}`)
@@ -39,6 +38,14 @@ export const projectsApi = {
       method: 'PUT',
       body: JSON.stringify({ content }),
     }),
+  startServer: (id: string) =>
+    fetchJSON<{ ok: boolean; pid: number }>(`${BASE}/projects/${id}/server/start`, { method: 'POST' }),
+  stopServer: (id: string) =>
+    fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/server/stop`, { method: 'POST' }),
+  serverStatus: (id: string) =>
+    fetchJSON<{ running: boolean; port: number | null }>(`${BASE}/projects/${id}/server/status`),
+  ticketQueue: (id: string) =>
+    fetchJSON<{ lines: string[] }>(`${BASE}/projects/${id}/tickets/queue`),
 }
 
 // Threads
