@@ -13,6 +13,7 @@ interface ThreadChatCallbacks {
 
 interface UseThreadChatResult {
   sendMessage: (threadId: string, content: string) => void
+  stopTurn: () => void
   status: ChatStatus
 }
 
@@ -115,5 +116,22 @@ export function useThreadChat(
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  return { sendMessage, status }
+  const stopTurnFn = useCallback(async () => {
+    if (!threadId) return
+    const turnKey = localStorage.getItem(STORAGE_PREFIX + threadId)
+    if (!turnKey) return
+    try {
+      await chatApi.stop(threadId, turnKey)
+    } catch {
+      // Process may have already exited
+    }
+    if (wsRef.current) {
+      wsRef.current.close()
+      wsRef.current = null
+    }
+    cleanup()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threadId])
+
+  return { sendMessage, stopTurn: stopTurnFn, status }
 }

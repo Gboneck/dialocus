@@ -1,9 +1,9 @@
 import type { FastifyInstance } from 'fastify'
 import { v4 as uuid } from 'uuid'
-import { SendMessageSchema } from '@dialocus/shared'
+import { SendMessageSchema, StopMessageSchema } from '@dialocus/shared'
 import type { Mode, Message } from '@dialocus/shared'
 import { getDb } from '../db.js'
-import { runClaude } from '../claude-runner.js'
+import { runClaude, stopTurn } from '../claude-runner.js'
 
 export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
   app.post('/api/threads/:id/messages', async (req, reply) => {
@@ -39,5 +39,15 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
     runClaude({ turnKey, threadId: id, message: input.content, mode, sessionId, cwd })
 
     return reply.send({ turnKey })
+  })
+
+  app.post('/api/threads/:id/stop', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const { turnKey } = StopMessageSchema.parse(req.body)
+
+    const stopped = await stopTurn({ turnKey, threadId: id })
+    if (!stopped) return reply.code(404).send({ error: 'Turn not found' })
+
+    return reply.send({ ok: true })
   })
 }

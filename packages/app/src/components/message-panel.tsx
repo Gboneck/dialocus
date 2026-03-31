@@ -45,7 +45,7 @@ export function MessagePanel() {
     queryClient.invalidateQueries({ queryKey: ['thread', params.threadId] })
   }, [queryClient, params.threadId])
 
-  const { sendMessage, status: chatStatus } = useThreadChat(params.threadId, {
+  const { sendMessage, stopTurn, status: chatStatus } = useThreadChat(params.threadId, {
     onChunk,
     onToolActivity,
     onAssistantMessage,
@@ -61,6 +61,13 @@ export function MessagePanel() {
     setStreamError(null)
     setToolActivity(null)
   }, [params.threadId])
+
+  const handleStop = () => {
+    stopTurn()
+    setStreamingContent('')
+    setToolActivity(null)
+    queryClient.invalidateQueries({ queryKey: ['thread', params.threadId] })
+  }
 
   const handleSend = (content: string) => {
     setStreamingContent('')
@@ -103,7 +110,7 @@ export function MessagePanel() {
         {modeIndicator}
         <div className="flex flex-col items-center justify-center flex-1">
           <div className="w-full max-w-3xl">
-            <Composer onSend={handleSend} disabled={isStreaming} />
+            <Composer onSend={handleSend} onStop={handleStop} disabled={isStreaming} isStreaming={isStreaming} />
           </div>
         </div>
       </div>

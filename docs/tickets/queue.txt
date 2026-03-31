@@ -26,3 +26,4 @@
 ✅ T-024-run-tickets-from-ui.md
 ✅ T-025-set-project-directories.md
 ✅ T-026-ticket-editor-modal.md
+T-027-stop-message.md

@@ -2,6 +2,21 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-027: Stop message
+**Date:** 2026-03-31
+**Built:** Added the ability to stop a streaming Claude response. Backend: changed `activeProcesses` from `Set<ChildProcess>` to `Map<string, ChildProcess>` keyed by turnKey, added `stopTurn` function that kills the process, nulls `claudeSessionId`, pops the last user message, and publishes a `done` event. Added `POST /api/threads/:id/stop` endpoint. Frontend: added `chatApi.stop`, exposed `stopTurn` from `useThreadChat` hook, wired up a stop button in Composer that appears to the right of the textarea during streaming. Stopping invalidates the thread query so the optimistic user message gets cleared.
+**Files changed:**
+- `packages/api/src/claude-runner.ts` — changed `activeProcesses` to Map, added `stopTurn` export
+- `packages/api/src/routes/chat.ts` — added `POST /api/threads/:id/stop` endpoint
+- `packages/shared/src/schemas/thread.ts` — added `StopMessageSchema`
+- `packages/app/src/api.ts` — added `stop` method to `chatApi`
+- `packages/app/src/hooks/useThreadChat.ts` — added `stopTurn` to hook return
+- `packages/app/src/components/message-panel.tsx` — wired up `handleStop`, passes `onStop`/`isStreaming` to Composer
+- `packages/app/src/components/composer.tsx` — added `onStop`/`isStreaming` props, renders stop button when streaming
+**Patterns/decisions:** Stop button sits to the right of the textarea (flex row with gap). Textarea remains editable during streaming. The `disabled` prop on textarea was removed so users can type while streaming.
+**Gotchas:** None.
+---
+
 ## T-026: Ticket editor modal
 **Date:** 2026-03-30
 **Built:** Added a ticket editor modal that opens when clicking a ticket row in the queue. Backend: three new endpoints in server.ts — GET/PUT/DELETE for individual ticket files, with PUT supporting rename (updates queue.txt) and DELETE cleaning up queue.txt. Frontend: clicking a ticket row opens a modal with an editable filename field, MarkdownEditor for content, and Delete/Cancel/Save buttons. Delete confirms via window.confirm. Save/delete invalidate the ticket queue query.

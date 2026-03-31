@@ -83,6 +83,11 @@ export const chatApi = {
       method: 'POST',
       body: JSON.stringify(input),
     }),
+  stop: (threadId: string, turnKey: string) =>
+    fetchJSON<{ ok: boolean }>(`${BASE}/threads/${threadId}/stop`, {
+      method: 'POST',
+      body: JSON.stringify({ turnKey }),
+    }),
 }
 
 // Global Config

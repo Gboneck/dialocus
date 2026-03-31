@@ -36,3 +36,7 @@ export const SendMessageSchema = z.object({
 })
 
 export type SendMessageInput = z.infer<typeof SendMessageSchema>
+
+export const StopMessageSchema = z.object({
+  turnKey: z.string(),
+})

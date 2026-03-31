@@ -4,8 +4,8 @@ import type { Mode, Message } from '@dialocus/shared'
 import { getDb } from './db.js'
 import { getRedis } from './redis.js'
 
-// Track active processes so we can clean up on shutdown
-const activeProcesses = new Set<ChildProcess>()
+// Track active processes by turnKey so we can stop individual turns
+const activeProcesses = new Map<string, ChildProcess>()
 
 const DEV_FLOW_PREAMBLE = `## Development Process
 Our workflow is:
@@ -117,7 +117,7 @@ export async function runClaude({ turnKey, threadId, message, mode, sessionId, c
       })
       // Don't let the child keep the parent alive
       child.unref()
-      activeProcesses.add(child)
+      activeProcesses.set(turnKey, child)
 
       let buffer = ''
       let fullAssistantText = ''
@@ -157,7 +157,7 @@ export async function runClaude({ turnKey, threadId, message, mode, sessionId, c
       })
 
       child.on('close', async (code) => {
-        activeProcesses.delete(child)
+        activeProcesses.delete(turnKey)
 
         // Process remaining buffer
         if (buffer.trim()) {
@@ -220,7 +220,7 @@ export async function runClaude({ turnKey, threadId, message, mode, sessionId, c
       })
 
       child.on('error', async (err) => {
-        activeProcesses.delete(child)
+        activeProcesses.delete(turnKey)
         await publishEvent(turnKey, 'error', { error: err.message })
         await publishEvent(turnKey, 'done', {})
         resolve()
@@ -290,8 +290,39 @@ function handleStreamEvent({ event, turnKey, onText, onFullText, onSessionId, on
 }
 
 export function stopAllChatProcesses(): void {
-  for (const proc of activeProcesses) {
+  for (const proc of activeProcesses.values()) {
     if (!proc.killed) proc.kill('SIGTERM')
   }
   activeProcesses.clear()
+}
+
+export async function stopTurn({ turnKey, threadId }: { turnKey: string; threadId: string }): Promise<boolean> {
+  const child = activeProcesses.get(turnKey)
+  if (!child) return false
+
+  child.kill('SIGTERM')
+  activeProcesses.delete(turnKey)
+
+  const db = getDb()
+
+  // Null out session so next message starts fresh
+  await db.collection('threads').updateOne(
+    { id: threadId },
+    { $set: { claudeSessionId: null } },
+  )
+
+  // Pop the last message only if it's a user message (the one we're discarding)
+  const thread = await db.collection('threads').findOne({ id: threadId })
+  const messages = (thread?.messages ?? []) as Message[]
+  if (messages.length > 0 && messages[messages.length - 1].role === 'user') {
+    await db.collection('threads').updateOne(
+      { id: threadId },
+      { $pop: { messages: 1 } },
+    )
+  }
+
+  // Signal done so the WebSocket closes cleanly
+  await publishEvent(turnKey, 'done', {})
+
+  return true
 }
