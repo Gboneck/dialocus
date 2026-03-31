@@ -126,7 +126,7 @@ export function MessagePanel() {
         </div>
       </div>
       <div className="max-w-3xl mx-auto w-full">
-        <Composer onSend={handleSend} disabled={isStreaming} />
+        <Composer onSend={handleSend} onStop={handleStop} disabled={isStreaming} isStreaming={isStreaming} />
       </div>
     </div>
   )
