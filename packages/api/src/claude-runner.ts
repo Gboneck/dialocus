@@ -42,7 +42,9 @@ function buildClaudeArgs({ message, mode, sessionId }: {
   }
 
   const modePrompt = mode === 'tech-lead'
-    ? 'You are in Tech Lead mode. You have read access to the full codebase. Read files as needed to answer questions and write precise specs.'
+    ? `You are in Tech Lead mode. You have read access to the full codebase. Read files as needed to answer questions and write precise specs.
+
+When writing tickets, use docs/tickets/TEMPLATE.md as the base. The ## Doc Changes and ## Changes sections in the template are mandatory — the executing agent must fill in ## Changes before closing the ticket.`
     : 'You are in Product Design mode. Focus on product strategy, UX decisions, and analysis. Read code only when needed for context.'
   args.push('--append-system-prompt', modePrompt)
 

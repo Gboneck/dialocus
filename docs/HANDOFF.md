@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-034: Add doc update instruction to tech-lead system prompt
+**Date:** 2026-03-31
+**Built:** Updated the `modePrompt` for `tech-lead` mode in `claude-runner.ts` to append the ticket template reference and mandatory doc update requirement. The prompt now instructs the tech-lead agent to use `docs/tickets/TEMPLATE.md` as the base when writing tickets and that the `## Doc Changes` and `## Changes` sections are mandatory.
+**Files changed:**
+- `packages/api/src/claude-runner.ts` — updated tech-lead modePrompt to include ticket template and doc update instructions
+**Patterns/decisions:** Change is isolated to the `--append-system-prompt` string; no CLAUDE.md or MongoDB templates touched.
+**Gotchas:** None.
+---
+
 ## T-033: Create ticket template
 **Date:** 2026-03-31
 **Built:** Created `docs/tickets/TEMPLATE.md` — the base format for all new tickets. The template bakes a `## Doc Changes` section into every ticket so executing agents always see the requirement to update PRODUCT.md, PRODUCT_ZOOMED.md, ENGINEERING.md, and ENGINEERING_ZOOMED.md. Includes a required `## Changes` section for agents to fill in before closing.
