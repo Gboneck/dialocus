@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-030: Sidenav action button sizing
+**Date:** 2026-03-31
+**Built:** Replaced bare `+` and `x` text characters on project/thread sidenav rows with icon buttons using lucide-react `Plus` and `X` icons. All buttons are now `w-5 h-5` with `flex items-center justify-center rounded` and appropriate hover states. Also removed the `confirm()` dialog from thread delete (T-031 requirement folded in). Installed `lucide-react` in the app package.
+**Files changed:**
+- `packages/app/src/components/project-sidebar.tsx` — added lucide-react import, replaced text buttons with icon buttons
+**Patterns/decisions:** Used `hidden group-hover:flex` (not `group-hover:block`) so flex centering works on the icon buttons.
+**Gotchas:** None.
+---
+
 ## T-029: Fix stop button props in active threads
 **Date:** 2026-03-31
 **Built:** Fixed the stop button never appearing when a thread already has messages. The `onStop` and `isStreaming` props were being passed to `<Composer>` in the empty-thread render path but omitted in the main thread render path (line 129 of message-panel.tsx). Added both props to the main path so the stop button appears consistently during streaming regardless of thread state.

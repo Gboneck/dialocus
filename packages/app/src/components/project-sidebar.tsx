@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams, useNavigate } from '@tanstack/react-router'
+import { Plus, X } from 'lucide-react'
 import { projectsApi, threadsApi } from '../api.js'
 
 export function ProjectSidebar() {
@@ -142,21 +143,21 @@ function ProjectItem({ project, selectedThreadId, onDelete }: ProjectItemProps) 
           <Link
             to="/projects/$projectId/threads/new"
             params={{ projectId: project.id }}
-            className="text-gray-400 hover:text-white text-xs"
+            className="flex items-center justify-center w-5 h-5 rounded text-gray-400 hover:text-white hover:bg-gray-600"
             title="New thread"
             onClick={(e) => e.stopPropagation()}
           >
-            +
+            <Plus size={13} />
           </Link>
           <button
             onClick={(e) => {
               e.stopPropagation()
               onDelete()
             }}
-            className="text-gray-400 hover:text-red-400 text-xs"
-            title="Delete"
+            className="flex items-center justify-center w-5 h-5 rounded text-gray-400 hover:text-red-400 hover:bg-gray-600"
+            title="Delete project"
           >
-            x
+            <X size={13} />
           </button>
         </div>
       </div>
@@ -191,13 +192,12 @@ function ProjectItem({ project, selectedThreadId, onDelete }: ProjectItemProps) 
             <button
               onClick={(e) => {
                 e.stopPropagation()
-                if (confirm(`Delete "${thread.title}"?`)) {
-                  deleteThreadMutation.mutate(thread.id)
-                }
+                deleteThreadMutation.mutate(thread.id)
               }}
-              className="hidden group-hover:block text-gray-500 hover:text-red-400 text-xs"
+              className="hidden group-hover:flex items-center justify-center w-5 h-5 rounded text-gray-500 hover:text-red-400 hover:bg-gray-600"
+              title="Delete thread"
             >
-              x
+              <X size={13} />
             </button>
           </div>
         ))}
