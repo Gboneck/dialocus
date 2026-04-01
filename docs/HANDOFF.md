@@ -2,6 +2,14 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-031: Thread delete — remove confirm dialog
+**Date:** 2026-03-31
+**Built:** No-op. T-030 already removed the `confirm()` wrapper from the thread delete button in project-sidebar.tsx. The delete handler calls `deleteThreadMutation.mutate(thread.id)` directly with no confirmation dialog.
+**Files changed:** None.
+**Patterns/decisions:** Thread delete is immediate with no confirmation. Project delete still has a `confirm()` dialog (out of scope for this ticket).
+**Gotchas:** None.
+---
+
 ## T-030: Sidenav action button sizing
 **Date:** 2026-03-31
 **Built:** Replaced bare `+` and `x` text characters on project/thread sidenav rows with icon buttons using lucide-react `Plus` and `X` icons. All buttons are now `w-5 h-5` with `flex items-center justify-center rounded` and appropriate hover states. Also removed the `confirm()` dialog from thread delete (T-031 requirement folded in). Installed `lucide-react` in the app package.
