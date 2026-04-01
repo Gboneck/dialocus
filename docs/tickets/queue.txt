@@ -32,4 +32,4 @@
 ✅ T-031-thread-delete-no-confirm.md
 ✅ T-032-project-delete-modal.md
 ✅ T-033-ticket-template-and-doc-standard.md
-T-034-global-template-doc-update-instruction.md
+✅ T-034-global-template-doc-update-instruction.md
