@@ -1,7 +1,9 @@
 import type { FastifyInstance } from 'fastify'
 import { v4 as uuid } from 'uuid'
 import { CreateThreadSchema } from '@dialocus/shared'
+import type { Message } from '@dialocus/shared'
 import { getDb } from '../db.js'
+import { summarizeMessages } from '../claude-runner.js'
 
 function col() {
   return getDb().collection('threads')
@@ -47,5 +49,49 @@ export function registerThreadRoutes({ app }: { app: FastifyInstance }): void {
     const result = await col().deleteOne({ id })
     if (result.deletedCount === 0) return reply.code(404).send({ error: 'Thread not found' })
     return reply.code(204).send()
+  })
+
+  app.post('/api/threads/:id/compress', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const thread = await col().findOne({ id })
+    if (!thread) return reply.code(404).send({ error: 'Thread not found' })
+
+    const messages = thread.messages as Message[]
+    if (messages.length <= 5) {
+      return reply.code(400).send({ error: 'Not enough messages to compress' })
+    }
+
+    const project = await getDb().collection('projects').findOne({ id: thread.projectId })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const cwd = (project.workingDirectory ?? project.directory) as string
+    const toCompress = messages.slice(0, -5)
+    const toKeep = messages.slice(-5)
+
+    const summaryText = await summarizeMessages(toCompress, cwd)
+
+    const now = new Date().toISOString()
+    const newThread = {
+      id: uuid(),
+      projectId: thread.projectId as string,
+      mode: thread.mode as string,
+      title: thread.title as string,
+      claudeSessionId: null,
+      messages: [
+        { role: 'assistant' as const, content: summaryText, timestamp: now },
+        ...toKeep,
+      ],
+      createdAt: now,
+      updatedAt: now,
+    }
+
+    await col().insertOne(newThread)
+    await col().updateOne(
+      { id },
+      { $set: { title: thread.title + ' - archive', updatedAt: now } },
+    )
+
+    const { _id, ...result } = newThread as any
+    return reply.code(201).send(result)
   })
 }

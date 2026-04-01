@@ -23,12 +23,25 @@ When work is identified:
 
 const DEV_FLOW_REMINDER = `[Remember: dialogue first, then tickets. You spec, you don't implement. Save tickets to docs/tickets/.]`
 
-function buildClaudeArgs({ message, mode, sessionId }: {
+function formatMessagesAsText(messages: Message[]): string {
+  return messages.map((m) => {
+    const prefix = m.role === 'user' ? 'User' : 'Assistant'
+    return `${prefix}: ${m.content}`
+  }).join('\n\n')
+}
+
+function buildClaudeArgs({ message, mode, sessionId, priorMessages }: {
   message: string
   mode: Mode
   sessionId: string | null
+  priorMessages?: Message[]
 }): string[] {
-  const fullPrompt = DEV_FLOW_PREAMBLE + '\n\n' + message + '\n\n' + DEV_FLOW_REMINDER
+  let userPrompt = message
+  if (!sessionId && priorMessages && priorMessages.length > 0) {
+    userPrompt = `Here is the conversation history so far:\n\n${formatMessagesAsText(priorMessages)}\n\n---\n\n${message}`
+  }
+
+  const fullPrompt = DEV_FLOW_PREAMBLE + '\n\n' + userPrompt + '\n\n' + DEV_FLOW_REMINDER
 
   const args: string[] = [
     '--model', 'sonnet',
@@ -55,11 +68,7 @@ When writing tickets, use docs/tickets/TEMPLATE.md as the base. The ## Doc Chang
 }
 
 function buildRecoveryPrompt({ messages }: { messages: Message[] }): string {
-  const lines = messages.map((m) => {
-    const prefix = m.role === 'user' ? 'User' : 'Assistant'
-    return `${prefix}: ${m.content}`
-  })
-  return `Here is the conversation history so far:\n\n${lines.join('\n\n')}\n\nPlease continue from where we left off.`
+  return `Here is the conversation history so far:\n\n${formatMessagesAsText(messages)}\n\nPlease continue from where we left off.`
 }
 
 function streamKey(turnKey: string): string {
@@ -105,10 +114,11 @@ interface RunClaudeOptions {
   mode: Mode
   sessionId: string | null
   cwd: string
+  priorMessages?: Message[]
 }
 
-export async function runClaude({ turnKey, threadId, message, mode, sessionId, cwd }: RunClaudeOptions): Promise<void> {
-  const args = buildClaudeArgs({ message, mode, sessionId })
+export async function runClaude({ turnKey, threadId, message, mode, sessionId, cwd, priorMessages }: RunClaudeOptions): Promise<void> {
+  const args = buildClaudeArgs({ message, mode, sessionId, priorMessages })
 
   const spawnProcess = ({ cliArgs, isRecovery }: { cliArgs: string[]; isRecovery: boolean }): Promise<void> => {
     return new Promise<void>((resolve) => {
@@ -290,6 +300,102 @@ function handleStreamEvent({ event, turnKey, onText, onFullText, onSessionId, on
       onSessionId(event.session_id)
     }
   }
+}
+
+export function summarizeMessages(messages: Message[], cwd: string): Promise<string> {
+  const formatted = formatMessagesAsText(messages)
+  const prompt = `Summarize the following conversation into a concise but comprehensive context summary. This summary will replace the full conversation history — a future session will read only this summary plus the last few messages, so include all important decisions, context, conclusions, and open questions.
+
+Start with "**Context Summary**" as the heading.
+
+<conversation>
+${formatted}
+</conversation>`
+
+  const args: string[] = [
+    '--model', 'sonnet',
+    '-p', prompt,
+    '--output-format', 'stream-json',
+    '--verbose',
+    '--permission-mode', 'bypassPermissions',
+    '--allowedTools', 'Read',
+  ]
+
+  return new Promise<string>((resolve, reject) => {
+    const child = spawn('claude', args, {
+      cwd,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env },
+    })
+
+    let buffer = ''
+    let fullText = ''
+    let receivedDeltas = false
+
+    child.stdout?.on('data', (data: Buffer) => {
+      buffer += data.toString()
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+
+      for (const line of lines) {
+        if (!line.trim()) continue
+        try {
+          const event = JSON.parse(line)
+
+          // Extract text using the same pattern as handleStreamEvent
+          if (event.type === 'assistant' && event.message?.content) {
+            const content = event.message.content
+            if (Array.isArray(content) && !event.partial) {
+              const text = content
+                .filter((block: any) => block.type === 'text' && block.text)
+                .map((block: any) => block.text)
+                .join('')
+              if (text) {
+                if (!receivedDeltas) fullText = text
+              }
+            }
+          }
+        } catch {
+          // Not valid JSON, skip
+        }
+      }
+    })
+
+    child.stderr?.on('data', (data: Buffer) => {
+      console.error(`[summarize stderr] ${data.toString()}`)
+    })
+
+    child.on('close', (code) => {
+      // Process remaining buffer
+      if (buffer.trim()) {
+        try {
+          const event = JSON.parse(buffer)
+          if (event.type === 'assistant' && event.message?.content) {
+            const content = event.message.content
+            if (Array.isArray(content) && !event.partial) {
+              const text = content
+                .filter((block: any) => block.type === 'text' && block.text)
+                .map((block: any) => block.text)
+                .join('')
+              if (text) {
+                if (!receivedDeltas) fullText = text
+              }
+            }
+          }
+        } catch { /* ignore */ }
+      }
+
+      if (!fullText) {
+        reject(new Error(`Summarization failed: no output (exit code ${code})`))
+        return
+      }
+      resolve(fullText)
+    })
+
+    child.on('error', (err) => {
+      reject(new Error(`Summarization spawn error: ${err.message}`))
+    })
+  })
 }
 
 export function stopAllChatProcesses(): void {

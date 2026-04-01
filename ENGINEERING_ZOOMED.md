@@ -185,6 +185,20 @@ No migrations needed — MongoDB creates collections on first write.
 
 ---
 
+## Summarization Utility
+
+`summarizeMessages(messages, cwd)` is a one-shot, non-streaming Claude call. It formats messages as `User:/Assistant:` text blocks, spawns `claude` CLI with `--model sonnet`, `-p <prompt>`, `--output-format stream-json`, `--verbose`, `--permission-mode bypassPermissions`, `--allowedTools Read`. It collects the full text output using the same event parsing pattern as `handleStreamEvent` (extracting text from `assistant` events with non-partial content blocks). Returns the collected text string. Throws on empty output or spawn error.
+
+This is not a streaming function — it does not publish events, does not involve a thread or turnKey. It's used by the compress route to generate a context summary.
+
+## Context Injection for Compressed Threads
+
+When a message arrives to a thread with `sessionId === null` and existing `messages` (the compressed-thread first-message case), the prior messages are captured before the new user message is pushed and passed to `runClaude` as `priorMessages`. In `buildClaudeArgs`, these are prepended to the prompt as formatted `User:/Assistant:` blocks.
+
+This only fires once per thread lifecycle: after the first turn, the thread gets a `claudeSessionId` and subsequent messages use `--resume` normally. Brand-new threads have no prior messages so they are unaffected.
+
+---
+
 ## Known Complexity
 
 **`workingDirectory` vs `directory`:** The chat and sync routes use `project.workingDirectory ?? project.directory` as the cwd. The schema only defines `directory`. The `workingDirectory` field appears to be a remnant or undocumented override — code defensively falls back to `directory`.
@@ -198,3 +212,5 @@ No migrations needed — MongoDB creates collections on first write.
 **No auth, no rate limiting.** This is a single-user local tool. All routes are open. CORS is `origin: true`. If this ever becomes multi-user, the entire auth layer needs to be built from scratch.
 
 **Timestamps are ISO strings, not BSON dates.** Stored as strings in MongoDB, which means date-range queries would need string comparison or conversion. Works fine for the current sort-by-createdAt usage.
+
+**Context injection fires only once.** The `priorMessages` injection in `buildClaudeArgs` only activates when `sessionId === null` and there are prior messages. After the first Claude turn, the thread acquires a `claudeSessionId` and resumes normally. If the session is later lost (e.g., expiry), the standard recovery mechanism handles it — context injection doesn't re-fire.

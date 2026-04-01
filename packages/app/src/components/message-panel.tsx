@@ -1,5 +1,5 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useParams } from '@tanstack/react-router'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useParams, useNavigate } from '@tanstack/react-router'
 import { threadsApi } from '../api.js'
 import { MessageFeed } from './message-feed.js'
 import { Composer } from './composer.js'
@@ -9,6 +9,18 @@ import { useThreadChat } from '../hooks/useThreadChat.js'
 export function MessagePanel() {
   const params = useParams({ strict: false }) as { projectId: string; threadId: string }
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
+
+  const compressMutation = useMutation({
+    mutationFn: () => threadsApi.compress(params.threadId),
+    onSuccess: (newThread) => {
+      queryClient.invalidateQueries({ queryKey: ['threads', params.projectId] })
+      navigate({ to: '/projects/$projectId/threads/$threadId', params: { projectId: params.projectId, threadId: newThread.id } })
+    },
+    onError: (err) => {
+      console.error('Compression failed:', err)
+    },
+  })
   const [streamingContent, setStreamingContent] = useState('')
   const [streamError, setStreamError] = useState<string | null>(null)
   const [toolActivity, setToolActivity] = useState<string | null>(null)
@@ -126,7 +138,15 @@ export function MessagePanel() {
         </div>
       </div>
       <div className="max-w-3xl mx-auto w-full">
-        <Composer onSend={handleSend} onStop={handleStop} disabled={isStreaming} isStreaming={isStreaming} />
+        <Composer
+          onSend={handleSend}
+          onStop={handleStop}
+          onCompress={() => compressMutation.mutate()}
+          disabled={isStreaming}
+          isStreaming={isStreaming}
+          isCompressing={compressMutation.isPending}
+          canCompress={messages.length > 5 && !isStreaming}
+        />
       </div>
     </div>
   )

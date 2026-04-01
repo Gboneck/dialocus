@@ -48,6 +48,26 @@ Mode cannot be changed after thread creation. This is intentional — it's a saf
 
 ---
 
+## Thread Compression
+
+Threads grow stale as conversations get long and Claude's context window fills up. Compression lets the user restart with a clean context while preserving continuity.
+
+**How it works:**
+1. User clicks the compress button (available when thread has >5 messages and not streaming)
+2. Messages split: everything except the last 5 goes to summarization, the last 5 are kept verbatim
+3. A one-shot Claude call (`summarizeMessages`) generates a context summary of the older messages
+4. A new thread is created with the same title, containing the summary as the first assistant message followed by the 5 kept messages
+5. The original thread is renamed to `{title} - archive` and left untouched
+6. The user is navigated to the new thread
+
+**Archive naming:** Compressing an already-archived thread produces `{title} - archive - archive` — no special handling.
+
+**New thread structure:** `[summary message (assistant), ...last 5 messages]`. The `claudeSessionId` is null — first message to the compressed thread starts a fresh Claude session.
+
+**Context injection:** When the first message arrives to a compressed thread, `sessionId` is null but there are stored messages. The prior messages are prepended to the prompt as `User:/Assistant:` text blocks so Claude has context. This only fires once — after the first turn, the thread gets a `claudeSessionId` and resumes normally.
+
+---
+
 ## Data Model Relationships
 
 ```
@@ -121,6 +141,7 @@ Creates directories recursively if missing.
 - Per-project doc editing (filesystem-backed)
 - Global config: CLAUDE.md template, standards, tools
 - Filesystem sync (manual trigger)
+- Thread compression (summarize + fork)
 - Dark theme Slack-like UI, sidebar navigation
 
 ## What's Not Built
@@ -129,7 +150,6 @@ Creates directories recursively if missing.
 - Screenshot watcher
 - Agent spawning (agents launching agents)
 - Provider switching (everything goes through Claude CLI)
-- Thread memory compression
 - Message editing/deletion, thread renaming
 - File/image attachments in composer
 - Cross-thread search

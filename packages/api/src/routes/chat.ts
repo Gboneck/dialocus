@@ -19,6 +19,7 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
     const mode = thread.mode as Mode
     const cwd = (project.workingDirectory ?? project.directory) as string
     const sessionId = thread.claudeSessionId as string | null
+    const priorMessages = (thread.messages ?? []) as Message[]
     const turnKey = uuid()
 
     // Store user message
@@ -36,7 +37,7 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
     )
 
     // Spawn Claude in background (not awaited — runs independently)
-    runClaude({ turnKey, threadId: id, message: input.content, mode, sessionId, cwd })
+    runClaude({ turnKey, threadId: id, message: input.content, mode, sessionId, cwd, priorMessages })
 
     return reply.send({ turnKey })
   })
