@@ -157,7 +157,7 @@ run_ticket() {
   echo "Spawning Claude Code..."
   echo "[$(date '+%H:%M:%S')] Starting $ticket_id" > "$progress_file"
   set +o pipefail
-  cd "$REPO_ROOT" && claude --permission-mode bypassPermissions --output-format stream-json --verbose \
+  cd "$REPO_ROOT" && claude --model sonnet --permission-mode bypassPermissions --output-format stream-json --verbose \
     -p "$(cat "$prompt_file")" 2>>"$progress_file" | \
     tee "$log_file" | \
     while IFS= read -r line; do
@@ -190,7 +190,7 @@ run_ticket() {
 
   if [ "$handoff_before" = "$handoff_after" ]; then
     echo "Handoff not updated — running recovery..."
-    cd "$REPO_ROOT" && claude --permission-mode bypassPermissions --print \
+    cd "$REPO_ROOT" && claude --model sonnet --permission-mode bypassPermissions --print \
       "Read the git diff (run git diff) and write a handoff entry to docs/HANDOFF.md following this format:
 
 ## ${ticket_id}: ${ticket_title}

@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-029: Fix stop button props in active threads
+**Date:** 2026-03-31
+**Built:** Fixed the stop button never appearing when a thread already has messages. The `onStop` and `isStreaming` props were being passed to `<Composer>` in the empty-thread render path but omitted in the main thread render path (line 129 of message-panel.tsx). Added both props to the main path so the stop button appears consistently during streaming regardless of thread state.
+**Files changed:**
+- `packages/app/src/components/message-panel.tsx` — added `onStop={handleStop}` and `isStreaming={isStreaming}` to the Composer in the main thread render path
+**Patterns/decisions:** No structural changes — single-line fix matching the already-correct empty-thread path.
+**Gotchas:** None.
+---
+
 ## T-027: Stop message
 **Date:** 2026-03-31
 **Built:** Added the ability to stop a streaming Claude response. Backend: changed `activeProcesses` from `Set<ChildProcess>` to `Map<string, ChildProcess>` keyed by turnKey, added `stopTurn` function that kills the process, nulls `claudeSessionId`, pops the last user message, and publishes a `done` event. Added `POST /api/threads/:id/stop` endpoint. Frontend: added `chatApi.stop`, exposed `stopTurn` from `useThreadChat` hook, wired up a stop button in Composer that appears to the right of the textarea during streaming. Stopping invalidates the thread query so the optimistic user message gets cleared.

@@ -26,4 +26,8 @@
 ✅ T-024-run-tickets-from-ui.md
 ✅ T-025-set-project-directories.md
 ✅ T-026-ticket-editor-modal.md
-T-027-stop-message.md
+✅ T-027-stop-message.md
+✅ T-029-fix-stop-button-props.md
+T-030-sidenav-action-button-sizing.md
+T-031-thread-delete-no-confirm.md
+T-032-project-delete-modal.md

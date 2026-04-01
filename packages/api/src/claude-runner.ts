@@ -31,6 +31,7 @@ function buildClaudeArgs({ message, mode, sessionId }: {
   const fullPrompt = DEV_FLOW_PREAMBLE + '\n\n' + message + '\n\n' + DEV_FLOW_REMINDER
 
   const args: string[] = [
+    '--model', 'sonnet',
     '-p', fullPrompt,
     '--output-format', 'stream-json',
     '--verbose',
