@@ -2,6 +2,16 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-032: Project delete — replace confirm() with shadcn Dialog
+**Date:** 2026-03-31
+**Built:** Replaced `window.confirm()` on project deletion with a proper shadcn-style confirmation Dialog. Installed `@radix-ui/react-dialog`. Created `packages/app/src/components/ui/dialog.tsx` with the standard shadcn exports. In `project-sidebar.tsx`, added `deleteTargetId` state to `ProjectSidebar`, renamed `onDelete` to `onDeleteRequest` on `ProjectItem`, and render the Dialog once at the sidebar level (not per project).
+**Files changed:**
+- `packages/app/src/components/ui/dialog.tsx` — created; thin shadcn-style Dialog wrapper over @radix-ui/react-dialog
+- `packages/app/src/components/project-sidebar.tsx` — replaced confirm() with Dialog, renamed prop onDelete → onDeleteRequest
+**Patterns/decisions:** Dialog is rendered once in ProjectSidebar (not inside ProjectItem) to keep the mutation and state co-located. The `deleteTarget` name lookup is done by finding the project in the already-loaded `projects` array. `DialogTrigger` is not used — the dialog is controlled via `open`/`onOpenChange`.
+**Gotchas:** None.
+---
+
 ## T-031: Thread delete — remove confirm dialog
 **Date:** 2026-03-31
 **Built:** No-op. T-030 already removed the `confirm()` wrapper from the thread delete button in project-sidebar.tsx. The delete handler calls `deleteThreadMutation.mutate(thread.id)` directly with no confirmation dialog.
