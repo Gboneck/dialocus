@@ -3,11 +3,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useParams, useNavigate } from '@tanstack/react-router'
 import { Plus, X } from 'lucide-react'
 import { projectsApi, threadsApi } from '../api.js'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './ui/dialog.js'
 
 export function ProjectSidebar() {
   const [newName, setNewName] = useState('')
   const [newDir, setNewDir] = useState('')
   const [isCreating, setIsCreating] = useState(false)
+  const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const params = useParams({ strict: false }) as { projectId?: string; threadId?: string }
@@ -36,6 +38,8 @@ export function ProjectSidebar() {
     },
   })
 
+  const deleteTarget = projects.find(p => p.id === deleteTargetId)
+
   return (
     <div className="flex-1 overflow-y-auto">
       <div className="p-2">
@@ -44,11 +48,7 @@ export function ProjectSidebar() {
             key={project.id}
             project={project}
             selectedThreadId={params.threadId}
-            onDelete={() => {
-              if (confirm(`Delete "${project.name}"?`)) {
-                deleteMutation.mutate(project.id)
-              }
-            }}
+            onDeleteRequest={() => setDeleteTargetId(project.id)}
           />
         ))}
       </div>
@@ -99,6 +99,35 @@ export function ProjectSidebar() {
           </button>
         )}
       </div>
+
+      <Dialog open={deleteTargetId !== null} onOpenChange={(open) => { if (!open) setDeleteTargetId(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete project</DialogTitle>
+            <DialogDescription>
+              Delete &ldquo;{deleteTarget?.name}&rdquo;? This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <button
+              onClick={() => setDeleteTargetId(null)}
+              className="px-3 py-1.5 text-sm rounded border border-gray-600 text-gray-300 hover:bg-gray-700"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={() => {
+                if (deleteTargetId) deleteMutation.mutate(deleteTargetId)
+                setDeleteTargetId(null)
+              }}
+              className="px-3 py-1.5 text-sm rounded bg-red-600 hover:bg-red-500 text-white"
+              disabled={deleteMutation.isPending}
+            >
+              {deleteMutation.isPending ? 'Deleting\u2026' : 'Delete'}
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }
@@ -106,10 +135,10 @@ export function ProjectSidebar() {
 interface ProjectItemProps {
   project: { id: string; name: string }
   selectedThreadId?: string
-  onDelete: () => void
+  onDeleteRequest: () => void
 }
 
-function ProjectItem({ project, selectedThreadId, onDelete }: ProjectItemProps) {
+function ProjectItem({ project, selectedThreadId, onDeleteRequest }: ProjectItemProps) {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
 
@@ -152,7 +181,7 @@ function ProjectItem({ project, selectedThreadId, onDelete }: ProjectItemProps) 
           <button
             onClick={(e) => {
               e.stopPropagation()
-              onDelete()
+              onDeleteRequest()
             }}
             className="flex items-center justify-center w-5 h-5 rounded text-gray-400 hover:text-red-400 hover:bg-gray-600"
             title="Delete project"

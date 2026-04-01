@@ -29,5 +29,5 @@
 ✅ T-027-stop-message.md
 ✅ T-029-fix-stop-button-props.md
 ✅ T-030-sidenav-action-button-sizing.md
-T-031-thread-delete-no-confirm.md
-T-032-project-delete-modal.md
+✅ T-031-thread-delete-no-confirm.md
+✅ T-032-project-delete-modal.md
