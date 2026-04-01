@@ -74,6 +74,8 @@ export const threadsApi = {
     fetchJSON<Thread>(`${BASE}/projects/${projectId}/threads`, { method: 'POST', body: JSON.stringify(input) }),
   delete: (id: string) =>
     fetchJSON<void>(`${BASE}/threads/${id}`, { method: 'DELETE' }),
+  compress: (id: string) =>
+    fetchJSON<Thread>(`${BASE}/threads/${id}/compress`, { method: 'POST' }),
 }
 
 // Chat — POST returns { turnKey } for ephemeral WS connection

@@ -2,6 +2,20 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-035: Thread Context Compression
+**Date:** 2026-03-31
+**Built:** Full thread compression feature. Backend: `summarizeMessages(messages, cwd)` one-shot Claude utility in `claude-runner.ts`; `POST /api/threads/:id/compress` route that summarizes older messages, forks a new thread, and archives the original; `priorMessages` context injection in `buildClaudeArgs` for the first message to a compressed thread. Frontend: `threadsApi.compress` API call; compress button (`Layers` icon) in `Composer` with spinner state; `compressMutation` in `MessagePanel` that navigates to the new thread on success.
+**Files changed:**
+- `packages/api/src/claude-runner.ts` — added `formatMessagesAsText`, `extractTextFromStreamEvent`, `summarizeMessages`; updated `buildClaudeArgs` and `RunClaudeOptions` to accept `priorMessages`; updated `runClaude` to pass `priorMessages`
+- `packages/api/src/routes/threads.ts` — added `POST /api/threads/:id/compress`
+- `packages/api/src/routes/chat.ts` — capture `priorMessages` before user message push, pass to `runClaude`
+- `packages/app/src/api.ts` — added `threadsApi.compress`
+- `packages/app/src/components/composer.tsx` — added `onCompress`, `isCompressing`, `canCompress` props and compress button
+- `packages/app/src/components/message-panel.tsx` — added `compressMutation`, `useNavigate`, wired compress props to `Composer`
+**Patterns/decisions:** `summarizeMessages` is a side-effect-free function (no publishEvent, no DB writes) — uses a minimal `extractTextFromStreamEvent` helper instead of the main `handleStreamEvent` to avoid that coupling. The compress button only appears in the non-empty thread view (not on empty thread). Context injection fires only when `sessionId === null && priorMessages.length > 0` — standard new threads have no prior messages so they're unaffected.
+**Gotchas:** Doc files (PRODUCT.md, PRODUCT_ZOOMED.md, ENGINEERING_ZOOMED.md) were already updated before this agent ran — they reflect the T-035 feature correctly.
+---
+
 ## T-034: Add doc update instruction to tech-lead system prompt
 **Date:** 2026-03-31
 **Built:** Updated the `modePrompt` for `tech-lead` mode in `claude-runner.ts` to append the ticket template reference and mandatory doc update requirement. The prompt now instructs the tech-lead agent to use `docs/tickets/TEMPLATE.md` as the base when writing tickets and that the `## Doc Changes` and `## Changes` sections are mandatory.
