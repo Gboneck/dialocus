@@ -10,7 +10,9 @@ Read these before any writing code:
 ## Context Files
 These files contain additional context. Read them AS NEEDED — do not load all upfront.
 - PRODUCT.md — product overview, business rules, what's built vs missing
+- PRODUCT_ZOOMED.md - in-depth details of product concerns
 - ENGINEERING.md — how the system works, data flows, patterns
+- ENGINEERING_ZOOMED.md - specific implementation details
 
 These engineering principles matter more than anything else.
 

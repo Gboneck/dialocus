@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-033: Create ticket template
+**Date:** 2026-03-31
+**Built:** Created `docs/tickets/TEMPLATE.md` — the base format for all new tickets. The template bakes a `## Doc Changes` section into every ticket so executing agents always see the requirement to update PRODUCT.md, PRODUCT_ZOOMED.md, ENGINEERING.md, and ENGINEERING_ZOOMED.md. Includes a required `## Changes` section for agents to fill in before closing.
+**Files changed:**
+- `docs/tickets/TEMPLATE.md` — created; ticket template with Doc Changes and Changes sections
+**Patterns/decisions:** Template is the only change per ticket scope. No CLAUDE.md or other files touched.
+**Gotchas:** None.
+---
+
 ## T-032: Project delete — replace confirm() with shadcn Dialog
 **Date:** 2026-03-31
 **Built:** Replaced `window.confirm()` on project deletion with a proper shadcn-style confirmation Dialog. Installed `@radix-ui/react-dialog`. Created `packages/app/src/components/ui/dialog.tsx` with the standard shadcn exports. In `project-sidebar.tsx`, added `deleteTargetId` state to `ProjectSidebar`, renamed `onDelete` to `onDeleteRequest` on `ProjectItem`, and render the Dialog once at the sidebar level (not per project).
