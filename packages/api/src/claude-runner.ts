@@ -30,18 +30,23 @@ function formatMessagesAsText(messages: Message[]): string {
   }).join('\n\n')
 }
 
-function buildClaudeArgs({ message, mode, sessionId, priorMessages }: {
+function buildClaudeArgs({ message, mode, sessionId, priorMessages, devServerLogPath }: {
   message: string
   mode: Mode
   sessionId: string | null
   priorMessages?: Message[]
+  devServerLogPath?: string
 }): string[] {
   let userPrompt = message
   if (!sessionId && priorMessages && priorMessages.length > 0) {
     userPrompt = `Here is the conversation history so far:\n\n${formatMessagesAsText(priorMessages)}\n\n---\n\n${message}`
   }
 
-  const fullPrompt = DEV_FLOW_PREAMBLE + '\n\n' + userPrompt + '\n\n' + DEV_FLOW_REMINDER
+  const devServerNote = devServerLogPath
+    ? `App is running. Combined dev server logs (frontend and backend output interleaved) are available at ${devServerLogPath}. The file may be large — grep or tail is recommended.\n\n`
+    : ''
+
+  const fullPrompt = DEV_FLOW_PREAMBLE + '\n\n' + userPrompt + '\n\n' + devServerNote + DEV_FLOW_REMINDER
 
   const args: string[] = [
     '--model', 'sonnet',
@@ -115,10 +120,11 @@ interface RunClaudeOptions {
   sessionId: string | null
   cwd: string
   priorMessages?: Message[]
+  devServerLogPath?: string
 }
 
-export async function runClaude({ turnKey, threadId, message, mode, sessionId, cwd, priorMessages }: RunClaudeOptions): Promise<void> {
-  const args = buildClaudeArgs({ message, mode, sessionId, priorMessages })
+export async function runClaude({ turnKey, threadId, message, mode, sessionId, cwd, priorMessages, devServerLogPath }: RunClaudeOptions): Promise<void> {
+  const args = buildClaudeArgs({ message, mode, sessionId, priorMessages, devServerLogPath })
 
   const spawnProcess = ({ cliArgs, isRecovery }: { cliArgs: string[]; isRecovery: boolean }): Promise<void> => {
     return new Promise<void>((resolve) => {

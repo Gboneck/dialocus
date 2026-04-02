@@ -185,6 +185,25 @@ No migrations needed — MongoDB creates collections on first write.
 
 ---
 
+## Dev Server Log Capture
+
+When `POST /api/projects/:id/server/start` spawns the dev server process:
+1. `mkdirSync(<projectDir>/logs, { recursive: true })` ensures the logs directory exists.
+2. `openSync(<projectDir>/logs/dev-server.log, 'w')` opens the file for writing, clearing any previous log.
+3. The file descriptor is passed as both `stdout` and `stderr` in the `stdio` array: `['ignore', fd, fd]`. This routes all process output directly to the file without buffering in the API process.
+4. `closeSync(fd)` is called immediately after `spawn` — the parent closes its copy, the child process holds the file open.
+5. The log path is stored in `devServerLogPaths: Map<string, string>` alongside the process entry in `devServerProcesses`. Both maps are cleared on `close`/`error` events.
+
+**`getDevServerLogPath(projectId: string): string | null`** — exported from `server.ts`. Returns the log path if a process is currently tracked for that project, or `null` otherwise. Used by `chat.ts` to conditionally pass the path to `runClaude`.
+
+**`GET /api/projects/:id/server/logs`** — reads `<projectDir>/logs/dev-server.log` and returns `{ content: string }`. Returns `{ content: '' }` if the file doesn't exist (server hasn't been started yet).
+
+**Prompt injection in `buildClaudeArgs`:** If `devServerLogPath` is provided, the following note is inserted between the user prompt and `DEV_FLOW_REMINDER`:
+```
+App is running. Combined dev server logs (frontend and backend output interleaved) are available at <devServerLogPath>. The file may be large — grep or tail is recommended.
+```
+This fires on every message while the server is running (not just the first turn), since the log path is looked up fresh from `devServerLogPaths` in the chat route on each request.
+
 ## Summarization Utility
 
 `summarizeMessages(messages, cwd)` is a one-shot, non-streaming Claude call. It formats messages as `User:/Assistant:` text blocks, spawns `claude` CLI with `--model sonnet`, `-p <prompt>`, `--output-format stream-json`, `--verbose`, `--permission-mode bypassPermissions`, `--allowedTools Read`. It collects the full text output using the same event parsing pattern as `handleStreamEvent` (extracting text from `assistant` events with non-partial content blocks). Returns the collected text string. Throws on empty output or spawn error.

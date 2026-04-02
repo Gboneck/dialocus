@@ -4,6 +4,7 @@ import { SendMessageSchema, StopMessageSchema } from '@dialocus/shared'
 import type { Mode, Message } from '@dialocus/shared'
 import { getDb } from '../db.js'
 import { runClaude, stopTurn } from '../claude-runner.js'
+import { getDevServerLogPath } from './server.js'
 
 export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
   app.post('/api/threads/:id/messages', async (req, reply) => {
@@ -36,8 +37,10 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
       },
     )
 
+    const devServerLogPath = getDevServerLogPath(thread.projectId as string) ?? undefined
+
     // Spawn Claude in background (not awaited — runs independently)
-    runClaude({ turnKey, threadId: id, message: input.content, mode, sessionId, cwd, priorMessages })
+    runClaude({ turnKey, threadId: id, message: input.content, mode, sessionId, cwd, priorMessages, devServerLogPath })
 
     return reply.send({ turnKey })
   })

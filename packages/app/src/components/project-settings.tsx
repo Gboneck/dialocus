@@ -73,6 +73,13 @@ export function ProjectSettings() {
     },
   })
 
+  const [logsModalOpen, setLogsModalOpen] = useState(false)
+  const { data: serverLogsData, refetch: refetchLogs } = useQuery({
+    queryKey: ['serverLogs', params.projectId],
+    queryFn: () => projectsApi.serverLogs(params.projectId),
+    enabled: logsModalOpen,
+  })
+
   // --- Ticket queue ---
   const { data: ticketQueue } = useQuery({
     queryKey: ['ticketQueue', params.projectId],
@@ -304,6 +311,13 @@ export function ProjectSettings() {
                 >
                   {stopServerMutation.isPending ? 'Stopping...' : 'Stop'}
                 </button>
+                <button
+                  onClick={() => setLogsModalOpen(true)}
+                  disabled={!serverStatus?.fe?.running && !serverStatus?.be?.running}
+                  className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
+                >
+                  Logs
+                </button>
                 <span className="flex items-center gap-3 text-sm">
                   {serverStatus?.fe?.port != null && (
                     <span className="flex items-center gap-1.5">
@@ -339,6 +353,23 @@ export function ProjectSettings() {
                 <p className="text-sm text-red-400 mt-1">Failed to stop server</p>
               )}
             </div>
+
+            {logsModalOpen && (
+              <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setLogsModalOpen(false)}>
+                <div className="bg-gray-800 border border-gray-700 rounded-lg w-[700px] max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700">
+                    <h3 className="text-sm font-medium text-white">Dev Server Logs</h3>
+                    <div className="flex items-center gap-3">
+                      <button onClick={() => refetchLogs()} className="text-xs text-blue-400 hover:text-blue-300">Refresh</button>
+                      <button onClick={() => setLogsModalOpen(false)} className="text-gray-400 hover:text-white text-lg leading-none">&times;</button>
+                    </div>
+                  </div>
+                  <div className="flex-1 overflow-y-auto p-4">
+                    <pre className="text-xs text-gray-300 font-mono whitespace-pre-wrap">{serverLogsData?.content || 'No logs yet.'}</pre>
+                  </div>
+                </div>
+              </div>
+            )}
 
             {/* Action buttons */}
             <div className="flex gap-2 pt-2">

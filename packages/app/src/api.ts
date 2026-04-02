@@ -44,6 +44,8 @@ export const projectsApi = {
     fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/server/stop`, { method: 'POST' }),
   serverStatus: (id: string) =>
     fetchJSON<{ fe: { running: boolean; port: number | null }; be: { running: boolean; port: number | null } }>(`${BASE}/projects/${id}/server/status`),
+  serverLogs: (id: string) =>
+    fetchJSON<{ content: string }>(`${BASE}/projects/${id}/server/logs`),
   ticketQueue: (id: string) =>
     fetchJSON<{ tickets: { filename: string; ticketId: string; title: string; completed: boolean }[] }>(`${BASE}/projects/${id}/tickets/queue`),
   ticketProgress: (id: string, ticketId: string) =>

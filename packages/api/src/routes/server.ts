@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { spawn, execSync } from 'child_process'
 import type { ChildProcess } from 'child_process'
+import { openSync, closeSync, mkdirSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { readFile, writeFile, unlink, access } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -8,6 +9,11 @@ import { getDb } from '../db.js'
 
 // Track dev server processes so we can clean up on shutdown
 const devServerProcesses = new Map<string, ChildProcess>()
+const devServerLogPaths = new Map<string, string>()
+
+export function getDevServerLogPath(projectId: string): string | null {
+  return devServerLogPaths.get(projectId) ?? null
+}
 
 export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
   // Start dev server (npm start) in the project's directory
@@ -38,21 +44,32 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
       }
     }
 
+    const logsDir = join(dir, 'logs')
+    mkdirSync(logsDir, { recursive: true })
+    const logPath = join(logsDir, 'dev-server.log')
+    const fd = openSync(logPath, 'w')
+
     const child = spawn('npm', ['run', 'dev'], {
       cwd: dir,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: ['ignore', fd, fd],
       detached: true,
       env: { ...process.env },
     })
 
+    // Parent closes its copy of the fd; child holds it open
+    closeSync(fd)
+
     devServerProcesses.set(id, child)
+    devServerLogPaths.set(id, logPath)
 
     child.on('close', () => {
       devServerProcesses.delete(id)
+      devServerLogPaths.delete(id)
     })
 
     child.on('error', () => {
       devServerProcesses.delete(id)
+      devServerLogPaths.delete(id)
     })
 
     // Unref so the parent process isn't kept alive by the child
@@ -109,6 +126,23 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     return {
       fe: { running: feRunning, port: fePort ?? null },
       be: { running: beRunning, port: bePort ?? null },
+    }
+  })
+
+  // Read dev server log
+  app.get('/api/projects/:id/server/logs', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const project = await getDb().collection('projects').findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const dir = (project.workingDirectory ?? project.directory) as string
+    const logPath = join(dir, 'logs', 'dev-server.log')
+
+    try {
+      const content = await readFile(logPath, 'utf-8')
+      return { content }
+    } catch {
+      return { content: '' }
     }
   })
 

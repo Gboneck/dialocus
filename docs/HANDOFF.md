@@ -2,6 +2,21 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-036: Dev server log capture and UI access
+**Date:** 2026-04-01
+**Built:** Dev server stdout+stderr are now captured to `<projectDir>/logs/dev-server.log` on each start (overwrite, not append). The log path is stored in a `devServerLogPaths` Map and exposed via `getDevServerLogPath(projectId)`. A new `GET /api/projects/:id/server/logs` endpoint reads the file and returns `{ content: string }`. The chat route looks up the log path before calling `runClaude` and passes it as `devServerLogPath`; `buildClaudeArgs` injects a note into the agent prompt when the server is running. The frontend adds a Logs button (disabled when server is stopped) and a modal with a Refresh button in the dev server section of project settings.
+**Files changed:**
+- `packages/api/src/routes/server.ts` — added `devServerLogPaths` map; fd-passing pattern for log capture; `getDevServerLogPath` export; `GET /api/projects/:id/server/logs` endpoint
+- `packages/api/src/claude-runner.ts` — added `devServerLogPath` to `RunClaudeOptions` and `buildClaudeArgs`; injects prompt note when log path is present
+- `packages/api/src/routes/chat.ts` — imports `getDevServerLogPath`, looks up log path per request, passes to `runClaude`
+- `packages/app/src/api.ts` — added `projectsApi.serverLogs`
+- `packages/app/src/components/project-settings.tsx` — added `logsModalOpen` state, `serverLogs` query, Logs button, and log viewer modal with Refresh
+- `ENGINEERING.md` — added dev server logs to key subsystems
+- `ENGINEERING_ZOOMED.md` — documented `devServerLogPaths`, fd-passing pattern, `getDevServerLogPath`, prompt injection
+**Patterns/decisions:** The log path is looked up fresh on every message (not stored per thread), so the prompt note fires whenever the server is running at call time. The Logs button is disabled when both ports are not running — no need to fetch stale logs when the server is stopped (though the endpoint will still return the last log file if it exists).
+**Gotchas:** `closeSync(fd)` must be called after `spawn` — the parent process doesn't need to hold the fd open; the child process holds it. Calling `unref()` on the child is still required so the parent process isn't kept alive.
+---
+
 ## T-035: Thread Context Compression
 **Date:** 2026-03-31
 **Built:** Full thread compression feature. Backend: `summarizeMessages(messages, cwd)` one-shot Claude utility in `claude-runner.ts`; `POST /api/threads/:id/compress` route that summarizes older messages, forks a new thread, and archives the original; `priorMessages` context injection in `buildClaudeArgs` for the first message to a compressed thread. Frontend: `threadsApi.compress` API call; compress button (`Layers` icon) in `Composer` with spinner state; `compressMutation` in `MessagePanel` that navigates to the new thread on success.
