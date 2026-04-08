@@ -2,6 +2,16 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-037: Enforce Standards Reading in Tech-Lead Prompt
+**Date:** 2026-04-08
+**Built:** Two prompt changes in `packages/api/src/claude-runner.ts`. `DEV_FLOW_REMINDER` now requires explicit dialogue before writing any ticket, with a narrow exception only when the user explicitly instructs otherwise. The `tech-lead` `modePrompt` now mandates reading `STANDARDS.md` before speccing any work and `FRONTEND.md` before speccing any UI work.
+**Files changed:**
+- `packages/api/src/claude-runner.ts` — updated `DEV_FLOW_REMINDER` and tech-lead `modePrompt`
+- `docs/tickets/T-037-inject-standards-into-agent-prompt.md` — filled in `## Changes` section
+**Patterns/decisions:** Prompt-only change; no product or engineering architecture impact.
+**Gotchas:** None.
+---
+
 ## T-036: Dev server log capture and UI access
 **Date:** 2026-04-01
 **Built:** Dev server stdout+stderr are now captured to `<projectDir>/logs/dev-server.log` on each start (overwrite, not append). The log path is stored in a `devServerLogPaths` Map and exposed via `getDevServerLogPath(projectId)`. A new `GET /api/projects/:id/server/logs` endpoint reads the file and returns `{ content: string }`. The chat route looks up the log path before calling `runClaude` and passes it as `devServerLogPath`; `buildClaudeArgs` injects a note into the agent prompt when the server is running. The frontend adds a Logs button (disabled when server is stopped) and a modal with a Refresh button in the dev server section of project settings.

@@ -122,3 +122,10 @@ Patterns compose. Immersive as base, encyclopedia as overlay, chat as panel.
 ---
 
 *Still to formalize: motion/animation, information density, color system, forms, mobile-first vs responsive, accessibility, sort/filter patterns.*
+
+---
+
+State management MUST follow these requirements.
+- Data from server MUST be managed with react-query. The only exception is draft state which can be managed with Zustand
+- Zustand for everything else. Group state into stores based on domain and functionality.
+- Exceptions: 1. ONLY base components in ui design system may use local state. 2. If refs needed to avoid render lifecycle, you MUST explain why in comments.

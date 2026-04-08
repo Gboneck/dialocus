@@ -21,7 +21,7 @@ When work is identified:
 - Add the filename to docs/tickets/queue.txt
 - The ticket will be executed by a coding agent separately`
 
-const DEV_FLOW_REMINDER = `[Remember: dialogue first, then tickets. You spec, you don't implement. Save tickets to docs/tickets/.]`
+const DEV_FLOW_REMINDER = `[Remember: ALWAYS conduct a dialogue with the user before writing a ticket. The only time to skip dialogue is if explicitly instructed by the user. You spec, you don't implement. Save tickets to docs/tickets/.]`
 
 function formatMessagesAsText(messages: Message[]): string {
   return messages.map((m) => {
@@ -61,6 +61,8 @@ function buildClaudeArgs({ message, mode, sessionId, priorMessages, devServerLog
 
   const modePrompt = mode === 'tech-lead'
     ? `You are in Tech Lead mode. You have read access to the full codebase. Read files as needed to answer questions and write precise specs.
+
+Before speccing any work, read STANDARDS.md in full. Before speccing any UI work, also read FRONTEND.md in full. Do not write a ticket without having done this.
 
 When writing tickets, use docs/tickets/TEMPLATE.md as the base. The ## Doc Changes and ## Changes sections in the template are mandatory — the executing agent must fill in ## Changes before closing the ticket.`
     : 'You are in Product Design mode. Focus on product strategy, UX decisions, and analysis. Read code only when needed for context.'
