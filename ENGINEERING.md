@@ -17,6 +17,7 @@ User message → API stores it → spawns `claude` CLI in project dir → stream
 - **Docs** — filesystem-backed PRODUCT.md / ENGINEERING.md per project
 - **Global Config** — singleton: CLAUDE.md template, frontend/backend standards, tools list
 - **Dev Server Logs** — on start, stdout+stderr are captured to `<projectDir>/logs/dev-server.log` (overwritten each restart); `runClaude()` accepts an optional log path injected into the agent prompt when the server is running
+- **File Attachments** — `POST /api/threads/:id/upload` saves files to `<projectDir>/.dialocus/uploads/<threadId>/<uuid>-<filename>`; attachment paths + filenames are passed through `runClaude()` and injected into the prompt so Claude reads them with its `Read` tool; attachments are stored on user messages in MongoDB; upload dir is cleaned up on thread delete
 
 ## Data Model
 - `projects` — id, name, directory, timestamps

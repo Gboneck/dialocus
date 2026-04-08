@@ -2,6 +2,27 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-038: File Attachments in Chat
+**Date:** 2026-04-08
+**Built:** Full file attachment feature. Users can attach images (png/jpeg/gif/webp) and PDFs to chat messages via a paperclip button, drag-and-drop, or clipboard paste. Files are saved to `<projectDir>/.dialocus/uploads/<threadId>/<uuid>-<filename>` via a new `POST /api/threads/:id/upload` multipart endpoint. Attachment paths are injected into the Claude prompt so the agent reads them with its `Read` tool before responding. Attachments are stored on user messages in MongoDB and displayed in the message feed. The uploads directory is cleaned up when a thread is deleted.
+**Files changed:**
+- `packages/shared/src/schemas/thread.ts` — `AttachmentSchema`, `Attachment` type; optional `attachments` on `MessageSchema` + `SendMessageSchema`
+- `packages/api/package.json` — added `@fastify/multipart`
+- `packages/api/src/index.ts` — registered multipart plugin
+- `packages/api/src/routes/threads.ts` — `POST /api/threads/:id/upload`; delete cleanup
+- `packages/api/src/claude-runner.ts` — `attachments` in `RunClaudeOptions` + prompt injection
+- `packages/api/src/routes/chat.ts` — passes attachments through to runClaude + user message
+- `packages/app/src/api.ts` — `chatApi.upload`; `attachments` param on `chatApi.send`
+- `packages/app/src/hooks/useThreadChat.ts` — `attachments` param on `sendMessage`
+- `packages/app/src/components/composer.tsx` — full rewrite with attachment UI
+- `packages/app/src/components/message-panel.tsx` — `threadId` prop, attachments in handleSend
+- `packages/app/src/components/message-feed.tsx` — renders attachment filenames below message
+- `ENGINEERING.md`, `ENGINEERING_ZOOMED.md`, `PRODUCT.md` — docs updated
+- `docs/tickets/T-038-file-attachments.md` — `## Changes` filled in
+**Patterns/decisions:** Composer manages pending attachments as local state with short UUID ids to avoid index-matching bugs across async updates. Upload happens immediately on file selection/drop/paste — not deferred to send. Send is blocked while any upload is in-flight.
+**Gotchas:** The `@fastify/multipart` plugin must be registered before route handlers that call `req.file()`. Ensure it stays above route registrations in `index.ts`.
+---
+
 ## T-037: Enforce Standards Reading in Tech-Lead Prompt
 **Date:** 2026-04-08
 **Built:** Two prompt changes in `packages/api/src/claude-runner.ts`. `DEV_FLOW_REMINDER` now requires explicit dialogue before writing any ticket, with a narrow exception only when the user explicitly instructs otherwise. The `tech-lead` `modePrompt` now mandates reading `STANDARDS.md` before speccing any work and `FRONTEND.md` before speccing any UI work.

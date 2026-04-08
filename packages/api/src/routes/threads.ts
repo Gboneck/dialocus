@@ -1,9 +1,21 @@
 import type { FastifyInstance } from 'fastify'
 import { v4 as uuid } from 'uuid'
+import { mkdir, rm } from 'fs/promises'
+import path from 'path'
+import { pipeline } from 'stream/promises'
+import { createWriteStream } from 'fs'
 import { CreateThreadSchema } from '@dialocus/shared'
 import type { Message } from '@dialocus/shared'
 import { getDb } from '../db.js'
 import { summarizeMessages } from '../claude-runner.js'
+
+const ALLOWED_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'application/pdf',
+])
 
 function col() {
   return getDb().collection('threads')
@@ -46,9 +58,48 @@ export function registerThreadRoutes({ app }: { app: FastifyInstance }): void {
 
   app.delete('/api/threads/:id', async (req, reply) => {
     const { id } = req.params as { id: string }
-    const result = await col().deleteOne({ id })
-    if (result.deletedCount === 0) return reply.code(404).send({ error: 'Thread not found' })
+    const thread = await col().findOne({ id })
+    if (!thread) return reply.code(404).send({ error: 'Thread not found' })
+
+    const project = await getDb().collection('projects').findOne({ id: thread.projectId })
+    const cwd = project ? ((project.workingDirectory ?? project.directory) as string) : null
+
+    await col().deleteOne({ id })
+
+    if (cwd) {
+      const uploadsDir = path.join(cwd, '.dialocus', 'uploads', id)
+      await rm(uploadsDir, { recursive: true, force: true })
+    }
+
     return reply.code(204).send()
+  })
+
+  app.post('/api/threads/:id/upload', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const thread = await col().findOne({ id })
+    if (!thread) return reply.code(404).send({ error: 'Thread not found' })
+
+    const project = await getDb().collection('projects').findOne({ id: thread.projectId })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const cwd = (project.workingDirectory ?? project.directory) as string
+
+    const data = await req.file()
+    if (!data) return reply.code(400).send({ error: 'No file provided' })
+
+    if (!ALLOWED_MIME_TYPES.has(data.mimetype)) {
+      return reply.code(400).send({ error: `Unsupported file type: ${data.mimetype}` })
+    }
+
+    const uploadsDir = path.join(cwd, '.dialocus', 'uploads', id)
+    await mkdir(uploadsDir, { recursive: true })
+
+    const filename = `${uuid()}-${data.filename}`
+    const filePath = path.join(uploadsDir, filename)
+
+    await pipeline(data.file, createWriteStream(filePath))
+
+    return reply.send({ path: filePath, filename: data.filename })
   })
 
   app.post('/api/threads/:id/compress', async (req, reply) => {

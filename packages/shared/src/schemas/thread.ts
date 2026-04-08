@@ -3,9 +3,17 @@ import { z } from 'zod'
 export const ModeSchema = z.enum(['tech-lead', 'product-design'])
 export type Mode = z.infer<typeof ModeSchema>
 
+export const AttachmentSchema = z.object({
+  path: z.string(),
+  filename: z.string(),
+})
+
+export type Attachment = z.infer<typeof AttachmentSchema>
+
 export const MessageSchema = z.object({
   role: z.enum(['user', 'assistant']),
   content: z.string(),
+  attachments: z.array(AttachmentSchema).optional(),
   timestamp: z.string().datetime(),
 })
 
@@ -33,6 +41,7 @@ export type CreateThreadInput = z.infer<typeof CreateThreadSchema>
 
 export const SendMessageSchema = z.object({
   content: z.string().min(1),
+  attachments: z.array(AttachmentSchema).optional(),
 })
 
 export type SendMessageInput = z.infer<typeof SendMessageSchema>

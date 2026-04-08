@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
+import type { Attachment } from '@dialocus/shared'
 import { chatApi } from '../api.js'
 
 export type ChatStatus = 'idle' | 'streaming'
@@ -12,7 +13,7 @@ interface ThreadChatCallbacks {
 }
 
 interface UseThreadChatResult {
-  sendMessage: (threadId: string, content: string) => void
+  sendMessage: (threadId: string, content: string, attachments?: Attachment[]) => void
   stopTurn: () => void
   status: ChatStatus
 }
@@ -105,9 +106,9 @@ export function useThreadChat(
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [threadId])
 
-  const sendMessage = useCallback(async (tid: string, content: string) => {
+  const sendMessage = useCallback(async (tid: string, content: string, attachments?: Attachment[]) => {
     try {
-      const { turnKey } = await chatApi.send(tid, { content })
+      const { turnKey } = await chatApi.send(tid, { content, attachments })
       localStorage.setItem(STORAGE_PREFIX + tid, turnKey)
       connectToTurn(turnKey)
     } catch (err: any) {

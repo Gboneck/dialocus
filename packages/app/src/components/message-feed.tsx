@@ -94,6 +94,13 @@ function MessageBubble({ message }: { message: Message }) {
             <ReactMarkdown>{message.content}</ReactMarkdown>
           </div>
         )}
+        {message.attachments && message.attachments.length > 0 && (
+          <div className="mt-2 space-y-0.5">
+            {message.attachments.map((a, i) => (
+              <div key={i} className="text-xs opacity-80">📎 {a.filename}</div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )

@@ -23,9 +23,9 @@ Single-user (Neal), local-only, no auth. Reachable via Tailscale.
 Manually triggered. Writes `claudeMdTemplate` directly to `<projectDir>/CLAUDE.md`. Also writes global standards to `docs/standards/`.
 
 ## What's Built
-Project/thread CRUD, real-time chat via CLI + SSE, two thread modes, session resume + recovery, per-project doc editing, global config, filesystem sync, thread compression, dark Slack-like UI
+Project/thread CRUD, real-time chat via CLI + SSE, two thread modes, session resume + recovery, per-project doc editing, global config, filesystem sync, thread compression, file attachments (images + PDFs), dark Slack-like UI
 
 ## What's Not Built
-Context library, screenshot watcher, agent spawning, provider switching, message editing, attachments, cross-thread search, archiving
+Context library, screenshot watcher, agent spawning, provider switching, message editing, cross-thread search, archiving
 
 > For full detail, read **PRODUCT_ZOOMED.md**

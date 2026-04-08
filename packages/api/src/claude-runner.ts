@@ -1,6 +1,6 @@
 import { spawn } from 'child_process'
 import type { ChildProcess } from 'child_process'
-import type { Mode, Message } from '@dialocus/shared'
+import type { Mode, Message, Attachment } from '@dialocus/shared'
 import { getDb } from './db.js'
 import { getRedis } from './redis.js'
 
@@ -30,23 +30,28 @@ function formatMessagesAsText(messages: Message[]): string {
   }).join('\n\n')
 }
 
-function buildClaudeArgs({ message, mode, sessionId, priorMessages, devServerLogPath }: {
+function buildClaudeArgs({ message, mode, sessionId, priorMessages, devServerLogPath, attachments }: {
   message: string
   mode: Mode
   sessionId: string | null
   priorMessages?: Message[]
   devServerLogPath?: string
+  attachments?: Attachment[]
 }): string[] {
   let userPrompt = message
   if (!sessionId && priorMessages && priorMessages.length > 0) {
     userPrompt = `Here is the conversation history so far:\n\n${formatMessagesAsText(priorMessages)}\n\n---\n\n${message}`
   }
 
+  const attachmentsNote = attachments && attachments.length > 0
+    ? `The user has attached the following file(s). Use the Read tool to read them before responding:\n${attachments.map((a) => `- ${a.filename} (path: ${a.path})`).join('\n')}\n\n`
+    : ''
+
   const devServerNote = devServerLogPath
     ? `App is running. Combined dev server logs (frontend and backend output interleaved) are available at ${devServerLogPath}. The file may be large — grep or tail is recommended.\n\n`
     : ''
 
-  const fullPrompt = DEV_FLOW_PREAMBLE + '\n\n' + userPrompt + '\n\n' + devServerNote + DEV_FLOW_REMINDER
+  const fullPrompt = DEV_FLOW_PREAMBLE + '\n\n' + userPrompt + '\n\n' + attachmentsNote + devServerNote + DEV_FLOW_REMINDER
 
   const args: string[] = [
     '--model', 'sonnet',
@@ -123,10 +128,11 @@ interface RunClaudeOptions {
   cwd: string
   priorMessages?: Message[]
   devServerLogPath?: string
+  attachments?: Attachment[]
 }
 
-export async function runClaude({ turnKey, threadId, message, mode, sessionId, cwd, priorMessages, devServerLogPath }: RunClaudeOptions): Promise<void> {
-  const args = buildClaudeArgs({ message, mode, sessionId, priorMessages, devServerLogPath })
+export async function runClaude({ turnKey, threadId, message, mode, sessionId, cwd, priorMessages, devServerLogPath, attachments }: RunClaudeOptions): Promise<void> {
+  const args = buildClaudeArgs({ message, mode, sessionId, priorMessages, devServerLogPath, attachments })
 
   const spawnProcess = ({ cliArgs, isRecovery }: { cliArgs: string[]; isRecovery: boolean }): Promise<void> => {
     return new Promise<void>((resolve) => {

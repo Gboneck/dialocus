@@ -1,5 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams, useNavigate } from '@tanstack/react-router'
+import type { Attachment } from '@dialocus/shared'
 import { threadsApi } from '../api.js'
 import { MessageFeed } from './message-feed.js'
 import { Composer } from './composer.js'
@@ -81,7 +82,7 @@ export function MessagePanel() {
     queryClient.invalidateQueries({ queryKey: ['thread', params.threadId] })
   }
 
-  const handleSend = (content: string) => {
+  const handleSend = (content: string, attachments: Attachment[]) => {
     setStreamingContent('')
     setStreamError(null)
     setToolActivity(null)
@@ -91,11 +92,16 @@ export function MessagePanel() {
       ['thread', params.threadId],
       (old: any) => old ? {
         ...old,
-        messages: [...(old.messages ?? []), { role: 'user', content, timestamp: new Date().toISOString() }],
+        messages: [...(old.messages ?? []), {
+          role: 'user',
+          content,
+          ...(attachments.length > 0 ? { attachments } : {}),
+          timestamp: new Date().toISOString(),
+        }],
       } : old,
     )
 
-    sendMessage(params.threadId, content)
+    sendMessage(params.threadId, content, attachments)
   }
 
   const isEmpty = messages.length === 0 && !isStreaming
@@ -122,7 +128,7 @@ export function MessagePanel() {
         {modeIndicator}
         <div className="flex flex-col items-center justify-center flex-1">
           <div className="w-full max-w-3xl">
-            <Composer onSend={handleSend} onStop={handleStop} disabled={isStreaming} isStreaming={isStreaming} />
+            <Composer threadId={params.threadId} onSend={handleSend} onStop={handleStop} disabled={isStreaming} isStreaming={isStreaming} />
           </div>
         </div>
       </div>
@@ -139,6 +145,7 @@ export function MessagePanel() {
       </div>
       <div className="max-w-3xl mx-auto w-full">
         <Composer
+          threadId={params.threadId}
           onSend={handleSend}
           onStop={handleStop}
           onCompress={() => compressMutation.mutate()}

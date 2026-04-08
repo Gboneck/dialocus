@@ -2,6 +2,7 @@ import 'dotenv/config'
 import Fastify from 'fastify'
 import cors from '@fastify/cors'
 import websocket from '@fastify/websocket'
+import multipart from '@fastify/multipart'
 import { connectDb, closeDb } from './db.js'
 import { connectRedis, closeRedis } from './redis.js'
 import { registerProjectRoutes } from './routes/projects.js'
@@ -20,6 +21,7 @@ const app = Fastify({ logger: true })
 async function start() {
   await app.register(cors, { origin: true })
   await app.register(websocket)
+  await app.register(multipart)
   await connectDb()
   await connectRedis()
 

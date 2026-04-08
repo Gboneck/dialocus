@@ -2,7 +2,7 @@ import type {
   Project, CreateProjectInput, UpdateProjectInput,
   Thread, CreateThreadInput,
   GlobalConfig, UpdateGlobalConfigInput,
-  SendMessageInput,
+  SendMessageInput, Attachment,
 } from '@dialocus/shared'
 
 const BASE = '/api'
@@ -92,6 +92,16 @@ export const chatApi = {
       method: 'POST',
       body: JSON.stringify({ turnKey }),
     }),
+  upload: async (threadId: string, file: File): Promise<Attachment> => {
+    const form = new FormData()
+    form.append('file', file)
+    const res = await fetch(`${BASE}/threads/${threadId}/upload`, { method: 'POST', body: form })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }))
+      throw new Error(err.error ?? `HTTP ${res.status}`)
+    }
+    return res.json()
+  },
 }
 
 // Global Config

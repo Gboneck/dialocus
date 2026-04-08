@@ -204,6 +204,26 @@ App is running. Combined dev server logs (frontend and backend output interleave
 ```
 This fires on every message while the server is running (not just the first turn), since the log path is looked up fresh from `devServerLogPaths` in the chat route on each request.
 
+## File Attachments
+
+**Storage path:** `<projectDir>/.dialocus/uploads/<threadId>/<uuid>-<originalFilename>`
+
+This path sits inside the project directory, so Claude's `Read` tool can access it without path manipulation.
+
+**Allowed MIME types:** `image/png`, `image/jpeg`, `image/gif`, `image/webp`, `application/pdf`
+
+**`POST /api/threads/:id/upload`** — multipart endpoint (registered with `@fastify/multipart`). Validates MIME type, creates the upload directory if needed, saves the file, returns `{ path: string, filename: string }`. Uses `pipeline(data.file, createWriteStream(filePath))` for the write.
+
+**Prompt injection in `buildClaudeArgs`:** If `attachments` are present, the following block is inserted between the user prompt and `DEV_FLOW_REMINDER` (before the dev server note):
+```
+The user has attached the following file(s). Use the Read tool to read them before responding:
+- filename.pdf (path: /absolute/path/filename.pdf)
+```
+
+**Thread delete cleanup:** The `DELETE /api/threads/:id` route now fetches the thread and its project before deleting, then calls `rm(uploadsDir, { recursive: true, force: true })`. If the directory doesn't exist, `force: true` makes `rm` a no-op.
+
+**Frontend upload flow:** Composer handles three input methods — paperclip button (file input), drag-and-drop on the outer container, clipboard paste (images only). Each accepted file is immediately uploaded via `chatApi.upload(threadId, file)`. Pending chips are rendered above the textarea while uploading (with a Loader2 spinner). On send, resolved attachments are passed to `onSend` and cleared.
+
 ## Summarization Utility
 
 `summarizeMessages(messages, cwd)` is a one-shot, non-streaming Claude call. It formats messages as `User:/Assistant:` text blocks, spawns `claude` CLI with `--model sonnet`, `-p <prompt>`, `--output-format stream-json`, `--verbose`, `--permission-mode bypassPermissions`, `--allowedTools Read`. It collects the full text output using the same event parsing pattern as `handleStreamEvent` (extracting text from `assistant` events with non-partial content blocks). Returns the collected text string. Throws on empty output or spawn error.

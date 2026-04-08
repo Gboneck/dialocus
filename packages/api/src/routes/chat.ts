@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { v4 as uuid } from 'uuid'
 import { SendMessageSchema, StopMessageSchema } from '@dialocus/shared'
-import type { Mode, Message } from '@dialocus/shared'
+import type { Mode, Message, Attachment } from '@dialocus/shared'
 import { getDb } from '../db.js'
 import { runClaude, stopTurn } from '../claude-runner.js'
 import { getDevServerLogPath } from './server.js'
@@ -21,12 +21,14 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
     const cwd = (project.workingDirectory ?? project.directory) as string
     const sessionId = thread.claudeSessionId as string | null
     const priorMessages = (thread.messages ?? []) as Message[]
+    const attachments = (input.attachments ?? []) as Attachment[]
     const turnKey = uuid()
 
     // Store user message
     const userMessage: Message = {
       role: 'user',
       content: input.content,
+      ...(attachments.length > 0 ? { attachments } : {}),
       timestamp: new Date().toISOString(),
     }
     await getDb().collection('threads').updateOne(
@@ -40,7 +42,7 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
     const devServerLogPath = getDevServerLogPath(thread.projectId as string) ?? undefined
 
     // Spawn Claude in background (not awaited — runs independently)
-    runClaude({ turnKey, threadId: id, message: input.content, mode, sessionId, cwd, priorMessages, devServerLogPath })
+    runClaude({ turnKey, threadId: id, message: input.content, mode, sessionId, cwd, priorMessages, devServerLogPath, attachments })
 
     return reply.send({ turnKey })
   })
