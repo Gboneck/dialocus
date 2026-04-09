@@ -248,4 +248,14 @@ mark_failed() {
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+- `scripts/run-tickets.sh` — all changes:
+  - `assemble_prompt` footer: appended QA agent paragraph instructing coding agent not to write test infrastructure
+  - `next_ticket`: added skip for `❌`-prefixed lines
+  - Added `mark_failed` function (mirrors `mark_complete` with ❌ prefix)
+  - Added `extract_qa_flows` function (reads `## QA Flows` section, returns empty string if absent/N/A)
+  - Added `check_server_running` function (looks up `fePort` from MongoDB, curl-checks the URL, sets `QA_APP_URL`)
+  - Added `run_qa_agent` function (builds QA prompt from TEST_SETUP.md + QA flows, runs Claude with `--print`, parses RESULT: PASS/FAIL, appends failures to accumulated log)
+  - Added `assemble_retry_prompt` function (original prompt + git diff + all accumulated failures)
+  - `run_ticket`: inserted QA loop after handoff check and before commit — skips if no QA flows, warns if no TEST_SETUP.md, dies if server unreachable, retries up to 5 times with accumulated failures, marks ❌ and exits on exhaustion
+- `ENGINEERING.md` — added QA Loop to Key Subsystems
+- `ENGINEERING_ZOOMED.md` — added full QA Loop section documenting server check, extract_qa_flows, run_qa_agent, assemble_retry_prompt, loop mechanics, and mark_failed

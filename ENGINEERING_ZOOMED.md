@@ -238,6 +238,31 @@ This only fires once per thread lifecycle: after the first turn, the thread gets
 
 ---
 
+## QA Loop (run-tickets.sh)
+
+After the coding agent completes its work, `run_ticket` checks whether the ticket has a `## QA Flows` section. If present, it runs a verification loop before committing.
+
+**Server check:** Looks up `fePort` from the project record in MongoDB:
+```bash
+mongosh --quiet dialocus --eval "db.projects.findOne({directory: '$REPO_ROOT'})?.fePort"
+```
+If mongosh is unavailable or returns no port, QA is skipped with a warning. If a port is found but `curl` can't reach it, the script dies with a clear error. The resolved URL (`http://localhost:<fePort>`) is passed into the QA agent prompt.
+
+**`extract_qa_flows`:** Reads the ticket file, extracts content between `## QA Flows` and the next `## ` heading (or EOF), strips whitespace, and returns empty string if the section is absent or contains only "N/A".
+
+**`run_qa_agent <ticket_file> <iteration> <accumulated_failures_file>`:** Builds a prompt containing `TEST_SETUP.md` contents and the extracted QA flows, then invokes Claude with `--print` (non-streaming, single response). Parses the output for a line starting with `RESULT: PASS` or `RESULT: FAIL`. If neither is found, treats it as FAIL with an "unparseable" note. On FAIL, appends the full output to the accumulated failures file under a `## QA Iteration N — FAILED` heading. Returns exit code 0 for PASS, 1 for FAIL. QA output is saved to `$LOG_DIR/<ticket_id>-qa-<N>.log`.
+
+**`assemble_retry_prompt <ticket_file> <accumulated_failures_file>`:** Builds the retry coding agent prompt by: (1) running the original `assemble_prompt` in full, (2) appending the current `git diff`, (3) appending all accumulated QA failures. Instructs the agent to fix all failures without adding test code.
+
+**Loop mechanics:**
+- `MAX_ITERATIONS=5` — coding agent runs are counted from 1 (first run) through 5
+- Accumulated failures file (`$LOG_DIR/<ticket_id>-test-failures.md`) is created empty before the loop; every failed QA run appends to it
+- On each FAIL (if iterations remain), `assemble_retry_prompt` builds a fresh prompt and spawns another coding agent with the same streaming + progress tracking as the initial run
+- If QA fails on iteration 5, `mark_failed` prefixes the queue entry with ❌ and `exit 1` — subsequent tickets are not processed
+- Commit only happens after QA passes (or when there are no QA flows / no TEST_SETUP.md / server not reachable)
+
+**`mark_failed`:** Mirrors `mark_complete` but writes `❌ <line>` instead of `✅ <line>`. `next_ticket` skips both `✅` and `❌` prefixes.
+
 ## Known Complexity
 
 **`workingDirectory` vs `directory`:** The chat and sync routes use `project.workingDirectory ?? project.directory` as the cwd. The schema only defines `directory`. The `workingDirectory` field appears to be a remnant or undocumented override — code defensively falls back to `directory`.

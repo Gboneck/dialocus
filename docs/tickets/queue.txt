@@ -37,5 +37,5 @@
 ✅ T-037-inject-standards-into-agent-prompt.md
 ✅ T-038-file-attachments.md
 ✅ T-039-lexome-project-docs.md
-T-040-qa-flows-template-and-test-setup.md
+✅ T-040-qa-flows-template-and-test-setup.md
 T-041-qa-test-loop-in-run-tickets.md

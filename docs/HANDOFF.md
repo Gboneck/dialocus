@@ -2,6 +2,18 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-041: QA test loop in run-tickets.sh
+**Date:** 2026-04-09
+**Built:** Added a full QA verification loop to `scripts/run-tickets.sh`. After the coding agent finishes, the script extracts `## QA Flows` from the ticket, checks the dev server is up (via `fePort` from MongoDB), and runs a Claude QA agent that navigates the app with the gstack browser tool. If the QA agent outputs `RESULT: FAIL`, the script assembles a retry prompt with the original ticket + current git diff + accumulated failures and reruns the coding agent. This repeats up to 5 iterations. Commit only happens after QA passes. Tickets that exhaust all retries are marked ❌ in the queue and the script exits 1.
+**Files changed:**
+- `scripts/run-tickets.sh` — `assemble_prompt` footer, `next_ticket` (skip ❌), `mark_failed`, `extract_qa_flows`, `check_server_running`, `run_qa_agent`, `assemble_retry_prompt`, QA loop in `run_ticket`
+- `ENGINEERING.md` — added QA Loop to Key Subsystems
+- `ENGINEERING_ZOOMED.md` — added QA Loop section
+- `docs/tickets/T-041-qa-test-loop-in-run-tickets.md` — filled in `## Changes`
+**Patterns/decisions:** `QA_APP_URL` is set as a global bash variable inside `check_server_running` (no `local` declaration) so `run_qa_agent` can read it. The server check returns 1 (skip) when mongosh can't find the port, but dies when the port is found but curl fails — intentionally stricter when we know a server should be there. Accumulated failures are always the full QA output, not just summaries, so the retry coding agent has maximum context.
+**Gotchas:** No TypeScript changes; tsc check not needed. The `local` keyword in `run_ticket` for `MAX_ITERATIONS`, `iteration`, and `accumulated_failures_file` is fine because they're used in the same function scope. The `QA_APP_URL` global works because `check_server_running` is always called before `run_qa_agent` in the same shell process.
+---
+
 ## T-040: QA Flows Template + TEST_SETUP.md
 **Date:** 2026-04-09
 **Built:** Added a `## QA Flows` section to the ticket template and created `TEST_SETUP.md` at the repo root. The QA Flows section sits between `## Doc Changes` and `## Changes` in the template and includes an HTML comment explicitly telling the coding agent not to implement anything from it — it's instructions for a separate gstack QA agent that runs after implementation. `TEST_SETUP.md` covers how to start the app, authentication (none), key navigation paths, and QA-specific notes (MongoDB persistence, agent response latency, hot reload).
