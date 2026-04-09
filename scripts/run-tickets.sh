@@ -178,6 +178,38 @@ extract_qa_flows() {
   echo "$content"
 }
 
+# --- run status helpers ---
+# RUN_STEPS is a global array of JSON step objects, reset at start of each ticket run.
+
+RUN_STEPS=()
+
+run_status_reset() {
+  RUN_STEPS=()
+}
+
+run_status_add_step() {
+  local id="$1" label="$2" log_file="$3" status="$4"
+  RUN_STEPS+=("{\"id\":\"${id}\",\"label\":\"${label}\",\"logFile\":\"${log_file}\",\"status\":\"${status}\"}")
+}
+
+run_status_set_last() {
+  local new_status="$1"
+  local last_idx=$(( ${#RUN_STEPS[@]} - 1 ))
+  RUN_STEPS[$last_idx]=$(printf '%s' "${RUN_STEPS[$last_idx]}" | sed "s/\"status\":\"[^\"]*\"/\"status\":\"${new_status}\"/")
+}
+
+run_status_write() {
+  local ticket_id="$1" phase="$2" iteration="$3"
+  local steps_str="["
+  local i
+  for i in "${!RUN_STEPS[@]}"; do
+    [ "$i" -gt 0 ] && steps_str+=","
+    steps_str+="${RUN_STEPS[$i]}"
+  done
+  steps_str+="]"
+  printf '{"phase":"%s","iteration":%d,"steps":%s}\n' "$phase" "$iteration" "$steps_str" > "$LOG_DIR/${ticket_id}-status.json"
+}
+
 check_server_running() {
   local fe_port
   fe_port=$(mongosh --quiet dialocus --eval \
@@ -204,7 +236,7 @@ run_qa_agent() {
   local accumulated_failures_file="$3"
   local ticket_id
   ticket_id="$(ticket_id_from_filename "$(basename "$ticket_file")")"
-  local qa_output_file="$LOG_DIR/${ticket_id}-qa-${iteration}.log"
+  local qa_output_file="$LOG_DIR/${ticket_id}-testing-${iteration}.log"
 
   local qa_flows
   qa_flows="$(extract_qa_flows "$ticket_file")"
@@ -327,24 +359,28 @@ run_ticket() {
     handoff_before="$(md5 -q "$HANDOFF_FILE" 2>/dev/null || md5sum "$HANDOFF_FILE" | cut -d' ' -f1)"
   fi
 
-  # Spawn Claude Code with streaming output for progress tracking
-  local progress_file="$LOG_DIR/${ticket_id}-progress.log"
+  # Initialize run status
+  run_status_reset
+
+  # Spawn first coding agent
+  local coding_log="$LOG_DIR/${ticket_id}-coding-1.log"
   echo "Spawning Claude Code..."
-  echo "[$(date '+%H:%M:%S')] Starting $ticket_id" > "$progress_file"
+  run_status_add_step "coding-1" "Coding 1" "${ticket_id}-coding-1.log" "running"
+  run_status_write "$ticket_id" "coding" 1
+  echo "[$(date '+%H:%M:%S')] Starting $ticket_id (Coding 1)" > "$coding_log"
+
   set +o pipefail
   cd "$REPO_ROOT" && claude --model sonnet --permission-mode bypassPermissions --output-format stream-json --verbose \
-    -p "$(cat "$prompt_file")" 2>>"$progress_file" | \
+    -p "$(cat "$prompt_file")" 2>>"$coding_log" | \
     tee "$log_file" | \
     while IFS= read -r line; do
-      # Extract tool use events and append to progress file
       tool_name=$(echo "$line" | grep -o '"tool_name":"[^"]*"' | head -1 | cut -d'"' -f4)
       if [ -n "$tool_name" ]; then
         tool_input=$(echo "$line" | grep -o '"input":{[^}]*}' | head -1 | sed 's/"input"://')
-        echo "[$(date '+%H:%M:%S')] Tool: $tool_name $tool_input" >> "$progress_file"
+        echo "[$(date '+%H:%M:%S')] Tool: $tool_name $tool_input" >> "$coding_log"
       fi
-      # Capture result event
       if echo "$line" | grep -q '"type":"result"'; then
-        echo "[$(date '+%H:%M:%S')] Completed" >> "$progress_file"
+        echo "[$(date '+%H:%M:%S')] Completed" >> "$coding_log"
       fi
     done
   local exit_code=${PIPESTATUS[0]}
@@ -352,6 +388,8 @@ run_ticket() {
 
   if [ "$exit_code" -ne 0 ]; then
     echo "Claude Code exited with code $exit_code. See $log_file"
+    run_status_set_last "failed"
+    run_status_write "$ticket_id" "failed" 1
     die "Agent failed on $ticket_id"
   fi
 
@@ -386,22 +424,35 @@ Prepend the entry to the top of docs/HANDOFF.md (create it if it doesn't exist).
 
   if [ -z "$qa_flows" ]; then
     echo "No QA flows defined — skipping QA phase"
+    run_status_set_last "done"
+    run_status_write "$ticket_id" "done" 1
   else
     if ! [ -f "$REPO_ROOT/TEST_SETUP.md" ]; then
       echo "Warning: TEST_SETUP.md not found — skipping QA phase"
+      run_status_set_last "done"
+      run_status_write "$ticket_id" "done" 1
     elif ! check_server_running; then
       echo "Skipping QA phase (server check failed)"
+      run_status_set_last "done"
+      run_status_write "$ticket_id" "done" 1
     else
       local MAX_ITERATIONS=5
       local iteration=1
       local accumulated_failures_file="$LOG_DIR/${ticket_id}-test-failures.md"
       > "$accumulated_failures_file"
 
+      # Coding-1 done; start testing-1
+      run_status_set_last "done"
+      run_status_add_step "testing-1" "Testing 1" "${ticket_id}-testing-1.log" "running"
+      run_status_write "$ticket_id" "testing" 1
+
       while [ $iteration -le $MAX_ITERATIONS ]; do
         echo "QA iteration $iteration / $MAX_ITERATIONS..."
 
         if run_qa_agent "$ticket_file" "$iteration" "$accumulated_failures_file"; then
           echo "QA passed on iteration $iteration"
+          run_status_set_last "done"
+          run_status_write "$ticket_id" "done" "$iteration"
           break
         fi
 
@@ -410,30 +461,45 @@ Prepend the entry to the top of docs/HANDOFF.md (create it if it doesn't exist).
           echo "FAILED: $ticket_id — QA did not pass after $MAX_ITERATIONS iterations"
           echo "Failure log: $accumulated_failures_file"
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          run_status_set_last "failed"
+          run_status_write "$ticket_id" "failed" "$iteration"
           mark_failed "$ticket_filename"
           exit 1
         fi
 
-        echo "QA failed. Running coding agent retry ($((iteration + 1)) / $MAX_ITERATIONS)..."
+        local next_iter=$((iteration + 1))
+        echo "QA failed. Running coding agent retry ($next_iter / $MAX_ITERATIONS)..."
         local retry_prompt_file="/tmp/ticket-retry-prompt-${ticket_id}-${iteration}.md"
         assemble_retry_prompt "$ticket_file" "$accumulated_failures_file" > "$retry_prompt_file"
 
+        # testing-N failed; start coding-(N+1)
+        run_status_set_last "failed"
+        run_status_add_step "coding-${next_iter}" "Coding ${next_iter}" "${ticket_id}-coding-${next_iter}.log" "running"
+        run_status_write "$ticket_id" "coding" "$next_iter"
+
+        local retry_coding_log="$LOG_DIR/${ticket_id}-coding-${next_iter}.log"
+        echo "[$(date '+%H:%M:%S')] Starting $ticket_id (Coding ${next_iter})" > "$retry_coding_log"
         set +o pipefail
         cd "$REPO_ROOT" && claude --model sonnet --permission-mode bypassPermissions \
           --output-format stream-json --verbose \
           -p "$(cat "$retry_prompt_file")" \
-          2>>"$progress_file" | tee -a "$log_file" | \
+          2>>"$retry_coding_log" | tee -a "$log_file" | \
           while IFS= read -r line; do
             tool_name=$(echo "$line" | grep -o '"tool_name":"[^"]*"' | head -1 | cut -d'"' -f4)
             if [ -n "$tool_name" ]; then
               tool_input=$(echo "$line" | grep -o '"input":{[^}]*}' | head -1 | sed 's/"input"://')
-              echo "[$(date '+%H:%M:%S')] Tool: $tool_name $tool_input" >> "$progress_file"
+              echo "[$(date '+%H:%M:%S')] Tool: $tool_name $tool_input" >> "$retry_coding_log"
             fi
             if echo "$line" | grep -q '"type":"result"'; then
-              echo "[$(date '+%H:%M:%S')] Completed" >> "$progress_file"
+              echo "[$(date '+%H:%M:%S')] Completed" >> "$retry_coding_log"
             fi
           done
         set -o pipefail
+
+        # coding-(N+1) done; start testing-(N+1)
+        run_status_set_last "done"
+        run_status_add_step "testing-${next_iter}" "Testing ${next_iter}" "${ticket_id}-testing-${next_iter}.log" "running"
+        run_status_write "$ticket_id" "testing" "$next_iter"
 
         iteration=$((iteration + 1))
       done

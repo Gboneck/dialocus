@@ -2,6 +2,20 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-043: Ticket run progress UI
+**Date:** 2026-04-09
+**Built:** Added real-time run visibility to the ticket system. `run-tickets.sh` now writes a structured `<ticketId>-status.json` at each phase transition (coding → testing → done/failed) and routes coding agent output to per-step log files (`<ticketId>-coding-N.log`) and QA agent output to `<ticketId>-testing-N.log`. Two new API endpoints read these files. The ticket table now shows live status badges (Coding/Testing/Done/Failed with iteration count) with 2-second polling when any ticket is active. Clicking a ticket that has run opens a two-panel modal: left sidebar lists steps with colored status dots, right panel shows the selected step's log in a `<pre>` block with auto-scroll while the step is running. Tickets with no run history still open the editor on click.
+**Files changed:**
+- `scripts/run-tickets.sh` — `run_status_reset/add_step/set_last/write` helpers; status writes at every phase transition; per-step log files for coding and testing agents; QA log renamed from `-qa-N.log` to `-testing-N.log`
+- `packages/api/src/routes/server.ts` — `GET /tickets/:ticketId/run-status`, `GET /tickets/:ticketId/run-log/:stepId`; updated queue endpoint to include `runStatus` per ticket; strips `❌` prefix from filenames in queue parser
+- `packages/app/src/api.ts` — `RunStep` type; `ticketRunStatus` and `ticketRunLog` methods; updated `ticketQueue` return type to include `runStatus`
+- `packages/app/src/components/project-settings.tsx` — removed old `progressData` query; added `runStatus`/`logData` queries; `selectedStepId` state; step auto-select effect; auto-scroll ref; two-panel run modal replacing the old single-pane progress modal; richer status badges in ticket table
+- `ENGINEERING.md` — updated QA Loop subsystem description
+- `ENGINEERING_ZOOMED.md` — documented status JSON shape, log file naming, new API endpoints
+**Patterns/decisions:** The `refetchInterval` callback in `useQuery` receives `(query) => number | false` — you can't reference the `data` variable from the same `useQuery` call directly (circular inference). Use `query.state.data as ExplicitType` instead. The `run_status_*` helpers use a global bash array `RUN_STEPS` — safe because tickets run sequentially, never in parallel. Queue parser now strips both `✅` and `❌` prefixes from filenames.
+**Gotchas:** The old `ticketProgress` API endpoint (`GET /:ticketId/progress`) and `ticketProgress` client method are still in place (not removed) — they're unused by the UI but harmless. The old `${ticket_id}-progress.log` file is no longer written; the per-step coding logs replace it.
+---
+
 ## T-042: Sync TEST_SETUP_INSTRUCTIONS.md to project directories
 **Date:** 2026-04-09
 **Built:** Added `testSetupInstructionsMd` as a new global config field. On sync, each project directory now receives a `TEST_SETUP_INSTRUCTIONS.md` file with instructions for creating the `TEST_SETUP.md` that the QA runner reads. A new `StandardsSection` in Global Settings lets users view and edit the instructions content. Follows the exact same pattern as `frontendMd` → `FRONTEND.md` and `backendMd` → `STANDARDS.md`.

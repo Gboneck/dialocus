@@ -250,7 +250,7 @@ If mongosh is unavailable or returns no port, QA is skipped with a warning. If a
 
 **`extract_qa_flows`:** Reads the ticket file, extracts content between `## QA Flows` and the next `## ` heading (or EOF), strips whitespace, and returns empty string if the section is absent or contains only "N/A".
 
-**`run_qa_agent <ticket_file> <iteration> <accumulated_failures_file>`:** Builds a prompt containing `TEST_SETUP.md` contents and the extracted QA flows, then invokes Claude with `--print` (non-streaming, single response). Parses the output for a line starting with `RESULT: PASS` or `RESULT: FAIL`. If neither is found, treats it as FAIL with an "unparseable" note. On FAIL, appends the full output to the accumulated failures file under a `## QA Iteration N — FAILED` heading. Returns exit code 0 for PASS, 1 for FAIL. QA output is saved to `$LOG_DIR/<ticket_id>-qa-<N>.log`.
+**`run_qa_agent <ticket_file> <iteration> <accumulated_failures_file>`:** Builds a prompt containing `TEST_SETUP.md` contents and the extracted QA flows, then invokes Claude with `--print` (non-streaming, single response). Parses the output for a line starting with `RESULT: PASS` or `RESULT: FAIL`. If neither is found, treats it as FAIL with an "unparseable" note. On FAIL, appends the full output to the accumulated failures file under a `## QA Iteration N — FAILED` heading. Returns exit code 0 for PASS, 1 for FAIL. QA output is saved to `$LOG_DIR/<ticket_id>-testing-<N>.log`.
 
 **`assemble_retry_prompt <ticket_file> <accumulated_failures_file>`:** Builds the retry coding agent prompt by: (1) running the original `assemble_prompt` in full, (2) appending the current `git diff`, (3) appending all accumulated QA failures. Instructs the agent to fix all failures without adding test code.
 
@@ -262,6 +262,34 @@ If mongosh is unavailable or returns no port, QA is skipped with a warning. If a
 - Commit only happens after QA passes (or when there are no QA flows / no TEST_SETUP.md / server not reachable)
 
 **`mark_failed`:** Mirrors `mark_complete` but writes `❌ <line>` instead of `✅ <line>`. `next_ticket` skips both `✅` and `❌` prefixes.
+
+**Status file and per-step logs:**
+
+At each phase transition, `run_ticket` writes `$LOG_DIR/<ticket_id>-status.json`:
+```json
+{
+  "phase": "testing",
+  "iteration": 2,
+  "steps": [
+    { "id": "coding-1", "label": "Coding 1", "logFile": "T-043-coding-1.log", "status": "done" },
+    { "id": "testing-1", "label": "Testing 1", "logFile": "T-043-testing-1.log", "status": "failed" },
+    { "id": "coding-2", "label": "Coding 2", "logFile": "T-043-coding-2.log", "status": "done" },
+    { "id": "testing-2", "label": "Testing 2", "logFile": "T-043-testing-2.log", "status": "running" }
+  ]
+}
+```
+
+Valid `phase` values: `"coding"`, `"testing"`, `"done"`, `"failed"`. Valid step `status` values: `"pending"`, `"running"`, `"done"`, `"failed"`.
+
+Per-step log file naming: `<ticket_id>-coding-<N>.log` (timestamped tool events) and `<ticket_id>-testing-<N>.log` (QA agent `--print` output). The combined raw stream-json log (`<ticket_id>.log`) is preserved for debugging.
+
+**Run progress API endpoints (added to `packages/api/src/routes/server.ts`):**
+
+- `GET /api/projects/:id/tickets/:ticketId/run-status` — reads `<dir>/logs/<ticketId>-status.json`; returns `{ phase: null, iteration: 0, steps: [] }` if the file doesn't exist yet
+- `GET /api/projects/:id/tickets/:ticketId/run-log/:stepId` — reads `<dir>/logs/<ticketId>-<stepId>.log`; returns `{ content: '' }` if not found
+- `GET /api/projects/:id/tickets/queue` — now includes `runStatus: { phase, iteration } | null` per ticket by reading each ticket's status JSON
+
+The UI polls `run-status` every 2 seconds and shows a two-panel modal: left sidebar lists steps with status dots, right panel shows the selected step's log in a `<pre>` block with auto-scroll while running.
 
 ## Known Complexity
 

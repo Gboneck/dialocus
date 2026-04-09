@@ -1,7 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams, useNavigate } from '@tanstack/react-router'
 import { projectsApi } from '../api.js'
+import type { RunStep } from '../api.js'
 import { MarkdownEditor } from './markdown-editor.js'
 
 type SettingsTab = 'overview' | 'tickets' | 'context'
@@ -81,22 +82,69 @@ export function ProjectSettings() {
   })
 
   // --- Ticket queue ---
+  const [progressTicketId, setProgressTicketId] = useState<string | null>(null)
+  const [editingTicketFilename, setEditingTicketFilename] = useState<string | null>(null)
+  const [selectedStepId, setSelectedStepId] = useState<string | null>(null)
+
+  type TicketQueueData = Awaited<ReturnType<typeof projectsApi.ticketQueue>>
+
   const { data: ticketQueue } = useQuery({
     queryKey: ['ticketQueue', params.projectId],
     queryFn: () => projectsApi.ticketQueue(params.projectId),
-    refetchInterval: 5000,
+    refetchInterval: (query) => {
+      const data = query.state.data as TicketQueueData | undefined
+      return data?.tickets.some(
+        (t) => t.runStatus?.phase && !['done', 'failed'].includes(t.runStatus.phase)
+      ) ? 2000 : 5000
+    },
   })
   const runTicketsMutation = useMutation({
     mutationFn: (mode: 'next' | 'all') => projectsApi.runTickets(params.projectId, mode),
   })
-  const [progressTicketId, setProgressTicketId] = useState<string | null>(null)
-  const [editingTicketFilename, setEditingTicketFilename] = useState<string | null>(null)
-  const { data: progressData } = useQuery({
-    queryKey: ['ticketProgress', params.projectId, progressTicketId],
-    queryFn: () => projectsApi.ticketProgress(params.projectId, progressTicketId!),
+
+  const { data: runStatus } = useQuery({
+    queryKey: ['ticketRunStatus', params.projectId, progressTicketId],
+    queryFn: () => projectsApi.ticketRunStatus(params.projectId, progressTicketId!),
     enabled: !!progressTicketId,
-    refetchInterval: progressTicketId ? 3000 : false,
+    refetchInterval: 2000,
   })
+
+  const { data: logData } = useQuery({
+    queryKey: ['ticketRunLog', params.projectId, progressTicketId, selectedStepId],
+    queryFn: () => projectsApi.ticketRunLog(params.projectId, progressTicketId!, selectedStepId!),
+    enabled: !!selectedStepId && !!progressTicketId,
+    refetchInterval: selectedStepId && runStatus?.steps.find((s: RunStep) => s.id === selectedStepId)?.status === 'running' ? 2000 : false,
+  })
+
+  // Auto-select most recent non-pending step when modal opens or steps change
+  useEffect(() => {
+    if (!runStatus?.steps?.length) return
+    const activeSteps = runStatus.steps.filter((s: RunStep) => s.status !== 'pending')
+    if (activeSteps.length === 0) return
+    const latest = activeSteps[activeSteps.length - 1]
+    setSelectedStepId((prev) => {
+      // Only auto-select if no step is selected yet, or a new step appeared
+      if (!prev) return latest.id
+      const prevExists = runStatus.steps.some((s: RunStep) => s.id === prev)
+      if (!prevExists) return latest.id
+      return prev
+    })
+  }, [runStatus?.steps])
+
+  // Reset selected step when modal closes
+  useEffect(() => {
+    if (!progressTicketId) setSelectedStepId(null)
+  }, [progressTicketId])
+
+  const logPanelRef = useRef<HTMLDivElement>(null)
+
+  // Auto-scroll log panel to bottom when content updates and step is running
+  useEffect(() => {
+    const selectedStep = runStatus?.steps?.find((s: RunStep) => s.id === selectedStepId)
+    if (selectedStep?.status === 'running' && logPanelRef.current) {
+      logPanelRef.current.scrollTop = logPanelRef.current.scrollHeight
+    }
+  }, [logData?.content, selectedStepId, runStatus?.steps])
 
   // --- Ticket editor ---
   const { data: ticketContentData } = useQuery({
@@ -433,41 +481,69 @@ export function ProjectSettings() {
                     <tr className="text-left text-gray-400 border-b border-gray-700">
                       <th className="py-1.5 pr-3 font-medium">ID</th>
                       <th className="py-1.5 pr-3 font-medium">Title</th>
-                      <th className="py-1.5 pr-3 font-medium">Status</th>
-                      <th className="py-1.5 font-medium"></th>
+                      <th className="py-1.5 font-medium">Status</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {ticketQueue.tickets.map((ticket) => (
-                      <tr
-                        key={ticket.ticketId}
-                        className="border-b border-gray-700/50 cursor-pointer hover:bg-gray-700/30"
-                        onClick={() => setEditingTicketFilename(ticket.filename)}
-                      >
-                        <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketId}</td>
-                        <td className={`py-1.5 pr-3 ${ticket.completed ? 'text-gray-500' : 'text-gray-300'}`}>
-                          {ticket.title}
-                        </td>
-                        <td className="py-1.5 pr-3">
-                          <span className={`inline-flex items-center gap-1 text-xs ${
-                            ticket.completed ? 'text-green-400' : 'text-gray-500'
-                          }`}>
-                            <span className={`inline-block w-1.5 h-1.5 rounded-full ${
-                              ticket.completed ? 'bg-green-400' : 'bg-gray-600'
-                            }`} />
-                            {ticket.completed ? 'Done' : 'Pending'}
-                          </span>
-                        </td>
-                        <td className="py-1.5 text-right">
-                          <button
-                            onClick={(e) => { e.stopPropagation(); setProgressTicketId(ticket.ticketId) }}
-                            className="text-xs text-blue-400 hover:text-blue-300"
-                          >
-                            Progress
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {ticketQueue.tickets.map((ticket) => {
+                      const phase = ticket.runStatus?.phase ?? null
+                      const iter = ticket.runStatus?.iteration ?? 0
+                      const hasRun = phase !== null
+
+                      let badgeText: string
+                      let badgeColor: string
+                      if (ticket.completed || phase === 'done') {
+                        badgeText = 'Done'
+                        badgeColor = 'text-green-400'
+                      } else if (phase === 'failed') {
+                        badgeText = 'Failed'
+                        badgeColor = 'text-red-400'
+                      } else if (phase === 'coding') {
+                        badgeText = `Coding (${iter})`
+                        badgeColor = 'text-yellow-400'
+                      } else if (phase === 'testing') {
+                        badgeText = `Testing (${iter})`
+                        badgeColor = 'text-blue-400'
+                      } else {
+                        badgeText = 'Pending'
+                        badgeColor = 'text-gray-500'
+                      }
+
+                      const dotColor = ticket.completed || phase === 'done'
+                        ? 'bg-green-400'
+                        : phase === 'failed'
+                          ? 'bg-red-400'
+                          : phase === 'coding'
+                            ? 'bg-yellow-400'
+                            : phase === 'testing'
+                              ? 'bg-blue-400'
+                              : 'bg-gray-600'
+
+                      return (
+                        <tr
+                          key={ticket.ticketId}
+                          className="border-b border-gray-700/50 cursor-pointer hover:bg-gray-700/30"
+                          onClick={() => {
+                            if (hasRun) {
+                              setProgressTicketId(ticket.ticketId)
+                            } else {
+                              setEditingTicketFilename(ticket.filename)
+                            }
+                          }}
+                        >
+                          <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketId}</td>
+                          <td className={`py-1.5 pr-3 ${ticket.completed ? 'text-gray-500' : 'text-gray-300'}`}>
+                            {ticket.title}
+                          </td>
+                          <td className="py-1.5">
+                            <span className={`inline-flex items-center gap-1 text-xs ${badgeColor}`}>
+                              <span className={`inline-block w-1.5 h-1.5 rounded-full ${dotColor}`} />
+                              {badgeText}
+                            </span>
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               ) : (
@@ -475,16 +551,75 @@ export function ProjectSettings() {
               )}
             </div>
 
-            {/* Progress Modal */}
+            {/* Run Modal (two-panel: step list + log) */}
             {progressTicketId && (
               <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setProgressTicketId(null)}>
-                <div className="bg-gray-800 border border-gray-700 rounded-lg w-[640px] max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
-                  <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700">
-                    <h3 className="text-sm font-medium text-white">{progressTicketId} — Progress</h3>
-                    <button onClick={() => setProgressTicketId(null)} className="text-gray-400 hover:text-white text-lg leading-none">&times;</button>
+                <div className="bg-gray-800 border border-gray-700 rounded-lg w-[900px] max-h-[80vh] flex" onClick={(e) => e.stopPropagation()}>
+                  {/* Left sidebar: step list */}
+                  <div className="w-48 shrink-0 border-r border-gray-700 flex flex-col">
+                    <div className="px-3 py-3 border-b border-gray-700">
+                      <div className="text-xs font-mono text-gray-400">{progressTicketId}</div>
+                      {runStatus?.phase && (
+                        <div className={`text-xs mt-0.5 ${
+                          runStatus.phase === 'done' ? 'text-green-400'
+                          : runStatus.phase === 'failed' ? 'text-red-400'
+                          : runStatus.phase === 'coding' ? 'text-yellow-400'
+                          : 'text-blue-400'
+                        }`}>
+                          {runStatus.phase === 'done' ? 'Done'
+                            : runStatus.phase === 'failed' ? 'Failed'
+                            : runStatus.phase === 'coding' ? `Coding (${runStatus.iteration})`
+                            : `Testing (${runStatus.iteration})`}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex-1 overflow-y-auto py-1">
+                      {runStatus?.phase === null || !runStatus?.steps?.length ? (
+                        <p className="px-3 py-2 text-xs text-gray-500">No run data yet.</p>
+                      ) : (
+                        runStatus.steps.map((step: RunStep) => {
+                          const stepDot = step.status === 'done' ? 'bg-green-400'
+                            : step.status === 'failed' ? 'bg-red-400'
+                            : step.status === 'running' ? 'bg-yellow-400'
+                            : 'bg-gray-600'
+                          return (
+                            <button
+                              key={step.id}
+                              onClick={() => setSelectedStepId(step.id)}
+                              className={`w-full text-left px-3 py-2 flex items-center gap-2 text-xs hover:bg-gray-700/50 ${
+                                selectedStepId === step.id ? 'bg-gray-700' : ''
+                              }`}
+                            >
+                              <span className={`shrink-0 w-1.5 h-1.5 rounded-full ${stepDot}`} />
+                              <span className={step.status === 'pending' ? 'text-gray-500' : 'text-gray-200'}>
+                                {step.label}
+                              </span>
+                            </button>
+                          )
+                        })
+                      )}
+                    </div>
+                    <div className="px-3 py-2 border-t border-gray-700">
+                      <button onClick={() => setProgressTicketId(null)} className="text-xs text-gray-400 hover:text-white">Close</button>
+                    </div>
                   </div>
-                  <div className="flex-1 overflow-y-auto p-4">
-                    <pre className="text-xs text-gray-300 font-mono whitespace-pre-wrap">{progressData?.content || 'No progress data yet.'}</pre>
+
+                  {/* Right panel: log content */}
+                  <div className="flex-1 flex flex-col min-w-0">
+                    <div className="px-4 py-3 border-b border-gray-700 flex items-center justify-between">
+                      <span className="text-sm font-medium text-white">
+                        {selectedStepId
+                          ? runStatus?.steps?.find((s: RunStep) => s.id === selectedStepId)?.label ?? selectedStepId
+                          : 'Select a step to view its output'}
+                      </span>
+                    </div>
+                    <div className="flex-1 overflow-y-auto p-4 bg-gray-900" ref={logPanelRef}>
+                      {!selectedStepId ? (
+                        <p className="text-xs text-gray-500">Select a step from the sidebar to view its log output.</p>
+                      ) : (
+                        <pre className="text-xs text-gray-300 font-mono whitespace-pre-wrap">{logData?.content || 'No output yet.'}</pre>
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>

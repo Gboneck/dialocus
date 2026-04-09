@@ -188,4 +188,9 @@ const { data: logData } = useQuery({
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+- `scripts/run-tickets.sh` — added `run_status_reset`, `run_status_add_step`, `run_status_set_last`, `run_status_write` helpers (global `RUN_STEPS` bash array); status JSON written at every phase transition; coding agent output redirected to `<ticketId>-coding-N.log` with timestamped tool events; QA agent output renamed from `-qa-N.log` to `-testing-N.log`
+- `packages/api/src/routes/server.ts` — added `GET /api/projects/:id/tickets/:ticketId/run-status` and `GET /api/projects/:id/tickets/:ticketId/run-log/:stepId`; updated queue endpoint to include `runStatus: { phase, iteration } | null` per ticket; fixed queue parser to strip `❌` prefix from filenames
+- `packages/app/src/api.ts` — exported `RunStep` type; added `ticketRunStatus` and `ticketRunLog` methods; updated `ticketQueue` return type to include `runStatus`
+- `packages/app/src/components/project-settings.tsx` — replaced old `progressData` query with `runStatus`/`logData` queries; added `selectedStepId` state; step auto-select and reset effects; auto-scroll `logPanelRef`; two-panel run modal (sidebar + log panel); richer ticket table badges; polling via `refetchInterval` callback
+- `ENGINEERING.md` — updated QA Loop subsystem note
+- `ENGINEERING_ZOOMED.md` — added status JSON shape, log naming convention, new API endpoint descriptions

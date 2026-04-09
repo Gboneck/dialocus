@@ -7,6 +7,13 @@ import type {
 
 const BASE = '/api'
 
+export type RunStep = {
+  id: string
+  label: string
+  logFile: string
+  status: 'pending' | 'running' | 'done' | 'failed'
+}
+
 async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { ...options?.headers as Record<string, string> }
   if (options?.body) headers['Content-Type'] = 'application/json'
@@ -47,9 +54,11 @@ export const projectsApi = {
   serverLogs: (id: string) =>
     fetchJSON<{ content: string }>(`${BASE}/projects/${id}/server/logs`),
   ticketQueue: (id: string) =>
-    fetchJSON<{ tickets: { filename: string; ticketId: string; title: string; completed: boolean }[] }>(`${BASE}/projects/${id}/tickets/queue`),
-  ticketProgress: (id: string, ticketId: string) =>
-    fetchJSON<{ content: string }>(`${BASE}/projects/${id}/tickets/${ticketId}/progress`),
+    fetchJSON<{ tickets: { filename: string; ticketId: string; title: string; completed: boolean; runStatus: { phase: string; iteration: number } | null }[] }>(`${BASE}/projects/${id}/tickets/queue`),
+  ticketRunStatus: (id: string, ticketId: string) =>
+    fetchJSON<{ phase: string | null; iteration: number; steps: RunStep[] }>(`${BASE}/projects/${id}/tickets/${ticketId}/run-status`),
+  ticketRunLog: (id: string, ticketId: string, stepId: string) =>
+    fetchJSON<{ content: string }>(`${BASE}/projects/${id}/tickets/${ticketId}/run-log/${stepId}`),
   runTickets: (id: string, mode: 'next' | 'all') =>
     fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/tickets/run`, {
       method: 'POST',

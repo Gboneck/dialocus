@@ -154,21 +154,66 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
 
     const dir = (project.workingDirectory ?? project.directory) as string
     const queuePath = join(dir, 'docs', 'tickets', 'queue.txt')
+    const logsDir = join(dir, 'logs')
 
     try {
       const content = await readFile(queuePath, 'utf-8')
       const lines = content.split('\n').filter((l) => l.trim() !== '' && !l.trim().startsWith('#'))
-      const tickets = lines.map((line) => {
+      const tickets = await Promise.all(lines.map(async (line) => {
         const isCompleted = line.trimStart().startsWith('✅')
-        const filename = line.replace(/^✅\s*/, '').trim()
+        const filename = line.replace(/^[✅❌]\s*/, '').trim()
         const idMatch = filename.match(/^(T-\d+)/)
         const ticketId = idMatch ? idMatch[1] : filename
         const title = filename.replace(/^T-\d+-/, '').replace(/\.md$/, '').replace(/-/g, ' ')
-        return { filename, ticketId, title, completed: isCompleted }
-      })
+
+        let runStatus: { phase: string; iteration: number } | null = null
+        try {
+          const statusRaw = await readFile(join(logsDir, `${ticketId}-status.json`), 'utf-8')
+          const parsed = JSON.parse(statusRaw)
+          runStatus = { phase: parsed.phase, iteration: parsed.iteration }
+        } catch {
+          // no status file yet
+        }
+
+        return { filename, ticketId, title, completed: isCompleted, runStatus }
+      }))
       return { tickets }
     } catch {
       return { tickets: [] }
+    }
+  })
+
+  // Get ticket run status (phase + steps)
+  app.get('/api/projects/:id/tickets/:ticketId/run-status', async (req, reply) => {
+    const { id, ticketId } = req.params as { id: string; ticketId: string }
+    const project = await getDb().collection('projects').findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const dir = (project.workingDirectory ?? project.directory) as string
+    const statusPath = join(dir, 'logs', `${ticketId}-status.json`)
+
+    try {
+      const raw = await readFile(statusPath, 'utf-8')
+      return JSON.parse(raw)
+    } catch {
+      return { phase: null, iteration: 0, steps: [] }
+    }
+  })
+
+  // Get a per-step log file for a ticket run
+  app.get('/api/projects/:id/tickets/:ticketId/run-log/:stepId', async (req, reply) => {
+    const { id, ticketId, stepId } = req.params as { id: string; ticketId: string; stepId: string }
+    const project = await getDb().collection('projects').findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const dir = (project.workingDirectory ?? project.directory) as string
+    const logPath = join(dir, 'logs', `${ticketId}-${stepId}.log`)
+
+    try {
+      const content = await readFile(logPath, 'utf-8')
+      return { content }
+    } catch {
+      return { content: '' }
     }
   })
 
