@@ -2,6 +2,20 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-042: Sync TEST_SETUP_INSTRUCTIONS.md to project directories
+**Date:** 2026-04-09
+**Built:** Added `testSetupInstructionsMd` as a new global config field. On sync, each project directory now receives a `TEST_SETUP_INSTRUCTIONS.md` file with instructions for creating the `TEST_SETUP.md` that the QA runner reads. A new `StandardsSection` in Global Settings lets users view and edit the instructions content. Follows the exact same pattern as `frontendMd` → `FRONTEND.md` and `backendMd` → `STANDARDS.md`.
+**Files changed:**
+- `packages/shared/src/schemas/global-config.ts` — added `testSetupInstructionsMd` to both schemas
+- `packages/api/src/routes/sync.ts` — writes `TEST_SETUP_INSTRUCTIONS.md` when field is set
+- `packages/api/src/routes/global-config.ts` — added `testSetupInstructionsMd: ''` to lazy-init fallback
+- `packages/app/src/components/global-settings.tsx` — widened `field` union; added `<StandardsSection>` entry
+- `ENGINEERING.md` — updated Sync subsystem description
+- `docs/tickets/T-042-sync-test-setup-instructions.md` — filled in `## Changes`
+**Patterns/decisions:** The Zod `.default('')` handles schema parsing, but `getConfig` returns a hardcoded object when no MongoDB doc exists — that object must also include the new field or TypeScript will reject it. The default content (the full instructional markdown) is meant to be set by the user in Global Settings, not hardcoded as a Zod default, since it would be a very long string in the schema file.
+**Gotchas:** The field defaults to `''` (empty string), so `TEST_SETUP_INSTRUCTIONS.md` is only written to project directories when the user has populated the field in Global Settings and saved it. This is intentional — same behavior as `frontendMd` and `backendMd`.
+---
+
 ## T-041: QA test loop in run-tickets.sh
 **Date:** 2026-04-09
 **Built:** Added a full QA verification loop to `scripts/run-tickets.sh`. After the coding agent finishes, the script extracts `## QA Flows` from the ticket, checks the dev server is up (via `fePort` from MongoDB), and runs a Claude QA agent that navigates the app with the gstack browser tool. If the QA agent outputs `RESULT: FAIL`, the script assembles a retry prompt with the original ticket + current git diff + accumulated failures and reruns the coding agent. This repeats up to 5 iterations. Commit only happens after QA passes. Tickets that exhaust all retries are marked ❌ in the queue and the script exits 1.

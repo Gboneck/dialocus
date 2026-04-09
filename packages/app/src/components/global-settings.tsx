@@ -10,6 +10,11 @@ export function GlobalSettings() {
       <ClaudeMdTemplateSection />
       <StandardsSection title="FRONTEND.md" field="frontendMd" placeholder="Frontend/UX standards..." />
       <StandardsSection title="STANDARDS.md" field="backendMd" placeholder="Backend standards (Fastify, MongoDB, patterns)..." />
+      <StandardsSection
+        title="TEST_SETUP_INSTRUCTIONS.md"
+        field="testSetupInstructionsMd"
+        placeholder="Instructions for creating TEST_SETUP.md in each project..."
+      />
       <ToolsSection />
       <SyncAllSection />
     </div>
@@ -69,7 +74,7 @@ function ClaudeMdTemplateSection() {
 
 function StandardsSection({ title, field, placeholder }: {
   title: string
-  field: 'frontendMd' | 'backendMd'
+  field: 'frontendMd' | 'backendMd' | 'testSetupInstructionsMd'
   placeholder: string
 }) {
   const queryClient = useQueryClient()

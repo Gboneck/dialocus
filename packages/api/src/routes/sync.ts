@@ -21,6 +21,9 @@ async function syncProject({ projectId, config }: { projectId: string; config: G
   if (config.backendMd) {
     await writeFile(join(dir, 'STANDARDS.md'), config.backendMd, 'utf-8')
   }
+  if (config.testSetupInstructionsMd) {
+    await writeFile(join(dir, 'TEST_SETUP_INSTRUCTIONS.md'), config.testSetupInstructionsMd, 'utf-8')
+  }
 
   return true
 }

@@ -13,7 +13,7 @@ User message → API stores it → spawns `claude` CLI in project dir → stream
 
 ## Key Subsystems
 - **Chat** — spawns CLI, parses stream events, handles resume + recovery
-- **Sync** — writes CLAUDE.md template + standards files to project directories
+- **Sync** — writes CLAUDE.md template + standards files (FRONTEND.md, STANDARDS.md, TEST_SETUP_INSTRUCTIONS.md) to project directories
 - **Docs** — filesystem-backed PRODUCT.md / ENGINEERING.md per project
 - **Global Config** — singleton: CLAUDE.md template, frontend/backend standards, tools list
 - **Dev Server Logs** — on start, stdout+stderr are captured to `<projectDir>/logs/dev-server.log` (overwritten each restart); `runClaude()` accepts an optional log path injected into the agent prompt when the server is running
