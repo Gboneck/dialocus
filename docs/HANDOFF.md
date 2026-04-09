@@ -2,6 +2,17 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-040: QA Flows Template + TEST_SETUP.md
+**Date:** 2026-04-09
+**Built:** Added a `## QA Flows` section to the ticket template and created `TEST_SETUP.md` at the repo root. The QA Flows section sits between `## Doc Changes` and `## Changes` in the template and includes an HTML comment explicitly telling the coding agent not to implement anything from it — it's instructions for a separate gstack QA agent that runs after implementation. `TEST_SETUP.md` covers how to start the app, authentication (none), key navigation paths, and QA-specific notes (MongoDB persistence, agent response latency, hot reload).
+**Files changed:**
+- `docs/tickets/TEMPLATE.md` — added `## QA Flows` section
+- `TEST_SETUP.md` — created at repo root
+- `docs/tickets/T-040-qa-flows-template-and-test-setup.md` — filled in `## Changes` section
+**Patterns/decisions:** The HTML comment in `## QA Flows` is intentionally strong — "do not write test files, test utilities, or test infrastructure" — because a coding agent seeing a list of flows might otherwise try to implement them as Playwright or Vitest tests.
+**Gotchas:** None. No TypeScript changes; no tsc check needed.
+---
+
 ## T-039: Lexome Project Docs
 **Date:** 2026-04-08
 **Built:** Wrote the four standard context documents for the lexome project at `/Users/neal/workspace/lexome/`. Explored the codebase thoroughly first — key finding is that the existing PRODUCT.md described a GraphQL/Prisma/PostgreSQL stack that's been fully replaced with Fastify/MongoDB/Mongoose. The epub-parser migration is infrastructure-complete (all 7 steps done) but needs two background tasks run before the new reader activates.

@@ -24,6 +24,20 @@ Update these files when your ticket changes how something works — a state mach
 
 If nothing needed updating, say why.
 
+## QA Flows
+
+<!-- This section is for the QA runner agent, NOT for you to implement.
+     Do not write test files, test utilities, or test infrastructure based on this section.
+     These flows will be verified by a separate gstack QA agent after your implementation is complete. -->
+
+Describe user-facing flows that can be verified in a browser. Write each as a plain-English description of what the user does and what should happen — no step/expected pairs needed.
+
+Example:
+- User can create a new project and it appears in the projects list
+- User can open a thread and send a message; the response streams in
+
+If this ticket has no meaningful browser-verifiable behavior, write: N/A
+
 ## Changes
 
 <!-- Required: fill this in before closing the ticket -->
