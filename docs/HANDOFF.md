@@ -2,6 +2,19 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-039: Lexome Project Docs
+**Date:** 2026-04-08
+**Built:** Wrote the four standard context documents for the lexome project at `/Users/neal/workspace/lexome/`. Explored the codebase thoroughly first — key finding is that the existing PRODUCT.md described a GraphQL/Prisma/PostgreSQL stack that's been fully replaced with Fastify/MongoDB/Mongoose. The epub-parser migration is infrastructure-complete (all 7 steps done) but needs two background tasks run before the new reader activates.
+**Files changed:**
+- `/Users/neal/workspace/lexome/PRODUCT.md` — overwritten (corrected stale stack, current state, known issues)
+- `/Users/neal/workspace/lexome/PRODUCT_ZOOMED.md` — created new (enhancement patch system, anchoring, personal enhancement awkwardness, auth, storage, stubs)
+- `/Users/neal/workspace/lexome/ENGINEERING.md` — created new (monorepo, stack, subsystems, how to run)
+- `/Users/neal/workspace/lexome/ENGINEERING_ZOOMED.md` — created new (Mongoose patterns, route auth hooks, patch internals, EPUB parser, state management, sharp edges)
+- `docs/tickets/T-039-lexome-project-docs.md` — filled in `## Changes` section
+**Patterns/decisions:** Docs are written for future agents that will make code changes — focused on non-obvious decisions, sharp edges, and things that would cause wrong assumptions (especially the stale CLAUDE.md in `packages/server/` that still says GraphQL/Prisma).
+**Gotchas:** `userDataStore` and the personal enhancement system are partially redundant — they both track personal reading data. This needs reconciliation before building offline/sync features. No tsc check needed (pure documentation, no TypeScript changes).
+---
+
 ## T-038: File Attachments in Chat
 **Date:** 2026-04-08
 **Built:** Full file attachment feature. Users can attach images (png/jpeg/gif/webp) and PDFs to chat messages via a paperclip button, drag-and-drop, or clipboard paste. Files are saved to `<projectDir>/.dialocus/uploads/<threadId>/<uuid>-<filename>` via a new `POST /api/threads/:id/upload` multipart endpoint. Attachment paths are injected into the Claude prompt so the agent reads them with its `Read` tool before responding. Attachments are stored on user messages in MongoDB and displayed in the message feed. The uploads directory is cleaned up when a thread is deleted.

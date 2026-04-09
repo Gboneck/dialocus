@@ -35,4 +35,5 @@
 ✅ T-034-global-template-doc-update-instruction.md
 ✅ T-036-dev-server-logs.md
 ✅ T-037-inject-standards-into-agent-prompt.md
-T-038-file-attachments.md
+✅ T-038-file-attachments.md
+✅ T-039-lexome-project-docs.md
