@@ -156,6 +156,13 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const queuePath = join(dir, 'docs', 'tickets', 'queue.txt')
     const logsDir = join(dir, 'logs')
 
+    const lockPath = join(logsDir, '.running')
+    let isRunning = false
+    try {
+      await access(lockPath)
+      isRunning = true
+    } catch { /* no lock */ }
+
     try {
       const content = await readFile(queuePath, 'utf-8')
       const lines = content.split('\n').filter((l) => l.trim() !== '' && !l.trim().startsWith('#'))
@@ -177,9 +184,9 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
 
         return { filename, ticketId, title, completed: isCompleted, runStatus }
       }))
-      return { tickets }
+      return { tickets, isRunning }
     } catch {
-      return { tickets: [] }
+      return { tickets: [], isRunning }
     }
   })
 
@@ -232,6 +239,12 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     } catch {
       return reply.code(404).send({ error: 'No run-tickets.sh found in project' })
     }
+
+    const lockPath = join(dir, 'logs', '.running')
+    try {
+      await access(lockPath)
+      return reply.code(409).send({ error: 'A run is already in progress' })
+    } catch { /* no lock, proceed */ }
 
     const args = mode === 'all' ? ['scripts/run-tickets.sh', '--all'] : ['scripts/run-tickets.sh']
     const child = spawn('bash', args, {
@@ -330,6 +343,22 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     } catch { /* no queue.txt */ }
 
     return { ok: true }
+  })
+
+  // Force-delete the run lockfile
+  app.delete('/api/projects/:id/tickets/run-lock', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const project = await getDb().collection('projects').findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const dir = (project.workingDirectory ?? project.directory) as string
+    const lockPath = join(dir, 'logs', '.running')
+    try {
+      await unlink(lockPath)
+      return { ok: true }
+    } catch {
+      return reply.code(404).send({ error: 'No lock file found' })
+    }
   })
 
   // Get ticket progress log

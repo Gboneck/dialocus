@@ -287,9 +287,15 @@ Per-step log file naming: `<ticket_id>-coding-<N>.log` (timestamped tool events)
 
 - `GET /api/projects/:id/tickets/:ticketId/run-status` — reads `<dir>/logs/<ticketId>-status.json`; returns `{ phase: null, iteration: 0, steps: [] }` if the file doesn't exist yet
 - `GET /api/projects/:id/tickets/:ticketId/run-log/:stepId` — reads `<dir>/logs/<ticketId>-<stepId>.log`; returns `{ content: '' }` if not found
-- `GET /api/projects/:id/tickets/queue` — now includes `runStatus: { phase, iteration } | null` per ticket by reading each ticket's status JSON
+- `GET /api/projects/:id/tickets/queue` — now includes `runStatus: { phase, iteration } | null` per ticket by reading each ticket's status JSON, plus `isRunning: boolean` (true when `logs/.running` exists)
+- `DELETE /api/projects/:id/tickets/run-lock` — removes `logs/.running`; returns 404 if no lock file exists (idempotent-ish). Used by the Force Unlock button in the UI.
+- `POST /api/projects/:id/tickets/run` — now checks for `logs/.running` before spawning and returns HTTP 409 if the lock exists, preventing concurrent runs.
 
 The UI polls `run-status` every 2 seconds and shows a two-panel modal: left sidebar lists steps with status dots, right panel shows the selected step's log in a `<pre>` block with auto-scroll while running.
+
+**Lockfile (`logs/.running`):** Created by `touch "$LOCK_FILE"` at the top of `run-tickets.sh` (after `mkdir -p logs`). Removed via `trap 'rm -f "$LOCK_FILE"' EXIT` — covers normal exit, signals, and uncaught bash errors. Does not survive `kill -9` or machine reboot.
+
+**`hasRun` flag in the UI:** A ticket's row shows the progress icon button when `hasRun` is true. This is: `phase !== null || ticket.completed`. The `ticket.completed` branch handles tickets completed before T-043 (no status JSON exists), ensuring they route to the progress view rather than the editor on badge click. Row click always opens the editor; the progress icon is the only way to open the log viewer.
 
 ## Known Complexity
 

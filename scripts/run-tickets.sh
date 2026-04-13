@@ -10,6 +10,18 @@ LOG_DIR="$REPO_ROOT/logs"
 
 mkdir -p "$LOG_DIR"
 
+LOCK_FILE="$LOG_DIR/.running"
+
+# Exit if already running
+if [ -f "$LOCK_FILE" ]; then
+  echo "ERROR: run already in progress (delete logs/.running to force unlock)" >&2
+  exit 1
+fi
+
+# Create lock; trap removes it on any exit (normal, error, or signal)
+touch "$LOCK_FILE"
+trap 'rm -f "$LOCK_FILE"' EXIT
+
 # --- helpers ---
 
 die() { echo "ERROR: $1" >&2; exit 1; }

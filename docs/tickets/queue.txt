@@ -40,4 +40,5 @@
 ✅ T-040-qa-flows-template-and-test-setup.md
 ✅ T-041-qa-test-loop-in-run-tickets.md
 ✅ T-042-sync-test-setup-instructions.md
-T-043-ticket-run-progress-ui.md
+✅ T-043-ticket-run-progress-ui.md
+✅ T-044-ticket-run-state-and-lock.md

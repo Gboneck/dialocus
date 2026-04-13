@@ -54,7 +54,9 @@ export const projectsApi = {
   serverLogs: (id: string) =>
     fetchJSON<{ content: string }>(`${BASE}/projects/${id}/server/logs`),
   ticketQueue: (id: string) =>
-    fetchJSON<{ tickets: { filename: string; ticketId: string; title: string; completed: boolean; runStatus: { phase: string; iteration: number } | null }[] }>(`${BASE}/projects/${id}/tickets/queue`),
+    fetchJSON<{ tickets: { filename: string; ticketId: string; title: string; completed: boolean; runStatus: { phase: string; iteration: number } | null }[]; isRunning: boolean }>(`${BASE}/projects/${id}/tickets/queue`),
+  runLockDelete: (id: string) =>
+    fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/tickets/run-lock`, { method: 'DELETE' }),
   ticketRunStatus: (id: string, ticketId: string) =>
     fetchJSON<{ phase: string | null; iteration: number; steps: RunStep[] }>(`${BASE}/projects/${id}/tickets/${ticketId}/run-status`),
   ticketRunLog: (id: string, ticketId: string, stepId: string) =>

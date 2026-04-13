@@ -100,6 +100,16 @@ export function ProjectSettings() {
   })
   const runTicketsMutation = useMutation({
     mutationFn: (mode: 'next' | 'all') => projectsApi.runTickets(params.projectId, mode),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['ticketQueue', params.projectId] })
+    },
+  })
+
+  const runLockDeleteMutation = useMutation({
+    mutationFn: () => projectsApi.runLockDelete(params.projectId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['ticketQueue', params.projectId] })
+    },
   })
 
   const { data: runStatus } = useQuery({
@@ -455,21 +465,43 @@ export function ProjectSettings() {
         {settingsTab === 'tickets' && (
           <div className="space-y-6">
             {/* Run Tickets */}
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => runTicketsMutation.mutate('next')}
-                disabled={runTicketsMutation.isPending || !ticketQueue?.tickets.some((t) => !t.completed)}
-                className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
-              >
-                {runTicketsMutation.isPending ? 'Running...' : 'Run Next'}
-              </button>
-              <button
-                onClick={() => runTicketsMutation.mutate('all')}
-                disabled={runTicketsMutation.isPending || !ticketQueue?.tickets.some((t) => !t.completed)}
-                className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
-              >
-                {runTicketsMutation.isPending ? 'Running...' : 'Run All'}
-              </button>
+            <div className="space-y-2">
+              <div className="flex items-center gap-3">
+                {(() => {
+                  const isRunning = ticketQueue?.isRunning ?? false
+                  const hasPending = ticketQueue?.tickets.some((t) => !t.completed) ?? false
+                  return (
+                    <>
+                      <button
+                        onClick={() => runTicketsMutation.mutate('next')}
+                        disabled={isRunning || runTicketsMutation.isPending || !hasPending}
+                        className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
+                      >
+                        {isRunning || runTicketsMutation.isPending ? 'Running...' : 'Run Next'}
+                      </button>
+                      <button
+                        onClick={() => runTicketsMutation.mutate('all')}
+                        disabled={isRunning || runTicketsMutation.isPending || !hasPending}
+                        className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
+                      >
+                        {isRunning || runTicketsMutation.isPending ? 'Running...' : 'Run All'}
+                      </button>
+                    </>
+                  )
+                })()}
+              </div>
+              {(ticketQueue?.isRunning) && (
+                <div className="flex items-center gap-2 text-sm text-yellow-400">
+                  <span>⚠ Run in progress</span>
+                  <button
+                    onClick={() => runLockDeleteMutation.mutate()}
+                    disabled={runLockDeleteMutation.isPending}
+                    className="px-2 py-0.5 text-xs border border-yellow-400/50 text-yellow-400 rounded hover:bg-yellow-400/10 disabled:opacity-50 transition-colors"
+                  >
+                    {runLockDeleteMutation.isPending ? 'Unlocking...' : 'Force Unlock'}
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Ticket Queue */}
@@ -488,7 +520,7 @@ export function ProjectSettings() {
                     {ticketQueue.tickets.map((ticket) => {
                       const phase = ticket.runStatus?.phase ?? null
                       const iter = ticket.runStatus?.iteration ?? 0
-                      const hasRun = phase !== null
+                      const hasRun = phase !== null || ticket.completed
 
                       let badgeText: string
                       let badgeColor: string
@@ -523,23 +555,33 @@ export function ProjectSettings() {
                         <tr
                           key={ticket.ticketId}
                           className="border-b border-gray-700/50 cursor-pointer hover:bg-gray-700/30"
-                          onClick={() => {
-                            if (hasRun) {
-                              setProgressTicketId(ticket.ticketId)
-                            } else {
-                              setEditingTicketFilename(ticket.filename)
-                            }
-                          }}
+                          onClick={() => setEditingTicketFilename(ticket.filename)}
                         >
                           <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketId}</td>
                           <td className={`py-1.5 pr-3 ${ticket.completed ? 'text-gray-500' : 'text-gray-300'}`}>
                             {ticket.title}
                           </td>
                           <td className="py-1.5">
-                            <span className={`inline-flex items-center gap-1 text-xs ${badgeColor}`}>
-                              <span className={`inline-block w-1.5 h-1.5 rounded-full ${dotColor}`} />
-                              {badgeText}
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className={`inline-flex items-center gap-1 text-xs ${badgeColor}`}>
+                                <span className={`inline-block w-1.5 h-1.5 rounded-full ${dotColor}`} />
+                                {badgeText}
+                              </span>
+                              {hasRun && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setProgressTicketId(ticket.ticketId)
+                                  }}
+                                  className="text-gray-600 hover:text-gray-300 transition-colors"
+                                  title="View run logs"
+                                >
+                                  <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+                                    <path d="M2 2.5A1.5 1.5 0 013.5 1h9A1.5 1.5 0 0114 2.5v11a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 13.5v-11zM3.5 2a.5.5 0 00-.5.5v11a.5.5 0 00.5.5h9a.5.5 0 00.5-.5v-11a.5.5 0 00-.5-.5h-9zM4.5 5a.5.5 0 000 1h7a.5.5 0 000-1h-7zm0 2.5a.5.5 0 000 1h7a.5.5 0 000-1h-7zm0 2.5a.5.5 0 000 1h4a.5.5 0 000-1h-4z"/>
+                                  </svg>
+                                </button>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       )

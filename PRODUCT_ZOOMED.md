@@ -144,6 +144,20 @@ Creates directories recursively if missing.
 - Thread compression (summarize + fork)
 - Dark theme Slack-like UI, sidebar navigation
 
+## Ticket Run State Machine
+
+Ticket runs have two levels of state:
+
+**Per-ticket state** (from `<ticketId>-status.json`): `coding` → `testing` → `done` | `failed`. These are the phases shown as badges in the ticket table and as steps in the progress modal.
+
+**Global run state** (lockfile `logs/.running`): present while `run-tickets.sh` is executing. The API reads this on every `GET /tickets/queue` response and returns `isRunning: boolean`. The UI uses this to:
+- Disable "Run Next" and "Run All" buttons and show "Running..." label while a run is active
+- Show a "⚠ Run in progress / Force Unlock" row below the buttons
+
+The lockfile is created at the start of `run-tickets.sh` and removed via a bash `trap ... EXIT`, which fires on normal exit, signals, and uncaught errors. It does **not** survive `kill -9` or machine reboot — for those cases, the Force Unlock button calls `DELETE /api/projects/:id/tickets/run-lock` to delete the stale file.
+
+---
+
 ## What's Not Built
 
 - Context library (attachments, search, per-message context)

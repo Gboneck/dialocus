@@ -2,6 +2,19 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-044: Ticket run state, lock, and log access fixes
+**Date:** 2026-04-12
+**Built:** Added a lockfile mechanism to prevent concurrent ticket runs, surfaced global run state in the UI, and fixed two log-access regressions from T-043. `run-tickets.sh` now creates `logs/.running` at startup and removes it via `trap EXIT`; the API checks this file before spawning a new run (409 if locked) and returns `isRunning` on every queue response. The UI disables Run buttons and shows "Running..." when a run is active; a "⚠ Run in progress / Force Unlock" row appears while locked. Force Unlock calls `DELETE /api/projects/:id/tickets/run-lock`. `hasRun` now includes `ticket.completed` so completed tickets (with no status JSON from before T-043) open the progress modal rather than the editor. Row click was changed to always open the editor; a small document-lines icon button on each "has run" row opens the progress modal separately.
+**Files changed:**
+- `scripts/run-tickets.sh` — lockfile create + `trap EXIT` remove at top of script
+- `packages/api/src/routes/server.ts` — `isRunning` check in queue endpoint; 409 guard in run endpoint; new `DELETE /api/projects/:id/tickets/run-lock` endpoint
+- `packages/app/src/api.ts` — updated `ticketQueue` return type to include `isRunning`; added `runLockDelete` method
+- `packages/app/src/components/project-settings.tsx` — `runLockDeleteMutation`; buttons use `isRunning || isPending`; force unlock UI; `hasRun` includes `ticket.completed`; row click always opens editor; progress icon button for `hasRun` tickets
+- `PRODUCT.md`, `PRODUCT_ZOOMED.md`, `ENGINEERING.md`, `ENGINEERING_ZOOMED.md` — documented lockfile, force unlock, run state machine, `hasRun` logic
+**Patterns/decisions:** The lockfile trap uses `EXIT` (not just `SIGTERM`) — covers normal exit, uncaught errors, and most signals. Doesn't survive `kill -9` or reboot, which is why Force Unlock exists. The `DELETE /run-lock` endpoint returns 404 when no lock exists rather than 200 — makes it explicit whether a lock was actually present. The `isRunning` check in the run endpoint is a second line of defense (the lockfile in the script is the primary guard); both are needed because the API can be called directly without going through the UI.
+**Gotchas:** The `refetchInterval` for the queue is driven by active per-ticket phases, not `isRunning` — a run with no current ticket phase changes (e.g. between tickets) may briefly show stale `isRunning: true` at 5s intervals rather than 2s. Acceptable since the lock won't flip unexpectedly.
+---
+
 ## T-043: Ticket run progress UI
 **Date:** 2026-04-09
 **Built:** Added real-time run visibility to the ticket system. `run-tickets.sh` now writes a structured `<ticketId>-status.json` at each phase transition (coding → testing → done/failed) and routes coding agent output to per-step log files (`<ticketId>-coding-N.log`) and QA agent output to `<ticketId>-testing-N.log`. Two new API endpoints read these files. The ticket table now shows live status badges (Coding/Testing/Done/Failed with iteration count) with 2-second polling when any ticket is active. Clicking a ticket that has run opens a two-panel modal: left sidebar lists steps with colored status dots, right panel shows the selected step's log in a `<pre>` block with auto-scroll while the step is running. Tickets with no run history still open the editor on click.
