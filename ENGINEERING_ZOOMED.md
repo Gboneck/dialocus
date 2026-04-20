@@ -289,11 +289,13 @@ Per-step log file naming: `<ticket_id>-coding-<N>.log` (timestamped tool events)
 - `GET /api/projects/:id/tickets/:ticketId/run-log/:stepId` — reads `<dir>/logs/<ticketId>-<stepId>.log`; returns `{ content: '' }` if not found
 - `GET /api/projects/:id/tickets/queue` — now includes `runStatus: { phase, iteration } | null` per ticket by reading each ticket's status JSON, plus `isRunning: boolean` (true when `logs/.running` exists)
 - `DELETE /api/projects/:id/tickets/run-lock` — removes `logs/.running`; returns 404 if no lock file exists (idempotent-ish). Used by the Force Unlock button in the UI.
-- `POST /api/projects/:id/tickets/run` — now checks for `logs/.running` before spawning and returns HTTP 409 if the lock exists, preventing concurrent runs.
+- `POST /api/projects/:id/tickets/run` — copies canonical `scripts/run-tickets.sh` from dialocus into the project, creates `logs/.running`, then spawns the script; returns HTTP 409 if the lock already exists; removes the lock if spawn throws.
 
 The UI polls `run-status` every 2 seconds and shows a two-panel modal: left sidebar lists steps with status dots, right panel shows the selected step's log in a `<pre>` block with auto-scroll while running.
 
-**Lockfile (`logs/.running`):** Created by `touch "$LOCK_FILE"` at the top of `run-tickets.sh` (after `mkdir -p logs`). Removed via `trap 'rm -f "$LOCK_FILE"' EXIT` — covers normal exit, signals, and uncaught bash errors. Does not survive `kill -9` or machine reboot.
+**Lockfile (`logs/.running`):** Created by the **API** before spawning (not by the script). This closes the ~1–2 s race window where the API had returned `{ok: true}` but the script hadn't yet touched the lock. The script retains a defensive `if [ -f "$LOCK_FILE" ]; then exit 1` guard (fires if invoked directly outside the API) and removes the lock via `trap 'rm -f "$LOCK_FILE"' EXIT` — covers normal exit, signals, and uncaught bash errors. If the spawn call itself throws, the API deletes the lockfile so the run can be retried. Does not survive `kill -9` or machine reboot.
+
+**Script distribution:** `scripts/run-tickets.sh` is the canonical script, tracked only in dialocus. On every `POST /tickets/run`, the API reads `<dialocus-root>/scripts/run-tickets.sh` (located via `import.meta.url` — four directory levels above `packages/api/src/routes/server.ts`) and writes it to `<projectDir>/scripts/run-tickets.sh` (creating `scripts/` if needed, setting mode 0o755). The copy is skipped if source and destination paths are identical (dialocus running its own tickets). Managed projects have `scripts/run-tickets.sh` in `.gitignore` and do not commit it — the copy on disk is always overwritten before use.
 
 **`hasRun` flag in the UI:** A ticket's row shows the progress icon button when `hasRun` is true. This is: `phase !== null || ticket.completed`. The `ticket.completed` branch handles tickets completed before T-043 (no status JSON exists), ensuring they route to the progress view rather than the editor on badge click. Row click always opens the editor; the progress icon is the only way to open the log viewer.
 

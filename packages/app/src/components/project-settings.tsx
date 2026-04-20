@@ -93,9 +93,10 @@ export function ProjectSettings() {
     queryFn: () => projectsApi.ticketQueue(params.projectId),
     refetchInterval: (query) => {
       const data = query.state.data as TicketQueueData | undefined
-      return data?.tickets.some(
+      const hasActivePhase = data?.tickets.some(
         (t) => t.runStatus?.phase && !['done', 'failed'].includes(t.runStatus.phase)
-      ) ? 2000 : 5000
+      )
+      return data?.isRunning || hasActivePhase ? 2000 : 5000
     },
   })
   const runTicketsMutation = useMutation({

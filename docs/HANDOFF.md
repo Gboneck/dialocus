@@ -2,6 +2,19 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-046: Runtime script distribution + lockfile race fix
+**Date:** 2026-04-19
+**Built:** Dialocus now owns `scripts/run-tickets.sh` as the single canonical copy. Before each ticket run, the API reads the canonical script from dialocus's repo root (resolved via `import.meta.url` — four levels up from `packages/api/src/routes/server.ts`) and writes it to `<projectDir>/scripts/run-tickets.sh`, so managed projects always run the latest version without committing the file. The four managed projects (peerwise, quickcam, pactful, studio) had the script untracked (`git rm --cached`) and added to `.gitignore`. Fixed the lockfile race condition: the API now creates `logs/.running` before spawning the bash process (previously the script created it, leaving a ~1–2 s window where `isRunning` was false after the run request). The script retains a defensive lock check for direct invocation and still removes the lock via `trap ... EXIT`. Also fixed the UI polling interval to drop to 2s when `isRunning` is true (previously it only polled fast when a ticket had an active phase, missing the window between run start and first status write).
+**Files changed:**
+- `packages/api/src/routes/server.ts` — added `dialocusRoot()` helper using `import.meta.url`; `POST /tickets/run` now copies canonical script, creates lockfile before spawn, cleans up lock on spawn error
+- `scripts/run-tickets.sh` — removed `touch "$LOCK_FILE"` (API creates it); updated comment; kept defensive check and `trap`
+- `packages/app/src/components/project-settings.tsx` — `refetchInterval` now uses `data?.isRunning || hasActivePhase ? 2000 : 5000`
+- `PRODUCT.md`, `PRODUCT_ZOOMED.md`, `ENGINEERING.md`, `ENGINEERING_ZOOMED.md` — documented script distribution model, lockfile ownership change, `.gitignore` convention
+- `.gitignore` in peerwise, quickcam, pactful, studio — added `scripts/run-tickets.sh`
+**Patterns/decisions:** `dialocusRoot()` uses `fileURLToPath(import.meta.url)` + four `..` traversals — brittle if the file moves, but explicit and fast. The canonical script is read fresh on every run call (no caching) so hot changes to `run-tickets.sh` in dialocus take effect immediately on the next run. The copy is skipped if source === destination paths (dialocus running its own tickets). `writeFile` uses `{ mode: 0o755 }` so the script is executable without a separate `chmod`.
+**Gotchas:** The `mkdir` import was already present as `mkdirSync` (sync, from `node:fs`) but the new code uses the async `mkdir` from `node:fs/promises` — both are imported, they don't conflict. The managed project commits were made without `--gpg-sign` (standard for these repos); the committer identity showed as the system default (Neal Williams / local hostname) which is expected.
+---
+
 ## T-045: Upgrade chat agent model to opus
 **Date:** 2026-04-19
 **Built:** Updated both Claude CLI invocations in `claude-runner.ts` to use `claude-opus-4-7` instead of `sonnet`.

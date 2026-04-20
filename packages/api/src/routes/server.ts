@@ -3,9 +3,16 @@ import { spawn, execSync } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import { openSync, closeSync, mkdirSync } from 'node:fs'
 import { createConnection } from 'node:net'
-import { readFile, writeFile, unlink, access } from 'node:fs/promises'
-import { join } from 'node:path'
+import { readFile, writeFile, unlink, access, mkdir } from 'node:fs/promises'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { getDb } from '../db.js'
+
+// Walk up from this file to find the dialocus repo root (contains scripts/run-tickets.sh)
+function dialocusRoot(): string {
+  // This file: packages/api/src/routes/server.ts → root is 4 levels up
+  return join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
+}
 
 // Track dev server processes so we can clean up on shutdown
 const devServerProcesses = new Map<string, ChildProcess>()
@@ -234,10 +241,18 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const dir = (project.workingDirectory ?? project.directory) as string
     const scriptPath = join(dir, 'scripts', 'run-tickets.sh')
 
-    try {
-      await access(scriptPath)
-    } catch {
-      return reply.code(404).send({ error: 'No run-tickets.sh found in project' })
+    // Copy canonical script from dialocus into the managed project before running,
+    // so managed projects always use the latest version without committing the file.
+    const canonicalScriptPath = join(dialocusRoot(), 'scripts', 'run-tickets.sh')
+    if (canonicalScriptPath !== scriptPath) {
+      let canonical: string
+      try {
+        canonical = await readFile(canonicalScriptPath, 'utf-8')
+      } catch {
+        return reply.code(500).send({ error: 'Dialocus canonical run-tickets.sh not found' })
+      }
+      await mkdir(join(dir, 'scripts'), { recursive: true })
+      await writeFile(scriptPath, canonical, { mode: 0o755 })
     }
 
     const lockPath = join(dir, 'logs', '.running')
@@ -246,13 +261,22 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
       return reply.code(409).send({ error: 'A run is already in progress' })
     } catch { /* no lock, proceed */ }
 
+    // Create lock before spawning so the first queue refetch sees isRunning: true immediately
+    await mkdir(join(dir, 'logs'), { recursive: true })
+    await writeFile(lockPath, '')
+
     const args = mode === 'all' ? ['scripts/run-tickets.sh', '--all'] : ['scripts/run-tickets.sh']
-    const child = spawn('bash', args, {
-      cwd: dir,
-      stdio: 'ignore',
-      detached: true,
-    })
-    child.unref()
+    try {
+      const child = spawn('bash', args, {
+        cwd: dir,
+        stdio: 'ignore',
+        detached: true,
+      })
+      child.unref()
+    } catch (err) {
+      await unlink(lockPath).catch(() => {})
+      throw err
+    }
 
     return { ok: true }
   })

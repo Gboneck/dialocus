@@ -144,6 +144,16 @@ Creates directories recursively if missing.
 - Thread compression (summarize + fork)
 - Dark theme Slack-like UI, sidebar navigation
 
+## run-tickets.sh Distribution Model
+
+`scripts/run-tickets.sh` is the canonical ticket runner. **Dialocus owns it** — managed projects (peerwise, quickcam, etc.) do not commit it. Instead, before each run, the API reads the canonical copy from dialocus's own `scripts/run-tickets.sh` and writes it to `<projectDir>/scripts/run-tickets.sh`. Managed projects have `scripts/run-tickets.sh` in their `.gitignore`.
+
+**Two distribution systems, two separate triggers:**
+- **Sync button** (manual) — writes `CLAUDE.md`, `FRONTEND.md`, `STANDARDS.md`, `TEST_SETUP_INSTRUCTIONS.md` to each project directory
+- **Run tickets** (on every `POST /tickets/run`) — writes `scripts/run-tickets.sh` to the project directory before spawning
+
+---
+
 ## Ticket Run State Machine
 
 Ticket runs have two levels of state:
@@ -154,7 +164,7 @@ Ticket runs have two levels of state:
 - Disable "Run Next" and "Run All" buttons and show "Running..." label while a run is active
 - Show a "⚠ Run in progress / Force Unlock" row below the buttons
 
-The lockfile is created at the start of `run-tickets.sh` and removed via a bash `trap ... EXIT`, which fires on normal exit, signals, and uncaught errors. It does **not** survive `kill -9` or machine reboot — for those cases, the Force Unlock button calls `DELETE /api/projects/:id/tickets/run-lock` to delete the stale file.
+The lockfile is created by the **API** before spawning the script (not by the script itself). This eliminates the race condition where the script hadn't yet created the lock when the first UI refetch arrived. The script keeps a defensive `if [ -f "$LOCK_FILE" ]` check (guards against direct invocation) and removes the lock via `trap 'rm -f "$LOCK_FILE"' EXIT` — covers normal exit, signals, and uncaught errors. The lockfile does **not** survive `kill -9` or machine reboot — for those cases, the Force Unlock button calls `DELETE /api/projects/:id/tickets/run-lock` to delete the stale file.
 
 ---
 

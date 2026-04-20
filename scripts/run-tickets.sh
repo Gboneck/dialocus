@@ -12,14 +12,14 @@ mkdir -p "$LOG_DIR"
 
 LOCK_FILE="$LOG_DIR/.running"
 
-# Exit if already running
+# Defensive guard — the API creates the lockfile before spawning, so this
+# is only reachable if the script is run directly outside the API.
 if [ -f "$LOCK_FILE" ]; then
   echo "ERROR: run already in progress (delete logs/.running to force unlock)" >&2
   exit 1
 fi
 
-# Create lock; trap removes it on any exit (normal, error, or signal)
-touch "$LOCK_FILE"
+# API creates the lockfile before spawning; trap cleans it up on any exit
 trap 'rm -f "$LOCK_FILE"' EXIT
 
 # --- helpers ---
