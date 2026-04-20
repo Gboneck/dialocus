@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-045: Upgrade chat agent model to opus
+**Date:** 2026-04-19
+**Built:** Updated both Claude CLI invocations in `claude-runner.ts` to use `claude-opus-4-7` instead of `sonnet`.
+**Files changed:**
+- `packages/api/src/claude-runner.ts` — model string changed at lines 57 and 330
+**Patterns/decisions:** No behavioral changes — model string update only.
+**Gotchas:** None.
+---
+
 ## T-044: Ticket run state, lock, and log access fixes
 **Date:** 2026-04-12
 **Built:** Added a lockfile mechanism to prevent concurrent ticket runs, surfaced global run state in the UI, and fixed two log-access regressions from T-043. `run-tickets.sh` now creates `logs/.running` at startup and removes it via `trap EXIT`; the API checks this file before spawning a new run (409 if locked) and returns `isRunning` on every queue response. The UI disables Run buttons and shows "Running..." when a run is active; a "⚠ Run in progress / Force Unlock" row appears while locked. Force Unlock calls `DELETE /api/projects/:id/tickets/run-lock`. `hasRun` now includes `ticket.completed` so completed tickets (with no status JSON from before T-043) open the progress modal rather than the editor. Row click was changed to always open the editor; a small document-lines icon button on each "has run" row opens the progress modal separately.

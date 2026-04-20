@@ -42,3 +42,4 @@
 ✅ T-042-sync-test-setup-instructions.md
 ✅ T-043-ticket-run-progress-ui.md
 ✅ T-044-ticket-run-state-and-lock.md
+T-045-upgrade-chat-agent-to-opus.md

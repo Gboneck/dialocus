@@ -54,7 +54,7 @@ function buildClaudeArgs({ message, mode, sessionId, priorMessages, devServerLog
   const fullPrompt = DEV_FLOW_PREAMBLE + '\n\n' + userPrompt + '\n\n' + attachmentsNote + devServerNote + DEV_FLOW_REMINDER
 
   const args: string[] = [
-    '--model', 'sonnet',
+    '--model', 'claude-opus-4-7',
     '-p', fullPrompt,
     '--output-format', 'stream-json',
     '--verbose',
@@ -327,7 +327,7 @@ ${formatted}
 </conversation>`
 
   const args: string[] = [
-    '--model', 'sonnet',
+    '--model', 'claude-opus-4-7',
     '-p', prompt,
     '--output-format', 'stream-json',
     '--verbose',
