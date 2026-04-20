@@ -44,8 +44,8 @@ next_ticket() {
 }
 
 trim_handoff() {
-  # Return only the last 5 entries from HANDOFF.md (entries separated by ---)
-  # If 5 or fewer entries, return the whole file
+  # Return only the most recent entry from HANDOFF.md
+  # If only one entry exists, return the whole file
   local file="$1"
   [ -f "$file" ] || return 0
 
@@ -56,15 +56,15 @@ trim_handoff() {
   local count
   count="$(echo "$content" | grep -c '^## T-' || true)"
 
-  if [ "$count" -le 5 ]; then
+  if [ "$count" -le 1 ]; then
     cat "$file"
     return 0
   fi
 
-  # Find the byte offset of the 6th "## T-" header and take everything before it
-  # We keep the first 5 entries (most recent, since they're prepended)
+  # Find the byte offset of the 2nd "## T-" header and take everything before it
+  # We keep the first entry (most recent, since they're prepended)
   local line_num
-  line_num="$(echo "$content" | grep -n '^## T-' | sed -n '6p' | cut -d: -f1)"
+  line_num="$(echo "$content" | grep -n '^## T-' | sed -n '2p' | cut -d: -f1)"
   if [ -n "$line_num" ]; then
     echo "$content" | head -n "$((line_num - 1))"
   else

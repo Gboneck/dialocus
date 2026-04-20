@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-048: Trim handoff context to one entry
+**Date:** 2026-04-19
+**Built:** Updated `trim_handoff` in `scripts/run-tickets.sh` to return only the most recent handoff entry instead of the last 5. Changed the guard threshold from `<= 5` to `<= 1` and updated the `sed -n '6p'` to `sed -n '2p'` so it cuts at the second `## T-` header. No doc changes were needed — neither ENGINEERING.md nor ENGINEERING_ZOOMED.md mentioned the "5 entries" figure explicitly.
+**Files changed:**
+- `scripts/run-tickets.sh` — `trim_handoff` function: updated comments and changed count threshold from 5→1, grep target line from 6→2
+**Patterns/decisions:** The cut logic works by finding the line number of the Nth `## T-` header and taking everything before it. Changing N from 6 to 2 gives exactly one entry.
+**Gotchas:** None.
+---
+
 ## T-047: Remove defensive lockfile check from run-tickets.sh
 **Date:** 2026-04-19
 **Built:** No-op ticket — the defensive `if [ -f "$LOCK_FILE" ]; then exit 1; fi` check was already absent from `scripts/run-tickets.sh`. T-046 must have been committed in the correct final state. The script already has only the `trap 'rm -f "$LOCK_FILE"' EXIT` line for lockfile cleanup, which is the intended design.
