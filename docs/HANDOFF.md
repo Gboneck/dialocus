@@ -2,6 +2,14 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-047: Remove defensive lockfile check from run-tickets.sh
+**Date:** 2026-04-19
+**Built:** No-op ticket — the defensive `if [ -f "$LOCK_FILE" ]; then exit 1; fi` check was already absent from `scripts/run-tickets.sh`. T-046 must have been committed in the correct final state. The script already has only the `trap 'rm -f "$LOCK_FILE"' EXIT` line for lockfile cleanup, which is the intended design.
+**Files changed:** `docs/tickets/T-047-fix-script-insta-exit.md` — filled in `## Changes` section.
+**Patterns/decisions:** Verified by reading the script — lines 13–16 show `LOCK_FILE` assignment and `trap`, no defensive check present.
+**Gotchas:** If runs are still dying instantly, the cause is elsewhere — check that the API is actually writing the lockfile before spawn and that the script path resolved by `dialocusRoot()` is correct.
+---
+
 ## T-046: Runtime script distribution + lockfile race fix
 **Date:** 2026-04-19
 **Built:** Dialocus now owns `scripts/run-tickets.sh` as the single canonical copy. Before each ticket run, the API reads the canonical script from dialocus's repo root (resolved via `import.meta.url` — four levels up from `packages/api/src/routes/server.ts`) and writes it to `<projectDir>/scripts/run-tickets.sh`, so managed projects always run the latest version without committing the file. The four managed projects (peerwise, quickcam, pactful, studio) had the script untracked (`git rm --cached`) and added to `.gitignore`. Fixed the lockfile race condition: the API now creates `logs/.running` before spawning the bash process (previously the script created it, leaving a ~1–2 s window where `isRunning` was false after the run request). The script retains a defensive lock check for direct invocation and still removes the lock via `trap ... EXIT`. Also fixed the UI polling interval to drop to 2s when `isRunning` is true (previously it only polled fast when a ticket had an active phase, missing the window between run start and first status write).

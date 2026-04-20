@@ -43,4 +43,6 @@
 ✅ T-043-ticket-run-progress-ui.md
 ✅ T-044-ticket-run-state-and-lock.md
 ✅ T-045-upgrade-chat-agent-to-opus.md
-T-046-runtime-script-distribution.md
+✅ T-046-runtime-script-distribution.md
+T-047-fix-script-insta-exit.md
+T-048-trim-handoff-to-one-entry.md
