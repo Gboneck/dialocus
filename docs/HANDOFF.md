@@ -2,6 +2,15 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-049: Fix SIGPIPE in trim_handoff that kills every ticket run
+**Date:** 2026-04-19
+**Built:** Replaced `echo "$content" | grep/head` pipelines in `trim_handoff` with direct file reads (`grep "$file"` / `head -n N "$file"`). This eliminates the SIGPIPE that killed every run when `head` closed the pipe early on large HANDOFF.md files under `set -euo pipefail`. Also removed the intermediate `content` variable that held the entire file in memory.
+**Files changed:**
+- `scripts/run-tickets.sh` — `trim_handoff`: removed `content` variable, replaced `echo "$content" | grep` with `grep "$file"`, replaced `echo "$content" | head` with `head -n "$((line_num - 1))" "$file"`
+**Patterns/decisions:** Root fix is to read from the file directly rather than piping a shell variable — `grep` and `head` on real files never cause SIGPIPE to propagate through `pipefail`.
+**Gotchas:** None.
+---
+
 ## T-048: Trim handoff context to one entry
 **Date:** 2026-04-19
 **Built:** Updated `trim_handoff` in `scripts/run-tickets.sh` to return only the most recent handoff entry instead of the last 5. Changed the guard threshold from `<= 5` to `<= 1` and updated the `sed -n '6p'` to `sed -n '2p'` so it cuts at the second `## T-` header. No doc changes were needed — neither ENGINEERING.md nor ENGINEERING_ZOOMED.md mentioned the "5 entries" figure explicitly.

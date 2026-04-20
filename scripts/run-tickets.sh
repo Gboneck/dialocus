@@ -49,24 +49,21 @@ trim_handoff() {
   local file="$1"
   [ -f "$file" ] || return 0
 
-  local content
-  content="$(cat "$file")"
-
   # Count entries by counting "## T-" headers
   local count
-  count="$(echo "$content" | grep -c '^## T-' || true)"
+  count="$(grep -c '^## T-' "$file" || true)"
 
   if [ "$count" -le 1 ]; then
     cat "$file"
     return 0
   fi
 
-  # Find the byte offset of the 2nd "## T-" header and take everything before it
+  # Find line number of the 2nd "## T-" header and take everything before it
   # We keep the first entry (most recent, since they're prepended)
   local line_num
-  line_num="$(echo "$content" | grep -n '^## T-' | sed -n '2p' | cut -d: -f1)"
+  line_num="$(grep -n '^## T-' "$file" | sed -n '2p' | cut -d: -f1)"
   if [ -n "$line_num" ]; then
-    echo "$content" | head -n "$((line_num - 1))"
+    head -n "$((line_num - 1))" "$file"
   else
     cat "$file"
   fi
