@@ -2,6 +2,16 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-050: Message paragraph spacing
+**Date:** 2026-04-20
+**Built:** Installed `@tailwindcss/typography` and registered it in `packages/app/tailwind.config.js`. The `prose prose-invert prose-sm max-w-none` classes in `message-feed.tsx` were already correct — they just had no plugin backing them. Adding the plugin activates all prose spacing (paragraphs, lists, headings) via Tailwind's typography defaults.
+**Files changed:**
+- `packages/app/package.json` — added `@tailwindcss/typography ^0.5.19` to devDependencies
+- `packages/app/tailwind.config.js` — added `require('@tailwindcss/typography')` to plugins array
+**Patterns/decisions:** No changes to `message-feed.tsx` or any CSS. The fix is entirely in config.
+**Gotchas:** None.
+---
+
 ## T-049: Fix SIGPIPE in trim_handoff that kills every ticket run
 **Date:** 2026-04-19
 **Built:** Replaced `echo "$content" | grep/head` pipelines in `trim_handoff` with direct file reads (`grep "$file"` / `head -n N "$file"`). This eliminates the SIGPIPE that killed every run when `head` closed the pipe early on large HANDOFF.md files under `set -euo pipefail`. Also removed the intermediate `content` variable that held the entire file in memory.
