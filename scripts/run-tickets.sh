@@ -274,7 +274,7 @@ will use this to fix the issue.
 QAPROMPT
 )"
 
-  claude --model sonnet --permission-mode bypassPermissions --print \
+  claude --model claude-opus-4-8 --permission-mode bypassPermissions --print \
     "$qa_prompt" > "$qa_output_file" 2>&1
 
   if grep -q '^RESULT: PASS' "$qa_output_file"; then
@@ -372,7 +372,7 @@ run_ticket() {
   echo "[$(date '+%H:%M:%S')] Starting $ticket_id (Coding 1)" > "$coding_log"
 
   set +o pipefail
-  cd "$REPO_ROOT" && claude --model sonnet --permission-mode bypassPermissions --output-format stream-json --verbose \
+  cd "$REPO_ROOT" && claude --model claude-opus-4-8 --permission-mode bypassPermissions --output-format stream-json --verbose \
     -p "$(cat "$prompt_file")" 2>>"$coding_log" | \
     tee "$log_file" | \
     while IFS= read -r line; do
@@ -405,7 +405,7 @@ run_ticket() {
 
   if [ "$handoff_before" = "$handoff_after" ]; then
     echo "Handoff not updated — running recovery..."
-    cd "$REPO_ROOT" && claude --model sonnet --permission-mode bypassPermissions --print \
+    cd "$REPO_ROOT" && claude --model claude-opus-4-8 --permission-mode bypassPermissions --print \
       "Read the git diff (run git diff) and write a handoff entry to docs/HANDOFF.md following this format:
 
 ## ${ticket_id}: ${ticket_title}
@@ -482,7 +482,7 @@ Prepend the entry to the top of docs/HANDOFF.md (create it if it doesn't exist).
         local retry_coding_log="$LOG_DIR/${ticket_id}-coding-${next_iter}.log"
         echo "[$(date '+%H:%M:%S')] Starting $ticket_id (Coding ${next_iter})" > "$retry_coding_log"
         set +o pipefail
-        cd "$REPO_ROOT" && claude --model sonnet --permission-mode bypassPermissions \
+        cd "$REPO_ROOT" && claude --model claude-opus-4-8 --permission-mode bypassPermissions \
           --output-format stream-json --verbose \
           -p "$(cat "$retry_prompt_file")" \
           2>>"$retry_coding_log" | tee -a "$log_file" | \

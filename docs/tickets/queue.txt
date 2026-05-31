@@ -47,4 +47,5 @@
 ✅ T-047-fix-script-insta-exit.md
 ✅ T-048-trim-handoff-to-one-entry.md
 ✅ T-049-fix-handoff-trim-sigpipe.md
-T-050-message-paragraph-spacing.md
+✅ T-050-message-paragraph-spacing.md
+T-051-upgrade-ticket-runner-to-opus.md

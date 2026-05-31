@@ -2,6 +2,16 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-051: Upgrade dialogue agent and ticket runner to opus 4-8
+**Date:** 2026-05-30
+**Built:** Updated both Claude invocation sites to `claude-opus-4-8`. The dialogue agent (`packages/api/src/claude-runner.ts`) had two hardcoded `claude-opus-4-7` strings (in `buildClaudeArgs` and `summarizeMessages`). The ticket runner (`scripts/run-tickets.sh`) had four `--model sonnet` occurrences covering the QA agent, primary coding agent, handoff recovery fallback, and QA retry coding agent. Because dialocus distributes `run-tickets.sh` to managed projects on each run (T-046), this single edit propagates to all downstream repos automatically.
+**Files changed:**
+- `packages/api/src/claude-runner.ts` — replaced two `claude-opus-4-7` → `claude-opus-4-8`
+- `scripts/run-tickets.sh` — replaced four `--model sonnet` → `--model claude-opus-4-8`
+**Patterns/decisions:** Used `replace_all` for both files; no other logic or flags touched.
+**Gotchas:** None.
+---
+
 ## T-050: Message paragraph spacing
 **Date:** 2026-04-20
 **Built:** Installed `@tailwindcss/typography` and registered it in `packages/app/tailwind.config.js`. The `prose prose-invert prose-sm max-w-none` classes in `message-feed.tsx` were already correct — they just had no plugin backing them. Adding the plugin activates all prose spacing (paragraphs, lists, headings) via Tailwind's typography defaults.
