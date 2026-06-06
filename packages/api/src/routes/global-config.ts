@@ -14,6 +14,7 @@ async function getConfig(): Promise<GlobalConfig> {
       claudeMdTemplate: '',
       frontendMd: '',
       backendMd: '',
+      deploymentMd: '',
       testSetupInstructionsMd: '',
       tools: [],
       updatedAt: new Date().toISOString(),

@@ -102,12 +102,12 @@ Manually triggered (not automatic). Assembles documentation from template + proj
 - `{{backend.md}}` → global backendMd from DB
 - `{{tools}}` → formatted tool list or "No tools configured."
 
-**Writes to:**
+**Writes to** (each standard only if non-empty, as siblings of CLAUDE.md):
 - `<projectDir>/CLAUDE.md` — assembled from template
-- `<projectDir>/docs/standards/frontend.md` — if non-empty
-- `<projectDir>/docs/standards/backend.md` — if non-empty
-
-Creates directories recursively if missing.
+- `<projectDir>/FRONTEND.md` — global frontendMd
+- `<projectDir>/STANDARDS.md` — global backendMd
+- `<projectDir>/DEPLOYMENT.md` — global deploymentMd (deployment blueprint standard)
+- `<projectDir>/TEST_SETUP_INSTRUCTIONS.md` — global testSetupInstructionsMd
 
 ---
 
@@ -143,13 +143,14 @@ Creates directories recursively if missing.
 - Filesystem sync (manual trigger)
 - Thread compression (summarize + fork)
 - Dark theme Slack-like UI, sidebar navigation
+- Standardized deployment blueprint — `DEPLOYMENT.md` standard (synced like other standards) + canonical `templates/deploy/` artifacts (`deploy.yml`, `firebase.json`, `deploy-manifest.json`) defining the shared stack: Vite→Firebase Hosting, Fastify→Cloud Run, Firebase Functions worker, MongoDB Atlas. Deploys run in GitHub Actions (auth via `GCP_SA_KEY`), triggered on `push: main` or `workflow_dispatch`; dialocus never deploys directly. The `deploy-manifest.json` secrets/params contract is the seam T-053 (secrets store) and T-054 (deploy dashboard) build on.
 
 ## run-tickets.sh Distribution Model
 
 `scripts/run-tickets.sh` is the canonical ticket runner. **Dialocus owns it** — managed projects (peerwise, quickcam, etc.) do not commit it. Instead, before each run, the API reads the canonical copy from dialocus's own `scripts/run-tickets.sh` and writes it to `<projectDir>/scripts/run-tickets.sh`. Managed projects have `scripts/run-tickets.sh` in their `.gitignore`.
 
 **Two distribution systems, two separate triggers:**
-- **Sync button** (manual) — writes `CLAUDE.md`, `FRONTEND.md`, `STANDARDS.md`, `TEST_SETUP_INSTRUCTIONS.md` to each project directory
+- **Sync button** (manual) — writes `CLAUDE.md`, `FRONTEND.md`, `STANDARDS.md`, `DEPLOYMENT.md`, `TEST_SETUP_INSTRUCTIONS.md` to each project directory
 - **Run tickets** (on every `POST /tickets/run`) — writes `scripts/run-tickets.sh` to the project directory before spawning
 
 ---

@@ -2,6 +2,14 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-052: Deployment blueprint standard + canonical templates
+**Date:** 2026-06-06
+**Built:** Established the source-of-truth deploy artifacts. Created the repo-root `DEPLOYMENT.md` standard (canonical monorepo layout, 3-job deploy model, GCP CI auth via `GCP_SA_KEY`, env injection, secrets/params, optional modules). Added `templates/deploy/` with a generalized `deploy.yml` (API→Cloud Run, frontend→Firebase Hosting, worker→Firebase Functions; `push: main` + `workflow_dispatch`; `__TOKEN__` placeholders), `firebase.json` (hosting + functions), `deploy-manifest.json`, and a `CLAUDE.md`. Added `DeployManifestSchema` to `@dialocus/shared` so T-053/T-054 import the contract. Distributed `DEPLOYMENT.md` exactly like FRONTEND.md/STANDARDS.md: `deploymentMd` on global config schema, written in `syncProject()`, editable in Global Settings.
+**Files changed:** Created `DEPLOYMENT.md`, `templates/deploy/{deploy.yml,firebase.json,deploy-manifest.json,CLAUDE.md}`, `packages/shared/src/schemas/deploy-manifest.ts`. Modified `packages/shared/src/index.ts`, `packages/shared/src/schemas/global-config.ts`, `packages/api/src/routes/global-config.ts`, `packages/api/src/routes/sync.ts`, `packages/app/src/components/global-settings.tsx`, and docs (`PRODUCT.md`, `PRODUCT_ZOOMED.md`, `ENGINEERING.md`, `ENGINEERING_ZOOMED.md`).
+**Patterns/decisions:** Manifest `params` map to placeholder tokens (`gcpProject`→`__GCP_PROJECT__`, etc.); mapping documented in `templates/deploy/CLAUDE.md` and ENGINEERING_ZOOMED. `deploy.yml` uses `pnpm --filter "*shared"` globs (not hardcoded scopes) so it works for any project's npm scope. Templates are scaffolded by T-054 (not synced); only `DEPLOYMENT.md` rides the sync path.
+**Gotchas:** Dialocus has no `packages/worker` — the worker job is template-only for managed projects, so don't expect it to run against dialocus itself. The manifest's optional secrets (`OPENAI_API_KEY`, `RESEND_API_KEY`) are not yet wired into `deploy.yml`'s `--set-env-vars`; add per-project as needed. T-053/T-054 are the consumers and are not built yet.
+---
+
 ## T-051: Upgrade dialogue agent and ticket runner to opus 4-8
 **Date:** 2026-05-30
 **Built:** Updated both Claude invocation sites to `claude-opus-4-8`. The dialogue agent (`packages/api/src/claude-runner.ts`) had two hardcoded `claude-opus-4-7` strings (in `buildClaudeArgs` and `summarizeMessages`). The ticket runner (`scripts/run-tickets.sh`) had four `--model sonnet` occurrences covering the QA agent, primary coding agent, handoff recovery fallback, and QA retry coding agent. Because dialocus distributes `run-tickets.sh` to managed projects on each run (T-046), this single edit propagates to all downstream repos automatically.

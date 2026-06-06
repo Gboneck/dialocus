@@ -13,9 +13,10 @@ User message → API stores it → spawns `claude` CLI in project dir → stream
 
 ## Key Subsystems
 - **Chat** — spawns CLI, parses stream events, handles resume + recovery
-- **Sync** — writes CLAUDE.md template + standards files (FRONTEND.md, STANDARDS.md, TEST_SETUP_INSTRUCTIONS.md) to project directories
+- **Sync** — writes CLAUDE.md template + standards files (FRONTEND.md, STANDARDS.md, DEPLOYMENT.md, TEST_SETUP_INSTRUCTIONS.md) to project directories
+- **Deploy Blueprint** — canonical deploy stack distributed to managed projects. `DEPLOYMENT.md` (repo root) is the standard, synced like the other standards. `templates/deploy/` holds the artifacts T-054 scaffolds into a project: `deploy.yml` (GitHub Actions, 3 jobs + `workflow_dispatch`), `firebase.json`, and `deploy-manifest.json` — the secrets/params contract validated by `DeployManifestSchema` in `@dialocus/shared` and consumed by T-053 (secrets store) and T-054 (deploy dashboard)
 - **Docs** — filesystem-backed PRODUCT.md / ENGINEERING.md per project
-- **Global Config** — singleton: CLAUDE.md template, frontend/backend standards, tools list
+- **Global Config** — singleton: CLAUDE.md template, frontend/backend/deployment standards, tools list
 - **Dev Server Logs** — on start, stdout+stderr are captured to `<projectDir>/logs/dev-server.log` (overwritten each restart); `runClaude()` accepts an optional log path injected into the agent prompt when the server is running
 - **QA Loop** — after each coding agent run, a gstack browser agent verifies `## QA Flows` from the ticket; retries up to 5 times before failing the ticket; writes structured `<ticketId>-status.json` at each phase transition and per-step log files (`<ticketId>-coding-N.log`, `<ticketId>-testing-N.log`); the UI polls these via `/run-status` and `/run-log/:stepId` endpoints to show real-time progress in a two-panel modal. Before spawning, the API copies the canonical `scripts/run-tickets.sh` from dialocus into the project (managed projects don't commit the script) and creates `logs/.running` so the UI sees `isRunning: true` immediately; the script removes the lock via `trap ... EXIT`. The API also exposes a force-unlock `DELETE` endpoint.
 - **File Attachments** — `POST /api/threads/:id/upload` saves files to `<projectDir>/.dialocus/uploads/<threadId>/<uuid>-<filename>`; attachment paths + filenames are passed through `runClaude()` and injected into the prompt so Claude reads them with its `Read` tool; attachments are stored on user messages in MongoDB; upload dir is cleaned up on thread delete

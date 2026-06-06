@@ -12,6 +12,7 @@ export const GlobalConfigSchema = z.object({
   claudeMdTemplate: z.string().default(''),
   frontendMd: z.string().default(''),
   backendMd: z.string().default(''),
+  deploymentMd: z.string().default(''),
   testSetupInstructionsMd: z.string().default(''),
   tools: z.array(ToolSchema).default([]),
   updatedAt: z.string().datetime(),
@@ -23,6 +24,7 @@ export const UpdateGlobalConfigSchema = z.object({
   claudeMdTemplate: z.string().optional(),
   frontendMd: z.string().optional(),
   backendMd: z.string().optional(),
+  deploymentMd: z.string().optional(),
   testSetupInstructionsMd: z.string().optional(),
   tools: z.array(ToolSchema).optional(),
 })

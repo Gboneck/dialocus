@@ -10,6 +10,7 @@ export function GlobalSettings() {
       <ClaudeMdTemplateSection />
       <StandardsSection title="FRONTEND.md" field="frontendMd" placeholder="Frontend/UX standards..." />
       <StandardsSection title="STANDARDS.md" field="backendMd" placeholder="Backend standards (Fastify, MongoDB, patterns)..." />
+      <StandardsSection title="DEPLOYMENT.md" field="deploymentMd" placeholder="Deployment blueprint (monorepo layout, GitHub Actions, Cloud Run, Firebase)..." />
       <StandardsSection
         title="TEST_SETUP_INSTRUCTIONS.md"
         field="testSetupInstructionsMd"
@@ -74,7 +75,7 @@ function ClaudeMdTemplateSection() {
 
 function StandardsSection({ title, field, placeholder }: {
   title: string
-  field: 'frontendMd' | 'backendMd' | 'testSetupInstructionsMd'
+  field: 'frontendMd' | 'backendMd' | 'deploymentMd' | 'testSetupInstructionsMd'
   placeholder: string
 }) {
   const queryClient = useQueryClient()

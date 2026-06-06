@@ -79,7 +79,7 @@ Sync is triggered manually — either per-project (`POST /api/projects/:id/sync`
 
 A singleton document in MongoDB (`_key: 'singleton'`, upserted on write). Stores:
 - `claudeMdTemplate` — the CLAUDE.md template with `{{placeholder}}` syntax
-- `frontendMd` / `backendMd` — shared standards propagated to all projects on sync
+- `frontendMd` / `backendMd` / `deploymentMd` — shared standards propagated to all projects on sync (written as `FRONTEND.md` / `STANDARDS.md` / `DEPLOYMENT.md` siblings of CLAUDE.md)
 - `tools` — array of `{ name, description, path }` objects, formatted into the template
 
 ### Process Lifecycle
@@ -298,6 +298,34 @@ The UI polls `run-status` every 2 seconds and shows a two-panel modal: left side
 **Script distribution:** `scripts/run-tickets.sh` is the canonical script, tracked only in dialocus. On every `POST /tickets/run`, the API reads `<dialocus-root>/scripts/run-tickets.sh` (located via `import.meta.url` — four directory levels above `packages/api/src/routes/server.ts`) and writes it to `<projectDir>/scripts/run-tickets.sh` (creating `scripts/` if needed, setting mode 0o755). The copy is skipped if source and destination paths are identical (dialocus running its own tickets). Managed projects have `scripts/run-tickets.sh` in `.gitignore` and do not commit it — the copy on disk is always overwritten before use.
 
 **`hasRun` flag in the UI:** A ticket's row shows the progress icon button when `hasRun` is true. This is: `phase !== null || ticket.completed`. The `ticket.completed` branch handles tickets completed before T-043 (no status JSON exists), ensuring they route to the progress view rather than the editor on badge click. Row click always opens the editor; the progress icon is the only way to open the log viewer.
+
+## Deploy Blueprint
+
+The canonical deploy stack lives in `templates/deploy/` and the repo-root `DEPLOYMENT.md` standard (see `templates/deploy/CLAUDE.md`). This ticket (T-052) produces only the source-of-truth artifacts; T-053 (secrets store) and T-054 (deploy dashboard) consume them.
+
+**Distribution.** `DEPLOYMENT.md` is distributed exactly like `FRONTEND.md`/`STANDARDS.md`: stored on the global config as `deploymentMd`, edited in Global Settings, and written into each project as a sibling of CLAUDE.md by `syncProject()` when non-empty. The `templates/deploy/` artifacts are *not* synced this way — they are scaffolded into a project by T-054 with placeholder substitution.
+
+**The manifest contract (`deploy-manifest.json`).** Validated by `DeployManifestSchema` in `@dialocus/shared`:
+```ts
+DeployManifestSchema = z.object({
+  secrets: z.array(z.object({ name, required: boolean, description })),
+  params:  z.array(z.object({ name, description })),
+})
+```
+- `secrets` — what CI needs. `GCP_SA_KEY`, `MONGO_URI`, `ANTHROPIC_API_KEY` are required; `OPENAI_API_KEY`, `RESEND_API_KEY` are optional. **T-053** reads this list to know which secrets a project must provision and push to GitHub.
+- `params` — per-project values: `gcpProject`, `region`, `apiServiceName`, `firebaseProject`, `hostingSite`. **T-054** collects these and substitutes them into the templates.
+
+**Placeholder tokens.** `deploy.yml` and `firebase.json` carry `__TOKEN__` placeholders that T-054 substitutes from the params:
+
+| Token | Param |
+|---|---|
+| `__GCP_PROJECT__` | `gcpProject` |
+| `__REGION__` | `region` |
+| `__API_SERVICE__` | `apiServiceName` |
+| `__FIREBASE_PROJECT__` | `firebaseProject` |
+| `__HOSTING_SITE__` | `hostingSite` |
+
+**The workflow.** `deploy.yml` has three jobs — `api` (Cloud Run, `gcloud run deploy --source .`), `app` (Firebase Hosting), `worker` (Firebase Functions) — triggered on `push: main` and `workflow_dispatch`. The dispatch trigger is the hook for T-054's Deploy button. Workspace builds use `pnpm --filter "*shared"` etc. (glob, not a hardcoded scope) so the same template works regardless of a project's npm scope.
 
 ## Known Complexity
 
