@@ -3,6 +3,7 @@ import type {
   Thread, CreateThreadInput,
   GlobalConfig, UpdateGlobalConfigInput,
   SendMessageInput, Attachment,
+  Deployment,
 } from '@dialocus/shared'
 
 const BASE = '/api'
@@ -114,6 +115,16 @@ export const secretsApi = {
     }),
   reconcile: (id: string) =>
     fetchJSON<SecretsReconcile>(`${BASE}/projects/${id}/secrets/reconcile`),
+}
+
+// Deploy — dialocus only triggers + observes; GitHub Actions does the deploy.
+export const deployApi = {
+  scaffold: (id: string) =>
+    fetchJSON<{ wrote: string[] }>(`${BASE}/projects/${id}/deploy/scaffold`, { method: 'POST' }),
+  trigger: (id: string) =>
+    fetchJSON<Deployment>(`${BASE}/projects/${id}/deploy`, { method: 'POST' }),
+  list: (id: string) =>
+    fetchJSON<Deployment[]>(`${BASE}/projects/${id}/deployments`),
 }
 
 // Threads

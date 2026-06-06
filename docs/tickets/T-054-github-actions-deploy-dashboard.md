@@ -64,4 +64,15 @@ Update these when your ticket changes how something works. If nothing needed upd
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Shared schemas:** Added the eight deploy-config fields (`gcpProject`, `region`, `apiServiceName`, `firebaseProject`, `hostingSite`, `deployWorkflow`, `deployRef`, `productionUrl`) to `ProjectSchema` (optional) and `UpdateProjectSchema` (optional+nullable). New `packages/shared/src/schemas/deployment.ts` with `DeployStatusSchema` (`queued`/`in_progress`/`success`/`failed`/`cancelled`) and `DeploymentSchema`, exported from `index.ts`.
+
+**API (`packages/api/src/routes/deploy.ts`, new):**
+- `POST /deploy/scaffold` — copies the three templates into the project (`deploy.yml`→`.github/workflows/`, `firebase.json`→root, `deploy-manifest.json`→`.dialocus/` verbatim), substituting the five `__TOKEN__` placeholders. 400 if any required param is unset.
+- `POST /deploy` — `git rev-parse <ref>` for the SHA, `gh workflow run`, run-id capture by polling `gh run list` (newest workflow_dispatch run at/after the trigger, with a 10s skew buffer, up to 6 attempts), then inserts a `deployments` record (`status: 'queued'`). Surfaces git/gh stderr as 400.
+- `GET /deployments` — history latest-first; lazily refreshes any non-terminal record from `gh run view` before responding (no worker). Registered in `index.ts`.
+
+**Frontend:** `deployApi` (scaffold/trigger/list) added to `api.ts`. New `deploy-settings.tsx` (status badge, Deploy + Scaffold buttons gated on saved params with a missing-params hint, `deployments` polled via `refetchInterval` — 4s active / 20s idle, history rows with faint dividers linking to each run, config form with Save). Wired as a new `'deploy'` subtab in `project-settings.tsx`.
+
+**Docs:** PRODUCT.md (What's Built), PRODUCT_ZOOMED.md (Deploy Dashboard section: state machine + trigger-vs-observe + "deploys run in GitHub Actions"), ENGINEERING.md (Deploy subsystem + `deployments` collection), ENGINEERING_ZOOMED.md (run-id capture quirk, lazy-refresh rationale, SHA capture, Mongo record shape) all updated.
+
+**Verification:** `tsc --noEmit` clean across shared/api/app; app production build clean. API exercised via curl (scaffold writes correctly-substituted files to a throwaway project; `GET /deployments` returns `[]`; 400 on incomplete config). Deploy tab visually verified in-browser (renders, correct disabled/hint state, no console errors). `gh`-backed trigger/refresh not exercised against a live workflow run.

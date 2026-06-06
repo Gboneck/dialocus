@@ -352,6 +352,40 @@ Validated by `SecretsStoreSchema` (Zod) on read — a corrupt file throws rather
 
 **Why name-level reconcile.** `gh secret list` returns names + timestamps only — GitHub never exposes values. So reconcile can only diff names; the local file is the sole source of truth for values (`gh` is assumed installed + authenticated on the host, same prerequisite as the `claude` CLI).
 
+## Deploy Dashboard
+
+Per-project deploy trigger + observability. `routes/deploy.ts` owns the HTTP surface and the `git`/`gh` mechanics. **Dialocus only triggers and observes — GitHub Actions does the deploy.**
+
+**Routes** (`/api/projects/:id`):
+- `POST /deploy/scaffold` → copies the three `templates/deploy/` files into the project, substituting the project's params into the `__TOKEN__` placeholders (`deploy.yml` → `.github/workflows/deploy.yml`, `firebase.json` → repo root, `deploy-manifest.json` → `.dialocus/deploy-manifest.json` verbatim, since it has no placeholders). 400 if any required param is unset. Same canonical-copy pattern as `run-tickets.sh` (root located via `import.meta.url`, four levels above `routes/`).
+- `POST /deploy` → triggers a deploy (cwd = project dir). 400 if config incomplete. Resolves the SHA, dispatches the workflow, captures the run id, inserts a `deployments` record with `status: 'queued'`, and returns it.
+- `GET /deployments` → history, latest first, with lazy refresh (below).
+
+**SHA capture.** Before dispatching, `git rev-parse <ref>` resolves the local SHA of the deploy ref so the record says *what* was deployed. If the captured run reports a `headSha`, that wins (it's the SHA GitHub actually built). `git rev-parse` failing (not a repo / bad ref) is a 400 — it also pre-validates that the dispatch can work.
+
+**Run-id capture quirk.** `gh workflow run` does **not** return the dispatched run's id — a known gh limitation. We recover it by polling `gh run list --workflow <wf> --branch <ref> --event workflow_dispatch --limit 5 --json databaseId,headSha,createdAt,url,status` right after dispatch, and selecting the newest run whose `createdAt` is at/after the trigger moment (with a 10s buffer for host↔GitHub clock skew). Up to 6 short-spaced attempts, because the run takes a moment to appear. If capture fails, the record is still inserted with `workflowRunId: null` / `runUrl: null` — it just can't be refreshed later.
+
+**Lazy refresh on read (why no worker).** A deploy can take minutes; a background poller would be a whole subsystem (scheduling, lifecycle, failure handling) for a single-user local tool. Instead, `GET /deployments` refreshes any non-terminal record (`queued`/`in_progress`) inline before responding: `gh run view <id> --json status,conclusion,url`, mapped onto the state machine and written back to Mongo if changed. Consequence: a record's status trails GitHub by one read — it only advances when someone opens the Deploy tab (which the UI polls on a `refetchInterval`, fast while a deploy is active, slow otherwise).
+
+**State mapping.** GitHub's in-flight `status` (`queued`/`in_progress`) passes through unchanged; a `completed` run resolves by `conclusion` — `success` → `success`, `cancelled` → `cancelled`, everything else (failure, timed_out, …) → `failed`. The non-terminal set is `['queued', 'in_progress']`.
+
+**Mongo record shape** (`deployments` collection, validated by `DeploymentSchema` in `@dialocus/shared` on insert):
+```jsonc
+{
+  "id": "uuid",
+  "projectId": "uuid",
+  "sha": "abc1234...",
+  "ref": "main",
+  "triggeredAt": "2026-06-06T...",      // ISO string
+  "workflowRunId": 1234567890,          // null if capture failed
+  "runUrl": "https://github.com/.../actions/runs/...", // null if capture failed
+  "status": "queued",                   // queued|in_progress|success|failed|cancelled
+  "conclusion": null                    // gh conclusion verbatim once terminal
+}
+```
+
+`gh`/`git` are assumed installed + authenticated with a git remote on the host (same prerequisite as the secrets store). All `gh`/`git` failures surface their stderr verbatim as structured errors, never swallowed.
+
 ## Known Complexity
 
 **`workingDirectory` vs `directory`:** The chat and sync routes use `project.workingDirectory ?? project.directory` as the cwd. The schema only defines `directory`. The `workingDirectory` field appears to be a remnant or undocumented override — code defensively falls back to `directory`.

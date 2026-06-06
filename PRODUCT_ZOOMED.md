@@ -145,6 +145,7 @@ Manually triggered (not automatic). Assembles documentation from template + proj
 - Dark theme Slack-like UI, sidebar navigation
 - Standardized deployment blueprint — `DEPLOYMENT.md` standard (synced like other standards) + canonical `templates/deploy/` artifacts (`deploy.yml`, `firebase.json`, `deploy-manifest.json`) defining the shared stack: Vite→Firebase Hosting, Fastify→Cloud Run, Firebase Functions worker, MongoDB Atlas. Deploys run in GitHub Actions (auth via `GCP_SA_KEY`), triggered on `push: main` or `workflow_dispatch`; dialocus never deploys directly. The `deploy-manifest.json` secrets/params contract is the seam T-053 (secrets store) and T-054 (deploy dashboard) build on.
 - Per-project secrets store (Secrets tab) — local out-of-repo source of truth for env/secrets, with `.env` write, GitHub Actions push, and name-level reconcile against GitHub (see Secrets Store below)
+- Per-project deploy dashboard (Deploy tab) — scaffold the canonical deploy files, trigger a deploy via `workflow_dispatch`, and track deploy state/history (see Deploy Dashboard below)
 
 ## run-tickets.sh Distribution Model
 
@@ -171,6 +172,18 @@ Because GitHub never returns values, **reconcile is a name-level diff**, not a v
 - **Required but missing** — secrets the deploy manifest marks `required` that aren't in the local store yet (so a fresh project sees exactly what it still needs).
 
 The required/optional names come from the project's `deploy-manifest.json` (falling back to dialocus's canonical template), keeping the secrets surface aligned with the deploy blueprint.
+
+## Deploy Dashboard
+
+**Dialocus does not deploy — GitHub Actions does.** The Deploy tab is a trigger + observability layer; the actual build/push happens in the project's GitHub Actions workflow. This is the same rule the deploy blueprint already encodes: deploys run in CI, never directly from a developer's machine or from dialocus.
+
+The division of labor is **trigger vs. observe**:
+- **Trigger** — dialocus dispatches the workflow (`gh workflow run <workflow> --ref <ref>`) and records what was deployed (the resolved SHA of the ref). That's the extent of dialocus's authority over a deploy.
+- **Observe** — once GitHub owns the run, dialocus only reads its state back. There is no control (no cancel/retry from dialocus); GitHub manages concurrency, so triggering while a deploy is in flight is allowed (the UI just notes it).
+
+**Deploy state machine** (one record per trigger): `queued` → `in_progress` → `success` | `failed` | `cancelled`. The first two are non-terminal (GitHub's in-flight `status`); the last three are terminal (mapped from GitHub's `conclusion`). State is refreshed **lazily on read** — there is no background worker, so a record's status trails GitHub by one read of the Deploy tab.
+
+Before a project can scaffold or deploy, the five manifest params (`gcpProject`, `region`, `apiServiceName`, `firebaseProject`, `hostingSite`) must be set; the UI blocks both actions and names what's missing. Scaffolding writes the canonical `deploy.yml`, `firebase.json`, and `deploy-manifest.json` into the project with those params substituted into the template placeholders.
 
 ## Ticket Run State Machine
 

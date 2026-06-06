@@ -5,8 +5,9 @@ import { projectsApi } from '../api.js'
 import type { RunStep } from '../api.js'
 import { MarkdownEditor } from './markdown-editor.js'
 import { SecretsSettings } from './secrets-settings.js'
+import { DeploySettings } from './deploy-settings.js'
 
-type SettingsTab = 'overview' | 'tickets' | 'context' | 'secrets'
+type SettingsTab = 'overview' | 'tickets' | 'context' | 'secrets' | 'deploy'
 
 export function ProjectSettings() {
   const params = useParams({ strict: false }) as { projectId: string }
@@ -306,6 +307,16 @@ export function ProjectSettings() {
             }`}
           >
             Secrets
+          </button>
+          <button
+            onClick={() => setSettingsTab('deploy')}
+            className={`px-3 py-1.5 text-sm font-medium rounded-t transition-colors ${
+              settingsTab === 'deploy'
+                ? 'text-white border-b-2 border-blue-500'
+                : 'text-gray-400 hover:text-gray-200'
+            }`}
+          >
+            Deploy
           </button>
         </div>
       </div>
@@ -788,6 +799,8 @@ export function ProjectSettings() {
         )}
 
         {settingsTab === 'secrets' && <SecretsSettings projectId={params.projectId} />}
+
+        {settingsTab === 'deploy' && <DeploySettings projectId={params.projectId} />}
       </div>
     </div>
   )
