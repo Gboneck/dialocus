@@ -62,4 +62,15 @@ Update these when your ticket changes how something works. If nothing needed upd
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Built.** Per-project secrets store: a local out-of-repo file is the single source of truth for a project's env/secrets, with `.env` write, GitHub Actions push, and a name-level reconcile against GitHub.
+
+- **Store** (`packages/api/src/secrets-store.ts`): the only module that touches the secrets path. `readSecretsStore`/`writeSecretsStore` (named args) over `~/.dialocus/projects/<projectId>.json`, shape `{ env, meta: { lastPushedAt?, lastReconciledAt? } }`, validated by a Zod `SecretsStoreSchema`. Missing file → empty store; corrupt file → throws. Dir is `mkdir -p`'d on first write. Values never go to Mongo, never logged.
+- **API** (`packages/api/src/routes/secrets.ts`, registered in `index.ts`): `GET /secrets` (keys + meta + manifest required/optional + missingRequired — **never values**), `GET /secrets/:key` (reveal one), `PUT /secrets` (patch `{ set?, remove? }`), `POST /secrets/write-env` (writes `.env`, appends `.env` to `.gitignore` if missing), `POST /secrets/push-github` (`gh secret set --body-file -`, value via stdin; surfaces gh stderr verbatim), `GET /secrets/reconcile` (`gh secret list --json name,updatedAt` → three drift buckets). Manifest read from `<projectDir>/.dialocus/deploy-manifest.json`, falling back to dialocus's `templates/deploy/deploy-manifest.json`.
+- **UI** (`packages/app/src/components/secrets-settings.tsx`, wired into `project-settings.tsx` as a new `'secrets'` subtab; client methods in `api.ts`): masked key/value editor with per-row reveal, add/remove, required-but-missing chips that pre-fill a row, and Save / Write .env / Push to GitHub / Reconcile buttons each with loading + success/error feedback. Reconcile renders the three buckets with "in GitHub but not tracked" made visually prominent.
+
+**Decisions.**
+- `PUT /secrets` is a **patch** (`set`/`remove`), not a full-map replace — the masked editor only knows revealed/typed values, so a full-map PUT would clobber untouched secrets.
+- Reveal is a **separate per-key GET**; the list endpoint never returns values.
+- Tracked rows have a read-only KEY (rename = remove + add) to keep patch/diff unambiguous.
+
+**Docs updated.** PRODUCT.md (What's Built — secrets tab), PRODUCT_ZOOMED.md (new "Secrets Store" section: values-never-in-Mongo, GitHub write-only for values, the three drift buckets), ENGINEERING.md (Secrets Store subsystem bullet), ENGINEERING_ZOOMED.md (new "Secrets Store" section: file path/shape, gh mechanics, reveal flow, gitignore safeguard, route-ordering note).

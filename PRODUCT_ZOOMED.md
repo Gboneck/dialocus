@@ -144,6 +144,7 @@ Manually triggered (not automatic). Assembles documentation from template + proj
 - Thread compression (summarize + fork)
 - Dark theme Slack-like UI, sidebar navigation
 - Standardized deployment blueprint — `DEPLOYMENT.md` standard (synced like other standards) + canonical `templates/deploy/` artifacts (`deploy.yml`, `firebase.json`, `deploy-manifest.json`) defining the shared stack: Vite→Firebase Hosting, Fastify→Cloud Run, Firebase Functions worker, MongoDB Atlas. Deploys run in GitHub Actions (auth via `GCP_SA_KEY`), triggered on `push: main` or `workflow_dispatch`; dialocus never deploys directly. The `deploy-manifest.json` secrets/params contract is the seam T-053 (secrets store) and T-054 (deploy dashboard) build on.
+- Per-project secrets store (Secrets tab) — local out-of-repo source of truth for env/secrets, with `.env` write, GitHub Actions push, and name-level reconcile against GitHub (see Secrets Store below)
 
 ## run-tickets.sh Distribution Model
 
@@ -154,6 +155,22 @@ Manually triggered (not automatic). Assembles documentation from template + proj
 - **Run tickets** (on every `POST /tickets/run`) — writes `scripts/run-tickets.sh` to the project directory before spawning
 
 ---
+
+## Secrets Store
+
+Each project's secrets get one durable home so agents stop setting values into GitHub and forgetting them.
+
+**Values live in exactly one place — a local file outside every repo** (`~/.dialocus/projects/<projectId>.json`). Hard rules:
+- **Never in Mongo.** Mongo holds project metadata, never secret values.
+- **Never committed.** Writing a project's `.env` also appends `.env` to its `.gitignore` if missing.
+- **GitHub is write-only for values.** `gh secret set` pushes values up, but `gh secret list` returns secret **names + updated timestamps only — never values**. So GitHub can never be the source of truth; the local file is.
+
+Because GitHub never returns values, **reconcile is a name-level diff**, not a value comparison. It produces three drift buckets:
+- **In GitHub but not tracked** — secrets present in GitHub Actions with no local record. The forgotten ones; surfaced most prominently in the UI.
+- **Tracked but not pushed** — secrets in the local store whose names don't yet exist in GitHub.
+- **Required but missing** — secrets the deploy manifest marks `required` that aren't in the local store yet (so a fresh project sees exactly what it still needs).
+
+The required/optional names come from the project's `deploy-manifest.json` (falling back to dialocus's canonical template), keeping the secrets surface aligned with the deploy blueprint.
 
 ## Ticket Run State Machine
 

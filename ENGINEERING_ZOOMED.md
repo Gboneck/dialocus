@@ -327,6 +327,31 @@ DeployManifestSchema = z.object({
 
 **The workflow.** `deploy.yml` has three jobs — `api` (Cloud Run, `gcloud run deploy --source .`), `app` (Firebase Hosting), `worker` (Firebase Functions) — triggered on `push: main` and `workflow_dispatch`. The dispatch trigger is the hook for T-054's Deploy button. Workspace builds use `pnpm --filter "*shared"` etc. (glob, not a hardcoded scope) so the same template works regardless of a project's npm scope.
 
+## Secrets Store
+
+Per-project env/secrets, kept in a local file outside every repo. `secrets-store.ts` owns the path; `routes/secrets.ts` owns the HTTP surface and the `gh` mechanics.
+
+**File path & shape.** `~/.dialocus/projects/<projectId>.json` (resolve `~` via `os.homedir()`; the dir is `mkdir -p`'d on first write):
+```jsonc
+{
+  "env": { "MONGO_URI": "mongodb+srv://...", "ANTHROPIC_API_KEY": "sk-..." },
+  "meta": { "lastPushedAt": "2026-06-06T...", "lastReconciledAt": "2026-06-06T..." }
+}
+```
+Validated by `SecretsStoreSchema` (Zod) on read — a corrupt file throws rather than silently dropping secrets. A missing file reads as `{ env: {}, meta: {} }`. **Values never go to Mongo and are never logged.**
+
+**Routes** (`/api/projects/:id/secrets`):
+- `GET /secrets` → `{ keys, meta, required, optional, missingRequired }` — **keys only, never values**. `required`/`optional` come from the deploy manifest; `missingRequired` = required names not in the store.
+- `GET /secrets/:key` → `{ key, value }` — the reveal flow. Values are fetched one at a time behind an explicit "Reveal" action, never returned in the list. (Fastify routes the static `/secrets/reconcile` ahead of the param `/secrets/:key`, so there's no collision.)
+- `PUT /secrets` → patch body `{ set?: Record<string,string>, remove?: string[] }`. A patch, **not** a full-map replace: the masked editor only knows the values the user revealed or typed, so a full-map PUT would clobber untouched secrets.
+- `POST /secrets/write-env` → writes `<projectDir>/.env` (`KEY=value\n`) from the store, then `ensureGitignored()` appends `.env` to the project `.gitignore` if it isn't already ignored. Returns keys written.
+- `POST /secrets/push-github` → optional `{ keys }` subset. For each key runs `gh secret set <KEY> --body-file -` (value piped via **stdin**, not argv, so it never lands in the process list), `cwd` = project dir (gh resolves the repo from the git remote). Updates `meta.lastPushedAt`. On non-zero exit, returns `{ error: <gh stderr verbatim>, pushed }`.
+- `GET /secrets/reconcile` → runs `gh secret list --json name,updatedAt`, diffs names against the store keys and manifest. Returns `{ inGitHubNotTracked: [{name,updatedAt}], trackedNotPushed: [name], missingRequired: [name] }`. Updates `meta.lastReconciledAt`.
+
+**Manifest resolution.** `readDeployManifest()` tries `<projectDir>/.dialocus/deploy-manifest.json` first, then falls back to dialocus's `templates/deploy/deploy-manifest.json`, validating with `DeployManifestSchema`.
+
+**Why name-level reconcile.** `gh secret list` returns names + timestamps only — GitHub never exposes values. So reconcile can only diff names; the local file is the sole source of truth for values (`gh` is assumed installed + authenticated on the host, same prerequisite as the `claude` CLI).
+
 ## Known Complexity
 
 **`workingDirectory` vs `directory`:** The chat and sync routes use `project.workingDirectory ?? project.directory` as the cwd. The schema only defines `directory`. The `workingDirectory` field appears to be a remnant or undocumented override — code defensively falls back to `directory`.

@@ -79,6 +79,43 @@ export const projectsApi = {
     }),
 }
 
+export type SecretsList = {
+  keys: string[]
+  meta: { lastPushedAt?: string; lastReconciledAt?: string }
+  required: string[]
+  optional: string[]
+  missingRequired: string[]
+}
+
+export type SecretsReconcile = {
+  inGitHubNotTracked: { name: string; updatedAt: string }[]
+  trackedNotPushed: string[]
+  missingRequired: string[]
+}
+
+// Secrets — values live in a local out-of-repo file, never in Mongo. The list
+// endpoint returns keys only; reveal fetches a single value on demand.
+export const secretsApi = {
+  list: (id: string) =>
+    fetchJSON<SecretsList>(`${BASE}/projects/${id}/secrets`),
+  reveal: (id: string, key: string) =>
+    fetchJSON<{ key: string; value: string }>(`${BASE}/projects/${id}/secrets/${encodeURIComponent(key)}`),
+  save: (id: string, patch: { set?: Record<string, string>; remove?: string[] }) =>
+    fetchJSON<{ keys: string[] }>(`${BASE}/projects/${id}/secrets`, {
+      method: 'PUT',
+      body: JSON.stringify(patch),
+    }),
+  writeEnv: (id: string) =>
+    fetchJSON<{ wrote: string[] }>(`${BASE}/projects/${id}/secrets/write-env`, { method: 'POST' }),
+  pushGithub: (id: string, keys?: string[]) =>
+    fetchJSON<{ pushed: string[] }>(`${BASE}/projects/${id}/secrets/push-github`, {
+      method: 'POST',
+      body: JSON.stringify({ keys }),
+    }),
+  reconcile: (id: string) =>
+    fetchJSON<SecretsReconcile>(`${BASE}/projects/${id}/secrets/reconcile`),
+}
+
 // Threads
 export const threadsApi = {
   list: (projectId: string) => fetchJSON<Thread[]>(`${BASE}/projects/${projectId}/threads`),

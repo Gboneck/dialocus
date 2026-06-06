@@ -49,6 +49,6 @@
 ✅ T-049-fix-handoff-trim-sigpipe.md
 ✅ T-050-message-paragraph-spacing.md
 ✅ T-051-upgrade-ticket-runner-to-opus.md
-T-052-deployment-blueprint-standard.md
+✅ T-052-deployment-blueprint-standard.md
 T-053-project-secrets-store.md
 T-054-github-actions-deploy-dashboard.md

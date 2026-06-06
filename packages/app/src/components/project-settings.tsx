@@ -4,8 +4,9 @@ import { useParams, useNavigate } from '@tanstack/react-router'
 import { projectsApi } from '../api.js'
 import type { RunStep } from '../api.js'
 import { MarkdownEditor } from './markdown-editor.js'
+import { SecretsSettings } from './secrets-settings.js'
 
-type SettingsTab = 'overview' | 'tickets' | 'context'
+type SettingsTab = 'overview' | 'tickets' | 'context' | 'secrets'
 
 export function ProjectSettings() {
   const params = useParams({ strict: false }) as { projectId: string }
@@ -295,6 +296,16 @@ export function ProjectSettings() {
             }`}
           >
             Context
+          </button>
+          <button
+            onClick={() => setSettingsTab('secrets')}
+            className={`px-3 py-1.5 text-sm font-medium rounded-t transition-colors ${
+              settingsTab === 'secrets'
+                ? 'text-white border-b-2 border-blue-500'
+                : 'text-gray-400 hover:text-gray-200'
+            }`}
+          >
+            Secrets
           </button>
         </div>
       </div>
@@ -775,6 +786,8 @@ export function ProjectSettings() {
             </div>
           </div>
         )}
+
+        {settingsTab === 'secrets' && <SecretsSettings projectId={params.projectId} />}
       </div>
     </div>
   )
