@@ -281,7 +281,23 @@ At each phase transition, `run_ticket` writes `$LOG_DIR/<ticket_id>-status.json`
 
 Valid `phase` values: `"coding"`, `"testing"`, `"done"`, `"failed"`. Valid step `status` values: `"pending"`, `"running"`, `"done"`, `"failed"`.
 
-Per-step log file naming: `<ticket_id>-coding-<N>.log` (timestamped tool events) and `<ticket_id>-testing-<N>.log` (QA agent `--print` output). The combined raw stream-json log (`<ticket_id>.log`) is preserved for debugging.
+Per-step log file naming: `<ticket_id>-coding-<N>.log` (the formatted live feed, see below) and `<ticket_id>-testing-<N>.log` (QA agent `--print` output). The combined raw stream-json log (`<ticket_id>.log`) is preserved for debugging.
+
+**Coding-step live feed (`format-stream.mjs`):**
+
+The coding agent runs with `--output-format stream-json --verbose`. Its stdout is piped `claude … | tee <ticket_id>.log | node "$FORMATTER" <ticket_id>-coding-<N>.log`, where `$FORMATTER` is `logs/format-stream.mjs`. `run-tickets.sh` **writes `format-stream.mjs` to `logs/` at runtime** from a single-quoted heredoc (`<<'FORMATTER_EOF'`, so bash does no interpolation of the JS body). This is required because the API distributes only `run-tickets.sh` to managed projects — a sibling `.mjs` would not propagate, so the script materializes the formatter itself. Node is already the project runtime, so this adds no dependency.
+
+Interface: `node format-stream.mjs <stepLogPath>`. It reads newline-delimited stream-json on stdin and **appends** a `[HH:MM:SS] …` line per meaningful event to `stepLogPath` (the same per-step log the UI tails). Each line's parse/handle is wrapped in try/catch so a malformed or partial line is skipped silently and never stops the feed.
+
+Event shapes consumed:
+- `assistant` → iterate `message.content`: `tool_use` → `🔧 <name> <keyArg>` (keyArg derived from the **parsed** `input` per tool — `file_path` for Read/Write/Edit, truncated `command` for Bash, `pattern`(+`path`) for Grep/Glob, `description` for Task/Agent, else first short string); `text` → `💬 <text>` (≤140 chars, single line); `thinking` → a single `💭 thinking…` marker (content is never dumped — it's large and carries a signature).
+- `user` with a `tool_result` → looks up the tool name via the `tool_use_id → name` map populated from `tool_use` blocks, then emits `✓ <name> — <summary>` or `✗ <name> — <error>` (`is_error`), summary ≤140 chars.
+- `result` (final) → `✓ Completed (<duration>, <num_turns> turns)`.
+- `system`/`init` → `▶ session started · <model>`. `rate_limit_event` and other types are ignored.
+
+**Heartbeat:** an interval timer checks idle time every 10s; if nothing has been written for ≥30s it appends `⏱ still working… (<N>m elapsed, last: <lastTool or "thinking">)` so a long single operation never looks frozen. The timer is `unref`'d and cleared when stdin closes. The heartbeat is why the formatter is Node, not a bash `read` loop — a timer firing during a long gap is trivial in Node.
+
+The formatted per-step log (what the UI reads) is separate from the full raw stream-json archive at `logs/<ticket_id>.log`, which `tee` still produces unchanged. The old inline shell parser (`grep -o '"tool_name":"…"'`) was removed from both the first-run and retry pipe sites: `tool_name` is not a stream-json field (tool calls are `tool_use` blocks with a `name`), so it had silently logged almost nothing. `claude` remains first in each pipeline, so `${PIPESTATUS[0]}` still captures the agent's exit code for failure handling.
 
 **Run progress API endpoints (added to `packages/api/src/routes/server.ts`):**
 

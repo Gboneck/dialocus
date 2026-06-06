@@ -10,6 +10,173 @@ LOG_DIR="$REPO_ROOT/logs"
 
 mkdir -p "$LOG_DIR"
 
+# The coding-step live feed is rendered by a small Node stream formatter. run-tickets.sh is the
+# only file distributed to managed projects (the API copies just this file before each run), so
+# the formatter can't ship as a sibling — the script materializes it here at runtime. The body
+# is a single-quoted heredoc so bash performs no interpolation on the JS ($, ${}, backticks).
+FORMATTER="$LOG_DIR/format-stream.mjs"
+cat > "$FORMATTER" <<'FORMATTER_EOF'
+#!/usr/bin/env node
+// Formats Claude stream-json (newline-delimited, one JSON object per line, on stdin)
+// into a human-readable live feed appended to <stepLogPath>. Each meaningful event
+// becomes one or more `[HH:MM:SS] …` lines. Malformed lines are skipped silently so
+// the feed never stops flowing. A heartbeat fires after long idle gaps.
+//
+//   node format-stream.mjs <stepLogPath>
+
+import fs from 'node:fs'
+import readline from 'node:readline'
+
+const stepLogPath = process.argv[2]
+if (!stepLogPath) {
+  process.stderr.write('format-stream: missing <stepLogPath>\n')
+  process.exit(1)
+}
+
+const startedAt = Date.now()
+let lastActivityAt = startedAt
+let lastLabel = 'thinking'
+// tool_use_id -> tool name, so a tool_result (which only carries the id) can be labeled.
+const toolNameById = new Map()
+
+function timestamp() {
+  const d = new Date()
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
+function emit(text) {
+  fs.appendFileSync(stepLogPath, `[${timestamp()}] ${text}\n`)
+  lastActivityAt = Date.now()
+}
+
+function oneLine(text, max = 140) {
+  const collapsed = String(text).replace(/\s+/g, ' ').trim()
+  return collapsed.length > max ? collapsed.slice(0, max - 1) + '…' : collapsed
+}
+
+// Shorten a path to its trailing segments so the feed stays readable.
+function shortPath(filePath) {
+  const parts = String(filePath).split('/').filter(Boolean)
+  return parts.length <= 2 ? String(filePath) : '…/' + parts.slice(-2).join('/')
+}
+
+// The most informative argument for a tool, derived from its parsed input object.
+function keyArg(name, input) {
+  if (!input || typeof input !== 'object') return ''
+  switch (name) {
+    case 'Read':
+    case 'Write':
+    case 'Edit':
+    case 'NotebookEdit':
+      return input.file_path ? shortPath(input.file_path) : ''
+    case 'Bash':
+      return oneLine(input.command || input.description || '', 80)
+    case 'Grep':
+    case 'Glob':
+      return [input.pattern, input.path ? `in ${shortPath(input.path)}` : '']
+        .filter(Boolean)
+        .join(' ')
+    case 'Task':
+    case 'Agent':
+      return oneLine(input.description || input.prompt || '', 80)
+    default: {
+      const firstString = Object.values(input).find(
+        (v) => typeof v === 'string' && v.length <= 100,
+      )
+      return firstString ? oneLine(firstString, 80) : ''
+    }
+  }
+}
+
+// tool_result content is either a string or an array of content blocks.
+function resultText(content) {
+  if (typeof content === 'string') return content
+  if (Array.isArray(content)) {
+    return content
+      .map((block) => (typeof block === 'string' ? block : block?.text || ''))
+      .join(' ')
+  }
+  return ''
+}
+
+function handleAssistant(message) {
+  for (const block of message?.content || []) {
+    if (block.type === 'tool_use') {
+      if (block.id) toolNameById.set(block.id, block.name)
+      lastLabel = block.name
+      const arg = keyArg(block.name, block.input)
+      emit(`🔧 ${block.name}${arg ? ' ' + arg : ''}`)
+    } else if (block.type === 'text') {
+      const text = oneLine(block.text)
+      if (text) emit(`💬 ${text}`)
+    } else if (block.type === 'thinking') {
+      lastLabel = 'thinking'
+      emit('💭 thinking…')
+    }
+  }
+}
+
+function handleUser(message) {
+  for (const block of message?.content || []) {
+    if (block.type !== 'tool_result') continue
+    const name = toolNameById.get(block.tool_use_id) || 'tool'
+    const summary = oneLine(resultText(block.content).replace(/<\/?tool_use_error>/g, ''))
+    if (block.is_error) {
+      emit(`✗ ${name} — ${summary || 'error'}`)
+    } else {
+      emit(`✓ ${name}${summary ? ' — ' + summary : ''}`)
+    }
+  }
+}
+
+function handleLine(line) {
+  const trimmed = line.trim()
+  if (!trimmed) return
+  const event = JSON.parse(trimmed)
+  switch (event.type) {
+    case 'assistant':
+      handleAssistant(event.message)
+      break
+    case 'user':
+      handleUser(event.message)
+      break
+    case 'result': {
+      const seconds = event.duration_ms ? Math.round(event.duration_ms / 1000) : null
+      const parts = [
+        seconds != null ? `${seconds}s` : null,
+        event.num_turns != null ? `${event.num_turns} turns` : null,
+      ].filter(Boolean)
+      emit(`✓ Completed${parts.length ? ' (' + parts.join(', ') + ')' : ''}`)
+      break
+    }
+    case 'system':
+      if (event.subtype === 'init') emit(`▶ session started · ${event.model || 'agent'}`)
+      break
+    default:
+      break // rate_limit_event, thinking_tokens, etc. — ignore
+  }
+}
+
+// Heartbeat: if nothing has been written for ~30s, show the agent is still alive.
+const heartbeat = setInterval(() => {
+  if (Date.now() - lastActivityAt < 30_000) return
+  const minutes = Math.floor((Date.now() - startedAt) / 60_000)
+  emit(`⏱ still working… (${minutes}m elapsed, last: ${lastLabel})`)
+}, 10_000)
+heartbeat.unref?.()
+
+const rl = readline.createInterface({ input: process.stdin })
+rl.on('line', (line) => {
+  try {
+    handleLine(line)
+  } catch {
+    // Malformed or partial line — skip silently, keep the feed flowing.
+  }
+})
+rl.on('close', () => clearInterval(heartbeat))
+FORMATTER_EOF
+
 LOCK_FILE="$LOG_DIR/.running"
 
 # API creates the lockfile before spawning; trap cleans it up on any exit
@@ -375,16 +542,7 @@ run_ticket() {
   cd "$REPO_ROOT" && claude --model claude-opus-4-8 --permission-mode bypassPermissions --output-format stream-json --verbose \
     -p "$(cat "$prompt_file")" 2>>"$coding_log" | \
     tee "$log_file" | \
-    while IFS= read -r line; do
-      tool_name=$(echo "$line" | grep -o '"tool_name":"[^"]*"' | head -1 | cut -d'"' -f4)
-      if [ -n "$tool_name" ]; then
-        tool_input=$(echo "$line" | grep -o '"input":{[^}]*}' | head -1 | sed 's/"input"://')
-        echo "[$(date '+%H:%M:%S')] Tool: $tool_name $tool_input" >> "$coding_log"
-      fi
-      if echo "$line" | grep -q '"type":"result"'; then
-        echo "[$(date '+%H:%M:%S')] Completed" >> "$coding_log"
-      fi
-    done
+    node "$FORMATTER" "$coding_log"
   local exit_code=${PIPESTATUS[0]}
   set -o pipefail
 
@@ -486,16 +644,7 @@ Prepend the entry to the top of docs/HANDOFF.md (create it if it doesn't exist).
           --output-format stream-json --verbose \
           -p "$(cat "$retry_prompt_file")" \
           2>>"$retry_coding_log" | tee -a "$log_file" | \
-          while IFS= read -r line; do
-            tool_name=$(echo "$line" | grep -o '"tool_name":"[^"]*"' | head -1 | cut -d'"' -f4)
-            if [ -n "$tool_name" ]; then
-              tool_input=$(echo "$line" | grep -o '"input":{[^}]*}' | head -1 | sed 's/"input"://')
-              echo "[$(date '+%H:%M:%S')] Tool: $tool_name $tool_input" >> "$retry_coding_log"
-            fi
-            if echo "$line" | grep -q '"type":"result"'; then
-              echo "[$(date '+%H:%M:%S')] Completed" >> "$retry_coding_log"
-            fi
-          done
+          node "$FORMATTER" "$retry_coding_log"
         set -o pipefail
 
         # coding-(N+1) done; start testing-(N+1)
