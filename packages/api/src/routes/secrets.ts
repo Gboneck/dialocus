@@ -7,7 +7,14 @@ import { z } from 'zod'
 import { DeployManifestSchema } from '@dialocus/shared'
 import type { DeployManifest } from '@dialocus/shared'
 import { getDb } from '../db.js'
-import { readSecretsStore, writeSecretsStore } from '../secrets-store.js'
+import {
+  readSecretsStore,
+  writeSecretsStore,
+  resolveEnvironment,
+  describeStoreKeys,
+  keyScope,
+} from '../secrets-store.js'
+import type { SecretsStore } from '../secrets-store.js'
 
 // Walk up from this file to the dialocus repo root (holds templates/deploy/).
 function dialocusRoot(): string {
@@ -64,9 +71,28 @@ function runGh({
   })
 }
 
+// prod is the deploy target — required-but-missing, push, and reconcile are all
+// computed against the prod environment's resolved set.
+const DEPLOY_ENV = 'prod'
+
+// A .env file is `KEY=value` lines; blanks and `#` comments are ignored and the
+// split is on the FIRST `=` so values may themselves contain `=`.
+function parseDotEnv(content: string): Record<string, string> {
+  const parsed: Record<string, string> = {}
+  for (const line of content.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+    const eq = trimmed.indexOf('=')
+    if (eq === -1) continue
+    parsed[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1)
+  }
+  return parsed
+}
+
 export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
-  // List tracked secret KEYS + metadata + the manifest's required/optional
-  // names. Never returns values — use GET :key to reveal a single one.
+  // Structure only — environments, every key with its scope, and the manifest's
+  // required/optional names. Never returns values; `missingRequired` is a DEPLOY
+  // (prod) concept, so it's measured against resolve('prod').
   app.get('/api/projects/:id/secrets', async (req, reply) => {
     const { id } = req.params as { id: string }
     const dir = await getProjectDir(id)
@@ -74,67 +100,230 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
 
     const store = await readSecretsStore({ projectId: id })
     const manifest = await readDeployManifest({ projectDir: dir })
-    const keys = Object.keys(store.env)
     const required = manifest?.secrets.filter((s) => s.required).map((s) => s.name) ?? []
     const optional = manifest?.secrets.filter((s) => !s.required).map((s) => s.name) ?? []
+    const prodResolved = resolveEnvironment({ store, env: DEPLOY_ENV })
 
     return {
-      keys,
+      environments: store.environments,
+      keys: describeStoreKeys({ store }),
       meta: store.meta,
       required,
       optional,
-      missingRequired: required.filter((name) => !keys.includes(name)),
+      missingRequired: required.filter((name) => !(name in prodResolved)),
     }
   })
 
-  // Reveal a single value, behind an explicit per-key request.
+  // Reveal a single value for an environment. Shared keys ignore `env`; per-env
+  // keys return the active environment's value (empty if unset there).
   app.get('/api/projects/:id/secrets/:key', async (req, reply) => {
     const { id, key } = req.params as { id: string; key: string }
+    const { env } = z.object({ env: z.string().default('local') }).parse(req.query ?? {})
     const dir = await getProjectDir(id)
     if (!dir) return reply.code(404).send({ error: 'Project not found' })
 
     const store = await readSecretsStore({ projectId: id })
-    if (!(key in store.env)) return reply.code(404).send({ error: 'Secret not found' })
-    return { key, value: store.env[key] }
+    const scope = keyScope({ store, key })
+    if (scope === 'shared') return { key, value: store.shared[key] }
+    if (scope === 'perEnv') return { key, value: store.byEnvironment[env]?.[key] ?? '' }
+    return reply.code(404).send({ error: 'Secret not found' })
   })
 
-  // Patch the env map: `set` upserts keys/values, `remove` deletes keys. A
-  // patch (not a full-map replace) is what keeps the masked editor honest — it
-  // only knows the values the user revealed or typed, so it can't safely resend
-  // the whole map without clobbering untouched secrets.
+  // Patch values WITHIN their current scope (scope changes go through /scope).
+  // A patch — not a full replace — keeps the masked editor honest: it only knows
+  // the values the user revealed or typed, so it can't safely resend the rest.
   app.put('/api/projects/:id/secrets', async (req, reply) => {
     const { id } = req.params as { id: string }
     const dir = await getProjectDir(id)
     if (!dir) return reply.code(404).send({ error: 'Project not found' })
 
-    const { set, remove } = z
-      .object({ set: z.record(z.string()).optional(), remove: z.array(z.string()).optional() })
+    const patchSchema = z.object({ set: z.record(z.string()).optional(), remove: z.array(z.string()).optional() })
+    const { shared, byEnvironment } = z
+      .object({ shared: patchSchema.optional(), byEnvironment: z.record(patchSchema).optional() })
       .parse(req.body ?? {})
 
     const store = await readSecretsStore({ projectId: id })
-    const env = { ...store.env, ...(set ?? {}) }
-    for (const key of remove ?? []) delete env[key]
 
-    await writeSecretsStore({ projectId: id, store: { ...store, env } })
-    return { keys: Object.keys(env) }
+    const newShared = { ...store.shared, ...(shared?.set ?? {}) }
+    for (const key of shared?.remove ?? []) delete newShared[key]
+
+    const newByEnvironment: Record<string, Record<string, string>> = {}
+    for (const env of store.environments) newByEnvironment[env] = { ...(store.byEnvironment[env] ?? {}) }
+    for (const [env, patch] of Object.entries(byEnvironment ?? {})) {
+      if (!store.environments.includes(env)) {
+        return reply.code(400).send({ error: `Unknown environment: ${env}` })
+      }
+      newByEnvironment[env] = { ...newByEnvironment[env], ...(patch.set ?? {}) }
+      for (const key of patch.remove ?? []) delete newByEnvironment[env][key]
+    }
+
+    // Defend the invariant: applying these sets must not land a key in both layers.
+    const perEnvKeys = new Set<string>()
+    for (const env of store.environments) for (const key of Object.keys(newByEnvironment[env])) perEnvKeys.add(key)
+    const conflict = Object.keys(newShared).find((key) => perEnvKeys.has(key))
+    if (conflict) {
+      return reply.code(400).send({ error: `Key "${conflict}" cannot be both shared and per-environment` })
+    }
+
+    const next: SecretsStore = { ...store, shared: newShared, byEnvironment: newByEnvironment }
+    await writeSecretsStore({ projectId: id, store: next })
+    return { keys: describeStoreKeys({ store: next }) }
   })
 
-  // Write the project's .env from the store, and make sure .env is gitignored.
+  // Move a key between layers, value-preserving and server-side — so the client
+  // never has to reveal a value just to fork it across environments.
+  app.post('/api/projects/:id/secrets/scope', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const dir = await getProjectDir(id)
+    if (!dir) return reply.code(404).send({ error: 'Project not found' })
+
+    const { key, scope, fromEnv } = z
+      .object({ key: z.string(), scope: z.enum(['shared', 'perEnv']), fromEnv: z.string().optional() })
+      .parse(req.body ?? {})
+
+    const store = await readSecretsStore({ projectId: id })
+    const next: SecretsStore = {
+      ...store,
+      shared: { ...store.shared },
+      byEnvironment: Object.fromEntries(store.environments.map((env) => [env, { ...(store.byEnvironment[env] ?? {}) }])),
+    }
+
+    if (scope === 'perEnv') {
+      if (!(key in next.shared)) return reply.code(400).send({ error: `"${key}" is not a shared secret` })
+      const value = next.shared[key]
+      for (const env of next.environments) next.byEnvironment[env][key] = value
+      delete next.shared[key]
+    } else {
+      if (keyScope({ store, key }) !== 'perEnv') {
+        return reply.code(400).send({ error: `"${key}" is not a per-environment secret` })
+      }
+      if (!fromEnv) return reply.code(400).send({ error: 'fromEnv is required when collapsing to shared' })
+      if (!store.environments.includes(fromEnv)) {
+        return reply.code(400).send({ error: `Unknown environment: ${fromEnv}` })
+      }
+      // Keep the value the user is looking at; the other environments' values
+      // for this key are intentionally discarded (the UI warns first).
+      next.shared[key] = next.byEnvironment[fromEnv]?.[key] ?? ''
+      for (const env of next.environments) delete next.byEnvironment[env][key]
+    }
+
+    await writeSecretsStore({ projectId: id, store: next })
+    return { keys: describeStoreKeys({ store: next }) }
+  })
+
+  // Manage the environment list. `local` and `prod` are permanent. Removing an
+  // env drops its per-env values; shared keys are untouched.
+  app.post('/api/projects/:id/secrets/environments', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const dir = await getProjectDir(id)
+    if (!dir) return reply.code(404).send({ error: 'Project not found' })
+
+    const envName = z.string().regex(/^[a-z][a-z0-9-]*$/, 'Use lowercase letters, digits and dashes')
+    const { add, remove } = z
+      .object({ add: z.array(envName).optional(), remove: z.array(z.string()).optional() })
+      .parse(req.body ?? {})
+
+    const store = await readSecretsStore({ projectId: id })
+    const environments = [...store.environments]
+    const byEnvironment: Record<string, Record<string, string>> = { ...store.byEnvironment }
+
+    for (const env of add ?? []) {
+      if (environments.includes(env)) continue
+      environments.push(env)
+      byEnvironment[env] = {}
+    }
+    for (const env of remove ?? []) {
+      if (env === 'local' || env === 'prod') {
+        return reply.code(400).send({ error: `"${env}" is a permanent environment and can't be removed` })
+      }
+      const at = environments.indexOf(env)
+      if (at !== -1) environments.splice(at, 1)
+      delete byEnvironment[env]
+    }
+
+    await writeSecretsStore({ projectId: id, store: { ...store, environments, byEnvironment } })
+    return { environments }
+  })
+
+  // Write the project's .env from one environment's resolved set, and make sure
+  // .env is gitignored. The store keeps every environment's layers intact, so
+  // writing `local` then `prod` each materializes that env without losing the other.
   app.post('/api/projects/:id/secrets/write-env', async (req, reply) => {
     const { id } = req.params as { id: string }
     const dir = await getProjectDir(id)
     if (!dir) return reply.code(404).send({ error: 'Project not found' })
 
+    const { env } = z.object({ env: z.string().default('local') }).parse(req.body ?? {})
     const store = await readSecretsStore({ projectId: id })
-    const keys = Object.keys(store.env)
-    const body = keys.map((key) => `${key}=${store.env[key]}`).join('\n')
+    if (!store.environments.includes(env)) return reply.code(400).send({ error: `Unknown environment: ${env}` })
+
+    const resolved = resolveEnvironment({ store, env })
+    const keys = Object.keys(resolved)
+    const body = keys.map((key) => `${key}=${resolved[key]}`).join('\n')
     await writeFile(join(dir, '.env'), keys.length ? `${body}\n` : '', 'utf-8')
     await ensureGitignored({ projectDir: dir, entry: '.env' })
 
-    return { wrote: keys }
+    return { env, wrote: keys }
   })
 
-  // Push secrets to GitHub Actions. Optional `keys` selects a subset.
+  // Read the project's .env back into the store — the values-into-the-UI flow.
+  // Preview (apply falsy) returns the diff with NO writes and NO values; apply
+  // merges per the import target rule (existing scope wins; new keys → per-env).
+  app.post('/api/projects/:id/secrets/import-env', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const dir = await getProjectDir(id)
+    if (!dir) return reply.code(404).send({ error: 'Project not found' })
+
+    const { env, apply } = z
+      .object({ env: z.string().default('local'), apply: z.boolean().optional() })
+      .parse(req.body ?? {})
+    const store = await readSecretsStore({ projectId: id })
+    if (!store.environments.includes(env)) return reply.code(400).send({ error: `Unknown environment: ${env}` })
+
+    let content: string
+    try {
+      content = await readFile(join(dir, '.env'), 'utf-8')
+    } catch {
+      return reply.code(400).send({ error: 'No .env file in the project to import' })
+    }
+    const imported = parseDotEnv(content)
+    const resolved = resolveEnvironment({ store, env })
+
+    // Diff each imported key against the store + this env's resolved value.
+    // Entries carry key + scope only — never values (a `changed` shared value
+    // would otherwise leak a tracked secret).
+    const added: { key: string; scope: 'perEnv' }[] = []
+    const changed: { key: string; scope: 'shared' | 'perEnv'; affectsAllEnvironments?: boolean }[] = []
+    const unchanged: { key: string; scope: 'shared' | 'perEnv' }[] = []
+    for (const [key, value] of Object.entries(imported)) {
+      const scope = keyScope({ store, key })
+      if (scope === null) {
+        added.push({ key, scope: 'perEnv' })
+      } else if ((resolved[key] ?? '') === value) {
+        unchanged.push({ key, scope })
+      } else {
+        changed.push(scope === 'shared' ? { key, scope, affectsAllEnvironments: true } : { key, scope })
+      }
+    }
+
+    if (!apply) return { applied: false, new: added, changed, unchanged }
+
+    const next: SecretsStore = {
+      ...store,
+      shared: { ...store.shared },
+      byEnvironment: Object.fromEntries(store.environments.map((e) => [e, { ...(store.byEnvironment[e] ?? {}) }])),
+    }
+    for (const [key, value] of Object.entries(imported)) {
+      // Import target rule: existing shared → shared (all envs); existing per-env
+      // → this env; new → this env (a .env is one environment's materialized truth).
+      if (keyScope({ store, key }) === 'shared') next.shared[key] = value
+      else next.byEnvironment[env][key] = value
+    }
+    await writeSecretsStore({ projectId: id, store: next })
+    return { applied: true, new: added, changed, unchanged }
+  })
+
+  // Push prod's resolved values to GitHub Actions. Optional `keys` selects a subset.
   app.post('/api/projects/:id/secrets/push-github', async (req, reply) => {
     const { id } = req.params as { id: string }
     const dir = await getProjectDir(id)
@@ -142,15 +331,16 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
 
     const { keys } = z.object({ keys: z.array(z.string()).optional() }).parse(req.body ?? {})
     const store = await readSecretsStore({ projectId: id })
-    const selected = keys ?? Object.keys(store.env)
+    const prodResolved = resolveEnvironment({ store, env: DEPLOY_ENV })
+    const selected = keys ?? Object.keys(prodResolved)
 
     const pushed: string[] = []
     for (const key of selected) {
-      if (!(key in store.env)) continue
+      if (!(key in prodResolved)) continue
       const result = await runGh({
         args: ['secret', 'set', key, '--body-file', '-'],
         cwd: dir,
-        input: store.env[key],
+        input: prodResolved[key],
       })
       if (result.code !== 0) {
         return reply.code(500).send({ error: result.stderr.trim() || `gh exited with code ${result.code}`, pushed })
@@ -165,7 +355,7 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
     return { pushed }
   })
 
-  // Diff GitHub's secret NAMES against the store and the manifest.
+  // Diff GitHub's secret NAMES against prod's resolved keys and the manifest.
   app.get('/api/projects/:id/secrets/reconcile', async (req, reply) => {
     const { id } = req.params as { id: string }
     const dir = await getProjectDir(id)
@@ -182,7 +372,7 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
     const githubNames = new Set(githubSecrets.map((s) => s.name))
 
     const store = await readSecretsStore({ projectId: id })
-    const trackedKeys = Object.keys(store.env)
+    const trackedKeys = Object.keys(resolveEnvironment({ store, env: DEPLOY_ENV }))
     const manifest = await readDeployManifest({ projectDir: dir })
     const requiredNames = manifest?.secrets.filter((s) => s.required).map((s) => s.name) ?? []
 

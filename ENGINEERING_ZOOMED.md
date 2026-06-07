@@ -350,19 +350,33 @@ Per-project env/secrets, kept in a local file outside every repo. `secrets-store
 **File path & shape.** `~/.dialocus/projects/<projectId>.json` (resolve `~` via `os.homedir()`; the dir is `mkdir -p`'d on first write):
 ```jsonc
 {
-  "env": { "MONGO_URI": "mongodb+srv://...", "ANTHROPIC_API_KEY": "sk-..." },
+  "environments": ["local", "prod"],         // ordered; local + prod always present, both permanent
+  "shared": { "ANTHROPIC_API_KEY": "sk-..." }, // keys with ONE value across every environment
+  "byEnvironment": {                           // keys whose value DIFFERS per environment
+    "local": { "MONGO_URI": "mongodb://localhost/app" },
+    "prod":  { "MONGO_URI": "mongodb+srv://atlas/app" }
+  },
   "meta": { "lastPushedAt": "2026-06-06T...", "lastReconciledAt": "2026-06-06T..." }
 }
 ```
-Validated by `SecretsStoreSchema` (Zod) on read — a corrupt file throws rather than silently dropping secrets. A missing file reads as `{ env: {}, meta: {} }`. **Values never go to Mongo and are never logged.**
+**The layer invariant:** a key lives in `shared` OR in `byEnvironment` (under one or more environments) — **never both**. The "varies per environment" toggle (`POST /secrets/scope`) moves a key between the layers. `PUT /secrets` defends the invariant (400 if a `set` would land a key in both).
+
+**`resolveEnvironment({ store, env })`** = `{ ...shared, ...(byEnvironment[env] ?? {}) }` — the materialized key/value set for one environment. This is what `write-env`, `push-github`, and `reconcile` operate on. The store holds *all* environments at once; a `.env` file holds *one* env's resolved set — that's the "write either env without losing the other" guarantee.
+
+**Legacy migration.** `readSecretsStore` accepts a pre-T-056 flat `{ env, meta }` file (detected by `'env' in parsed && !('environments' in parsed)`) and normalizes it in memory to `{ environments: ['local','prod'], shared: <legacy env>, byEnvironment: { local: {}, prod: {} }, meta }` — legacy keys had one value, so they become `shared`. The normalized shape is persisted on the next write. A missing file reads as a fresh `{ environments: ['local','prod'], shared: {}, byEnvironment: { local: {}, prod: {} }, meta: {} }`. A corrupt (non-legacy, non-valid) file still throws via `SecretsStoreSchema.parse` rather than silently dropping secrets. **Values never go to Mongo and are never logged.** Module helpers `resolveEnvironment`, `keyScope`, and `describeStoreKeys` keep the route handlers thin and the invariant in one place.
 
 **Routes** (`/api/projects/:id/secrets`):
-- `GET /secrets` → `{ keys, meta, required, optional, missingRequired }` — **keys only, never values**. `required`/`optional` come from the deploy manifest; `missingRequired` = required names not in the store.
-- `GET /secrets/:key` → `{ key, value }` — the reveal flow. Values are fetched one at a time behind an explicit "Reveal" action, never returned in the list. (Fastify routes the static `/secrets/reconcile` ahead of the param `/secrets/:key`, so there's no collision.)
-- `PUT /secrets` → patch body `{ set?: Record<string,string>, remove?: string[] }`. A patch, **not** a full-map replace: the masked editor only knows the values the user revealed or typed, so a full-map PUT would clobber untouched secrets.
-- `POST /secrets/write-env` → writes `<projectDir>/.env` (`KEY=value\n`) from the store, then `ensureGitignored()` appends `.env` to the project `.gitignore` if it isn't already ignored. Returns keys written.
-- `POST /secrets/push-github` → optional `{ keys }` subset. For each key runs `gh secret set <KEY> --body-file -` (value piped via **stdin**, not argv, so it never lands in the process list), `cwd` = project dir (gh resolves the repo from the git remote). Updates `meta.lastPushedAt`. On non-zero exit, returns `{ error: <gh stderr verbatim>, pushed }`.
-- `GET /secrets/reconcile` → runs `gh secret list --json name,updatedAt`, diffs names against the store keys and manifest. Returns `{ inGitHubNotTracked: [{name,updatedAt}], trackedNotPushed: [name], missingRequired: [name] }`. Updates `meta.lastReconciledAt`.
+- `GET /secrets` → `{ environments, keys: [{ name, scope: 'shared'|'perEnv', setIn? }], meta, required, optional, missingRequired }` — **keys + scope only, never values**. `setIn` (perEnv only) = envs holding a non-empty value. `required`/`optional` come from the deploy manifest; `missingRequired` = required names not in `resolve('prod')` (required is a deploy/prod concept).
+- `GET /secrets/:key?env=<env>` → `{ key, value }` — the reveal flow. Shared keys ignore `env`; perEnv keys return `byEnvironment[env]?.[key] ?? ''`. `env` defaults to `local`. 404 if the key is in neither layer. Values are fetched one at a time behind an explicit "Reveal" action, never returned in the list. (Fastify routes the static `/secrets/reconcile` ahead of the param `/secrets/:key`, so there's no collision.)
+- `PUT /secrets` → patch body `{ shared?: { set?, remove? }, byEnvironment?: Record<env, { set?, remove? }> }`. Patches values **within their current scope** (does not change scope). Removes apply after sets. A patch, **not** a full-map replace: the masked editor only knows the values the user revealed or typed, so a full-map PUT would clobber untouched secrets. Returns the resulting `keys` structure.
+- `POST /secrets/scope` → `{ key, scope, fromEnv? }`. Moves a key between layers **server-side** (so the client never reveals a value to fork it). → `perEnv`: copies `shared[key]` into every environment, deletes `shared[key]` (400 if not currently shared). → `shared`: sets `shared[key] = byEnvironment[fromEnv][key]` (`fromEnv` required = the active env), deletes the key from every env map (400 if not currently perEnv) — **discards the other envs' values** (intended; UI warns).
+- `POST /secrets/environments` → `{ add?, remove? }`. Env names validated against `^[a-z][a-z0-9-]*$`. `local`/`prod` are permanent (400 on remove). Removing an env deletes its `byEnvironment[env]` map (shared keys unaffected); adding creates an empty map. Returns the updated `environments`.
+- `POST /secrets/write-env` → `{ env }` (default `local`). Writes `<projectDir>/.env` (`KEY=value\n`) from `resolveEnvironment(env)`, then `ensureGitignored()` appends `.env` to the project `.gitignore` if it isn't already ignored. Returns `{ env, wrote }`.
+- `POST /secrets/import-env` → `{ env, apply? }` — reads `<projectDir>/.env` back into the store (the values-into-the-UI direction). 400 if no `.env`. Parses `KEY=value` (blank/`#` lines skipped, split on first `=`), diffs each key against `resolve(env)`: `new` (in neither layer), `changed` (differs; shared keys flagged `affectsAllEnvironments`), `unchanged`. **Preview entries carry key + scope only — never values** (a changed shared value would leak a tracked secret). `apply` falsy → preview, no writes. `apply` true → **import target rule:** existing shared key → update `shared[key]` (all envs); existing perEnv key → set `byEnvironment[env][key]`; **new** key → set `byEnvironment[env][key]` (a `.env` is one environment's materialized truth, so novel keys belong to that env — user can later toggle to shared).
+- `POST /secrets/push-github` → optional `{ keys }` subset, pushes `resolveEnvironment('prod')`. For each key runs `gh secret set <KEY> --body-file -` (value piped via **stdin**, not argv, so it never lands in the process list), `cwd` = project dir (gh resolves the repo from the git remote). Updates `meta.lastPushedAt`. On non-zero exit, returns `{ error: <gh stderr verbatim>, pushed }`.
+- `GET /secrets/reconcile` → runs `gh secret list --json name,updatedAt`, diffs names against `resolveEnvironment('prod')` keys and the manifest. Returns `{ inGitHubNotTracked: [{name,updatedAt}], trackedNotPushed: [name], missingRequired: [name] }`. Updates `meta.lastReconciledAt`.
+
+**Push/reconcile are prod-pinned.** Both serve the deploy, which always runs against `prod`, so they resolve the `prod` environment (`DEPLOY_ENV` constant) regardless of the UI's active environment.
 
 **Manifest resolution.** `readDeployManifest()` tries `<projectDir>/.dialocus/deploy-manifest.json` first, then falls back to dialocus's `templates/deploy/deploy-manifest.json`, validating with `DeployManifestSchema`.
 

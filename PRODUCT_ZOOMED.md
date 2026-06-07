@@ -144,7 +144,7 @@ Manually triggered (not automatic). Assembles documentation from template + proj
 - Thread compression (summarize + fork)
 - Dark theme Slack-like UI, sidebar navigation
 - Standardized deployment blueprint — `DEPLOYMENT.md` standard (synced like other standards) + canonical `templates/deploy/` artifacts (`deploy.yml`, `firebase.json`, `deploy-manifest.json`) defining the shared stack: Vite→Firebase Hosting, Fastify→Cloud Run, Firebase Functions worker, MongoDB Atlas. Deploys run in GitHub Actions (auth via `GCP_SA_KEY`), triggered on `push: main` or `workflow_dispatch`; dialocus never deploys directly. The `deploy-manifest.json` secrets/params contract is the seam T-053 (secrets store) and T-054 (deploy dashboard) build on.
-- Per-project secrets store (Secrets tab) — local out-of-repo source of truth for env/secrets, with `.env` write, GitHub Actions push, and name-level reconcile against GitHub (see Secrets Store below)
+- Per-project secrets store (Secrets tab) — local out-of-repo source of truth for env/secrets, environment-aware (shared vs per-environment values), with per-env `.env` write, import-back-from-`.env`, GitHub Actions push, and name-level reconcile against GitHub (push/reconcile pinned to prod; see Secrets Store below)
 - Per-project deploy dashboard (Deploy tab) — scaffold the canonical deploy files, trigger a deploy via `workflow_dispatch`, and track deploy state/history (see Deploy Dashboard below)
 
 ## run-tickets.sh Distribution Model
@@ -166,10 +166,16 @@ Each project's secrets get one durable home so agents stop setting values into G
 - **Never committed.** Writing a project's `.env` also appends `.env` to its `.gitignore` if missing.
 - **GitHub is write-only for values.** `gh secret set` pushes values up, but `gh secret list` returns secret **names + updated timestamps only — never values**. So GitHub can never be the source of truth; the local file is.
 
-Because GitHub never returns values, **reconcile is a name-level diff**, not a value comparison. It produces three drift buckets:
+**Environments (local/prod + custom).** A project has a `local` and a `prod` environment by default and can add more (e.g. `staging`); `local` and `prod` are permanent. Most keys hold the **same value everywhere** (shared — e.g. `ANTHROPIC_API_KEY`); some **differ per environment** (per-env — e.g. `MONGO_URI`: localhost vs Atlas). The Secrets tab has an active-environment selector that governs which value per-env rows show, the **Write .env** target, and the **Import** target. A "varies per environment" toggle on each row moves a key between the two layers: turning it on seeds every environment from the shared value; turning it off collapses back to a single value (the active environment's), **discarding the other environments' values** for that key (the UI warns first).
+
+**Write either environment without losing the other.** The store keeps every environment's values at once; a `.env` file only ever holds one environment's materialized set. So you can Write `.env` for `local`, switch to `prod` and Write `.env` again, and switch back — `local`'s stored values are untouched. Each Write materializes that environment's resolved set (shared overlaid with that env's per-env values).
+
+**Import from .env** is the reverse direction — values flow back *into* the UI. It reads the project's `.env`, shows a preview diff (new / changed / unchanged), and merges on confirm. New keys are added as **per-environment under the active environment** (a `.env` is one environment's truth); a key that already exists keeps its current scope — an existing shared key updates the shared value (the preview flags this as "affects all environments"), an existing per-env key updates just the active environment. The preview never echoes values for tracked keys (it would leak a secret) — it shows key + scope only.
+
+Because GitHub never returns values, **reconcile is a name-level diff**, not a value comparison. **Push and reconcile both operate on the prod environment's resolved set** (required-but-missing is likewise a prod/deploy concept). Reconcile produces three drift buckets:
 - **In GitHub but not tracked** — secrets present in GitHub Actions with no local record. The forgotten ones; surfaced most prominently in the UI.
-- **Tracked but not pushed** — secrets in the local store whose names don't yet exist in GitHub.
-- **Required but missing** — secrets the deploy manifest marks `required` that aren't in the local store yet (so a fresh project sees exactly what it still needs).
+- **Tracked but not pushed** — secrets in prod's resolved set whose names don't yet exist in GitHub.
+- **Required but missing** — secrets the deploy manifest marks `required` that aren't in prod's resolved set yet (so a fresh project sees exactly what it still needs).
 
 The required/optional names come from the project's `deploy-manifest.json` (falling back to dialocus's canonical template), keeping the secrets surface aligned with the deploy blueprint.
 

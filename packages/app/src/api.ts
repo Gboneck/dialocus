@@ -80,12 +80,36 @@ export const projectsApi = {
     }),
 }
 
+// A key reported by the list endpoint — name + which layer it lives in, never
+// the value. `setIn` (perEnv only) names the environments holding a value.
+export type SecretKeyInfo = {
+  name: string
+  scope: 'shared' | 'perEnv'
+  setIn?: string[]
+}
+
 export type SecretsList = {
-  keys: string[]
+  environments: string[]
+  keys: SecretKeyInfo[]
   meta: { lastPushedAt?: string; lastReconciledAt?: string }
   required: string[]
   optional: string[]
   missingRequired: string[]
+}
+
+// Per-key patches scoped to a layer. `byEnvironment` is keyed by environment name.
+export type SecretsPatch = {
+  shared?: { set?: Record<string, string>; remove?: string[] }
+  byEnvironment?: Record<string, { set?: Record<string, string>; remove?: string[] }>
+}
+
+// import-env diff. Entries carry key + scope only (no values). For an applied
+// import the same buckets describe what was written.
+export type SecretsImportPreview = {
+  applied: boolean
+  new: { key: string; scope: 'perEnv' }[]
+  changed: { key: string; scope: 'shared' | 'perEnv'; affectsAllEnvironments?: boolean }[]
+  unchanged: { key: string; scope: 'shared' | 'perEnv' }[]
 }
 
 export type SecretsReconcile = {
@@ -95,19 +119,40 @@ export type SecretsReconcile = {
 }
 
 // Secrets — values live in a local out-of-repo file, never in Mongo. The list
-// endpoint returns keys only; reveal fetches a single value on demand.
+// endpoint returns keys + scope only; reveal fetches a single value on demand.
+// Push and reconcile always target prod (the deploy environment).
 export const secretsApi = {
   list: (id: string) =>
     fetchJSON<SecretsList>(`${BASE}/projects/${id}/secrets`),
-  reveal: (id: string, key: string) =>
-    fetchJSON<{ key: string; value: string }>(`${BASE}/projects/${id}/secrets/${encodeURIComponent(key)}`),
-  save: (id: string, patch: { set?: Record<string, string>; remove?: string[] }) =>
-    fetchJSON<{ keys: string[] }>(`${BASE}/projects/${id}/secrets`, {
+  reveal: (id: string, key: string, env: string) =>
+    fetchJSON<{ key: string; value: string }>(
+      `${BASE}/projects/${id}/secrets/${encodeURIComponent(key)}?env=${encodeURIComponent(env)}`,
+    ),
+  save: (id: string, patch: SecretsPatch) =>
+    fetchJSON<{ keys: SecretKeyInfo[] }>(`${BASE}/projects/${id}/secrets`, {
       method: 'PUT',
       body: JSON.stringify(patch),
     }),
-  writeEnv: (id: string) =>
-    fetchJSON<{ wrote: string[] }>(`${BASE}/projects/${id}/secrets/write-env`, { method: 'POST' }),
+  setScope: (id: string, body: { key: string; scope: 'shared' | 'perEnv'; fromEnv?: string }) =>
+    fetchJSON<{ keys: SecretKeyInfo[] }>(`${BASE}/projects/${id}/secrets/scope`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  manageEnvironments: (id: string, body: { add?: string[]; remove?: string[] }) =>
+    fetchJSON<{ environments: string[] }>(`${BASE}/projects/${id}/secrets/environments`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  writeEnv: (id: string, env: string) =>
+    fetchJSON<{ env: string; wrote: string[] }>(`${BASE}/projects/${id}/secrets/write-env`, {
+      method: 'POST',
+      body: JSON.stringify({ env }),
+    }),
+  importEnv: (id: string, env: string, apply: boolean) =>
+    fetchJSON<SecretsImportPreview>(`${BASE}/projects/${id}/secrets/import-env`, {
+      method: 'POST',
+      body: JSON.stringify({ env, apply }),
+    }),
   pushGithub: (id: string, keys?: string[]) =>
     fetchJSON<{ pushed: string[] }>(`${BASE}/projects/${id}/secrets/push-github`, {
       method: 'POST',
