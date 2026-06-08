@@ -359,6 +359,44 @@ DeployManifestSchema = z.object({
 
 **Sharp edge — no `firebase.json` in the skeleton.** It lives canonically in `templates/deploy/` and is scaffolded by the deploy flow. Do not duplicate it into the skeleton; the seam is "skeleton = app code, `templates/deploy/` = deploy config." Likewise `.gitignore` already ignores `.env`, so the secrets store's append-on-write is safe in a fresh project.
 
+## Provisioning (CLI primitives)
+
+`packages/api/src/provisioning/` (T-058) is the backend the bootstrap wizard uses to provision real cloud infrastructure by shelling out to the host CLIs. It is the highest-blast-radius part of bootstrap (creates and can delete cloud projects), so it is its own module — **primitives + auth-status checks only**, no run state machine, no orchestration (T-059), no UI (T-060). See `provisioning/CLAUDE.md`.
+
+**Shared contracts (every primitive).**
+- **Never throws on an expected CLI failure** → returns `{ ok: false, error }` carrying the CLI's own stderr (`cliError(result)` = `result.stderr.trim() || "command exited with code N"`), same pattern as `routes/deploy.ts`.
+- **Idempotent** → `ensure*`/`create*` run a `describe`/`list`/`view` first and treat "already exists" as success, because T-059 re-invokes on resume.
+- **Minted secrets are returned, never stored** → `GCP_SA_KEY`, `MONGO_URI`, the Atlas password are returned to the caller; T-059 writes them via `secrets-store.ts`. This module never touches disk or Mongo.
+- **Secrets via stdin, never argv** → values pass through `run`'s `input` (stdin); never logged.
+- **Testability** → decision logic is split from I/O: pure stdout parsers + pure `buildMongoUri`, and every primitive accepts an injectable `run` (`RunFn`, defaulting to the real `cli.ts` `run`). `provisioning.test.ts` (Node's built-in `node:test`, run via `pnpm --filter @dialocus/api test`) feeds canned `{ code, stdout, stderr }` — no live CLI. The api package now carries a `test` script (`node --import tsx --test "src/**/*.test.ts"`); it's the repo's first test runner.
+
+**`cli.ts`** — the one `run({ cmd, args, cwd?, input? })` (lifted so deploy/secrets/provisioning share it), plus `cliError`, `isOnPath` (`which <bin>`), `safeJsonParse` (returns `undefined` not throw), and the `ProvisionResult = { ok, error? }` / `RunFn` types.
+
+**`auth.ts`** — read-only login-status, `GET /api/provisioning/auth` → `{ gcloud, firebase, gh, atlas }` each `{ installed, authed, account? }`. Interactive logins happen in the **user's terminal**, never from the API; this only reads state to gate the wizard. Installed = `which` resolves. Per-CLI authed check + identity (parsed by pure functions):
+
+| CLI | authed check | identity |
+|---|---|---|
+| `gcloud` | `gcloud auth list --format=json` has an `ACTIVE` entry | that entry's `account` |
+| `firebase` | `firebase login:list --json` has a user email | `result.user.email` (or `allAccounts[0]`) |
+| `gh` | `gh auth status` exits 0 | regex `account (\S+)` over stdout+stderr |
+| `atlas` | `atlas auth whoami` exits 0 | regex `Logged in as (\S+)` |
+
+**`gcloud.ts`.**
+- `ensureGcpProject({ projectId, name, billingAccountId })` → `gcloud projects describe` (skip create if present) → `gcloud projects create <id> --name <name>` → `gcloud billing projects link <id> --billing-account <acct>` → `gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com firebase.googleapis.com --project <id>`. Billing-link + API-enable run **every time** (both idempotent) so a resumed run converges. Project ids are globally unique + immutable → caller owns deriving the id.
+- `listBillingAccounts()` → `gcloud billing accounts list --format=json`, id = last segment of `billingAccounts/XXXX-...`. Read-only, for the wizard picker.
+- `createServiceAccountKey({ projectId, serviceAccountId })` → ensure SA (`iam service-accounts describe` then `create`), grant **`CI_SERVICE_ACCOUNT_ROLES`** via `projects add-iam-policy-binding --condition=None`, then `iam service-accounts keys create -` (the `-` writes the JSON key to **stdout**). Returns the key string. The roles (match `templates/deploy/deploy.yml`'s needs): `roles/run.admin`, `roles/iam.serviceAccountUser`, `roles/cloudbuild.builds.editor`, `roles/artifactregistry.admin`, `roles/firebase.admin`.
+- Teardown (destructive, T-059-explicit-only): `deleteGcpProject`, `deleteServiceAccount`, `deleteServiceAccountKey` — all `--quiet`.
+
+**`firebase.ts`.** `firebaseProject == gcpProject`. `ensureFirebaseProject({ gcpProjectId })` → `firebase projects:list --json` (skip if present) → `firebase projects:addfirebase <id>`. `ensureHostingSite({ firebaseProjectId, siteId })` → `firebase hosting:sites:list --json` (site name is `projects/<p>/sites/<siteId>` — match the last segment) → `firebase hosting:sites:create <siteId> --project <p>`. Teardown: `deleteHostingSite` (`--force`); deleting the Firebase project is covered by deleting the GCP project, not duplicated.
+
+**`atlas.ts`.** Org + cluster pre-exist and are **shared infra — never create/delete clusters**. `ensureAtlasDbUser({ atlasProjectId, clusterName, username, password })` → `atlas dbusers list --output json` (skip if present) → `atlas dbusers create --username <u> --projectId <p> --role readWriteAnyDatabase --scope <cluster>:CLUSTER` with the **password piped via stdin** (no `--password` flag → kept out of argv). `composeMongoUri({ clusterName, username, password, atlasProjectId, dbName })` → `atlas clusters describe --output json`, take `connectionStrings.standardSrv`, strip the `mongodb+srv://` scheme, then **pure** `buildMongoUri` → `mongodb+srv://<enc-user>:<enc-pass>@<host>/<db>?retryWrites=true&w=majority` (credentials percent-encoded). If `atlas` is missing/unauthed these surface `{ ok: false, error }` so T-059 falls back to a pasted `MONGO_URI`. Teardown: `deleteAtlasDbUser` (`--force`).
+
+**`github.ts`.** `ensureRepo({ name, directory, visibility })` → `gh repo view <name>` (skip if present) → `gh repo create <name> --<private|public> --source <dir> --remote origin`. `pushInitialCommit({ directory, ref })` → no-op if `git rev-parse --abbrev-ref <ref>@{upstream}` succeeds (already pushed); else if no `HEAD`, `git add -A` + `git commit -m "Initial commit"`, then `git push -u origin <ref>`. **Secret push to GitHub Actions is NOT here** — it reuses `POST /api/projects/:id/secrets/push-github` (`gh secret set`). Teardown: `deleteRepo` (`gh repo delete --yes`).
+
+**Routes (`routes/provisioning.ts`, registered next to `registerDeployRoutes`).** Thin — parse body, call primitive, return its `{ ok, ... }`. `GET /api/provisioning/auth`, `GET /api/provisioning/gcp/billing-accounts`, and `POST` for each `ensure*`/`create*` (`gcp/project`, `gcp/service-account-key`, `firebase/project`, `firebase/hosting-site`, `atlas/db-user`, `atlas/mongo-uri`, `github/repo`, `github/push`). **Teardown is intentionally not routed** — `delete*` functions exist in the module but are invoked only by an explicit user action in T-059; there is no automatic rollback anywhere in this ticket.
+
+**Manual live-CLI verification.** The CLI calls can't hit live cloud in CI, so the deterministic logic (auth parsing, URI composition, idempotency decisions, error pass-through) is unit-tested with an injected `run`; live-CLI runs against real GCP/Firebase/Atlas/GitHub are deferred to T-059's orchestration.
+
 ## Secrets Store
 
 Per-project env/secrets, kept in a local file outside every repo. `secrets-store.ts` owns the path; `routes/secrets.ts` owns the HTTP surface and the `gh` mechanics.

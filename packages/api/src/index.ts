@@ -13,6 +13,7 @@ import { registerSyncRoutes } from './routes/sync.js'
 import { registerServerRoutes, stopAllDevServers } from './routes/server.js'
 import { registerSecretsRoutes } from './routes/secrets.js'
 import { registerDeployRoutes } from './routes/deploy.js'
+import { registerProvisioningRoutes } from './routes/provisioning.js'
 import { registerWsRoutes } from './ws.js'
 import { stopAllChatProcesses } from './claude-runner.js'
 
@@ -37,6 +38,7 @@ async function start() {
   registerServerRoutes({ app })
   registerSecretsRoutes({ app })
   registerDeployRoutes({ app })
+  registerProvisioningRoutes({ app })
   registerWsRoutes({ app })
 
   await app.listen({ port, host: '0.0.0.0' })

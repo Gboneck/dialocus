@@ -1,0 +1,136 @@
+import { z } from 'zod'
+import { run as defaultRun, cliError, safeJsonParse } from './cli.js'
+import type { RunFn, ProvisionResult } from './cli.js'
+
+/**
+ * MongoDB Atlas provisioning primitives (`atlas`). The org + cluster already
+ * exist and are SHARED infra — this module NEVER creates or deletes clusters. It
+ * only mints a per-project DB user in the existing cluster and assembles the
+ * connection string. The Atlas project + cluster to target come from the caller
+ * (global config, added in T-059). Idempotent and never-throws.
+ *
+ * If `atlas` is not installed/authed, the underlying `run` returns a non-zero
+ * result and these surface `{ ok: false, error }` so T-059 can fall back to a
+ * pasted `MONGO_URI`.
+ */
+
+// `atlas dbusers list --output json` → [{ username }, ...]. True if the user exists.
+export function dbUserExists({ stdout, username }: { stdout: string; username: string }): boolean {
+  const parsed = z.array(z.object({ username: z.string() })).safeParse(safeJsonParse(stdout))
+  return parsed.success ? parsed.data.some((u) => u.username === username) : false
+}
+
+// `atlas clusters describe --output json` → { connectionStrings: { standardSrv } }.
+// Returns the SRV host (scheme stripped) ready for buildMongoUri, or undefined.
+export function parseClusterSrvHost(stdout: string): string | undefined {
+  const parsed = z
+    .object({ connectionStrings: z.object({ standardSrv: z.string() }).partial().optional() })
+    .safeParse(safeJsonParse(stdout))
+  const srv = parsed.success ? parsed.data.connectionStrings?.standardSrv : undefined
+  return srv ? srv.replace(/^mongodb\+srv:\/\//, '') : undefined
+}
+
+// Pure assembly of a mongodb+srv URI. Credentials are percent-encoded so a
+// password with `@`, `:`, `/`, etc. can't break the URI.
+export function buildMongoUri({
+  srvHost,
+  username,
+  password,
+  dbName,
+}: {
+  srvHost: string
+  username: string
+  password: string
+  dbName: string
+}): string {
+  const user = encodeURIComponent(username)
+  const pass = encodeURIComponent(password)
+  return `mongodb+srv://${user}:${pass}@${srvHost}/${dbName}?retryWrites=true&w=majority`
+}
+
+/**
+ * Ensure a per-project DB user exists in the cluster (list-first). The password
+ * is fed via STDIN (never argv). The user is scoped to the cluster
+ * (`--scope <cluster>:CLUSTER`) with `readWriteAnyDatabase` for least privilege
+ * to the project's own databases. The caller generates a strong password.
+ */
+export async function ensureAtlasDbUser({
+  atlasProjectId,
+  clusterName,
+  username,
+  password,
+  run = defaultRun,
+}: {
+  atlasProjectId: string
+  clusterName: string
+  username: string
+  password: string
+  run?: RunFn
+}): Promise<ProvisionResult & { created: boolean }> {
+  const list = await run({ cmd: 'atlas', args: ['dbusers', 'list', '--projectId', atlasProjectId, '--output', 'json'] })
+  if (list.code === 0 && dbUserExists({ stdout: list.stdout, username })) {
+    return { ok: true, created: false }
+  }
+  // Password via stdin: omit --password so atlas prompts, and pipe it in. Keeps
+  // the secret out of argv / the process list.
+  const create = await run({
+    cmd: 'atlas',
+    args: [
+      'dbusers', 'create',
+      '--username', username,
+      '--projectId', atlasProjectId,
+      '--role', 'readWriteAnyDatabase',
+      '--scope', `${clusterName}:CLUSTER`,
+    ],
+    input: `${password}\n`,
+  })
+  if (create.code !== 0) return { ok: false, created: false, error: cliError(create) }
+  return { ok: true, created: true }
+}
+
+// Resolve the cluster's SRV host and assemble the full connection URI. Returned
+// to the caller to store as `MONGO_URI` (never written here).
+export async function composeMongoUri({
+  clusterName,
+  username,
+  password,
+  atlasProjectId,
+  dbName,
+  run = defaultRun,
+}: {
+  clusterName: string
+  username: string
+  password: string
+  atlasProjectId: string
+  dbName: string
+  run?: RunFn
+}): Promise<ProvisionResult & { uri?: string }> {
+  const describe = await run({
+    cmd: 'atlas',
+    args: ['clusters', 'describe', clusterName, '--projectId', atlasProjectId, '--output', 'json'],
+  })
+  if (describe.code !== 0) return { ok: false, error: cliError(describe) }
+
+  const srvHost = parseClusterSrvHost(describe.stdout)
+  if (!srvHost) return { ok: false, error: `Could not resolve SRV host for cluster ${clusterName}` }
+
+  return { ok: true, uri: buildMongoUri({ srvHost, username, password, dbName }) }
+}
+
+// --- Teardown. DESTRUCTIVE (the user only — never the cluster). T-059 only. ---
+
+export async function deleteAtlasDbUser({
+  atlasProjectId,
+  username,
+  run = defaultRun,
+}: {
+  atlasProjectId: string
+  username: string
+  run?: RunFn
+}): Promise<ProvisionResult> {
+  const result = await run({
+    cmd: 'atlas',
+    args: ['dbusers', 'delete', username, '--projectId', atlasProjectId, '--force'],
+  })
+  return result.code === 0 ? { ok: true } : { ok: false, error: cliError(result) }
+}

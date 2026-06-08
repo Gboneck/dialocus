@@ -1,0 +1,62 @@
+# provisioning/
+
+**Purpose:** Backend primitives the bootstrap wizard uses to provision real
+cloud infrastructure via the host CLIs — checking login state and creating
+per-project resources in GCP, Firebase, MongoDB Atlas, and GitHub. This is the
+highest-blast-radius part of bootstrap (it creates and can delete cloud
+projects), so it lives in its own module, reviewed and tested in isolation.
+
+This module is **primitives only** — no run state machine, no orchestration, no
+UI. T-059 sequences these into a resumable run; T-060 is the wizard.
+
+## Key files
+
+- `cli.ts` — the shared `run({ cmd, args, cwd?, input? })` child-process helper
+  (the same one deploy/secrets use), plus `cliError`, `isOnPath`, `safeJsonParse`,
+  and the `ProvisionResult`/`RunFn` types.
+- `auth.ts` — read-only login-status checks for all four CLIs → `AuthStatus`.
+  Pure stdout parsers (`parseGcloudAccount`, …) split out for unit tests.
+- `gcloud.ts` — GCP project + billing + APIs + CI service-account key.
+- `firebase.ts` — add Firebase to the GCP project + hosting site.
+- `atlas.ts` — per-project DB user + `MONGO_URI` assembly (`buildMongoUri` pure).
+- `github.ts` — repo creation + initial commit/push.
+
+The HTTP surface is `routes/provisioning.ts` (registered in `index.ts`). Routes
+are thin — parse body, call a primitive, return its result.
+
+## Contracts (every primitive obeys these)
+
+1. **Never throws on an expected CLI failure.** A failing CLI comes back as
+   `{ ok: false, error }` carrying the CLI's own stderr — same pattern as the
+   `run()` helper in `routes/deploy.ts`. Callers surface that to the user.
+2. **Idempotent.** Every `ensure*`/`create*` checks existence first
+   (`describe`/`list`/`view`) and treats "already exists" as success, because
+   T-059 re-invokes them on resume.
+3. **Minted secrets are returned, never stored.** `GCP_SA_KEY`,
+   `MONGO_URI`, and the Atlas password are returned to the caller; T-059 writes
+   them through `secrets-store.ts`. This module never writes to disk or Mongo.
+4. **Secrets via stdin, never argv.** Key/password values pass through `run`'s
+   `input` (stdin) so they never land in the process list. Never logged.
+5. **Teardown is destructive and explicit-only.** `delete*` functions exist but
+   are invoked **only** by an explicit user action in T-059 — never as automatic
+   rollback, and **not** exposed as HTTP routes here.
+
+## Testability
+
+The decision logic is split from the I/O so it's unit-testable without a live
+CLI: pure parsers (`auth.ts`, `parseClusterSrvHost`, `*Exists`) take stdout;
+`buildMongoUri` is pure; and every primitive accepts an injectable `run` (`RunFn`,
+defaulting to the real one) so a test feeds canned `{ code, stdout, stderr }`.
+See `provisioning.test.ts`. Run with `pnpm --filter @dialocus/api test`.
+
+## Host prerequisites
+
+The host must have these CLIs installed AND interactively authenticated (logins
+happen in the user's terminal, not from the API): `gcloud`, `firebase`, `gh`,
+`atlas`. `GET /api/provisioning/auth` reports installed/authed per CLI so the
+wizard can gate. Atlas is optional — if absent, its primitives return
+`{ ok: false, error }` and T-059 falls back to a pasted `MONGO_URI`.
+
+## Status
+
+Stable primitives; no consumers yet (T-059 wires orchestration, T-060 the UI).

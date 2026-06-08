@@ -168,4 +168,53 @@ manual CLI verification in `## Changes`.
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Built.** A `packages/api/src/provisioning/` module group — one file per CLI plus
+shared infra and a module `CLAUDE.md` — and a thin HTTP surface in
+`routes/provisioning.ts` (registered in `index.ts` next to `registerDeployRoutes`).
+
+- `cli.ts` — the shared never-throws `run({ cmd, args, cwd?, input? })` (lifted so
+  deploy/secrets/provisioning all share one), `cliError`, `isOnPath` (`which`),
+  `safeJsonParse`, and the `ProvisionResult` / `RunFn` types.
+- `auth.ts` — read-only login-status for `gcloud`/`firebase`/`gh`/`atlas` with pure,
+  unit-tested stdout parsers; `GET /api/provisioning/auth` → `{ installed, authed, account? }` per CLI.
+- `gcloud.ts` — `ensureGcpProject` (describe→create→link billing→enable run/cloudbuild/
+  artifactregistry/firebase APIs), `listBillingAccounts`, `createServiceAccountKey`
+  (ensure SA → grant `CI_SERVICE_ACCOUNT_ROLES` → `keys create -` to stdout, **returns**
+  the JSON key), + teardown `deleteGcpProject`/`deleteServiceAccount`/`deleteServiceAccountKey`.
+- `firebase.ts` — `ensureFirebaseProject` (addfirebase, list-first), `ensureHostingSite`
+  (list-first), + teardown `deleteHostingSite`.
+- `atlas.ts` — `ensureAtlasDbUser` (password via **stdin**, scoped to the cluster),
+  `composeMongoUri` (describe cluster → pure `buildMongoUri`, percent-encoded creds),
+  + teardown `deleteAtlasDbUser`. Never creates/deletes clusters.
+- `github.ts` — `ensureRepo` (view-first), `pushInitialCommit` (upstream-gated),
+  + teardown `deleteRepo`. Secret push reuses the existing `secrets/push-github` path.
+
+**Contracts held:** every primitive is idempotent (existence-check first), never
+throws on an expected CLI failure (returns `{ ok, ..., error }` with the CLI's own
+stderr), passes secrets via stdin only and never logs them, and **returns** minted
+secrets (`GCP_SA_KEY`, `MONGO_URI`, Atlas password) rather than writing them — T-059
+stores them through `secrets-store.ts`. Teardown functions exist but are **not**
+HTTP-exposed and are invoked only by an explicit user action in T-059 (no auto-rollback).
+
+**Testing.** Added the repo's first test runner: a `test` script on `@dialocus/api`
+(`node --import tsx --test "src/**/*.test.ts"`) and `provisioning/provisioning.test.ts`
+(Node's built-in `node:test`). 23 tests covering auth parsing, `checkAuthStatus`
+installed/authed/not-installed branches, `buildMongoUri` encoding, `parseClusterSrvHost`,
+`composeMongoUri` happy-path + error pass-through, idempotency decisions
+(`ensureGcpProject`/`ensureHostingSite`/`ensureRepo` skip-vs-create), the password-via-stdin
+guarantee, and CLI-error pass-through — all with an injected `run`, no live CLI. `pnpm
+--filter @dialocus/api test` → 23/23 pass; `pnpm typecheck` (whole repo) clean.
+
+**Manual live-CLI verification:** none in this ticket — the CLI calls can't hit live
+cloud in CI, and there is no orchestration yet to drive them end-to-end. Live runs
+against real GCP/Firebase/Atlas/GitHub are deferred to T-059, which sequences these
+primitives into a resumable run.
+
+**Doc decisions.**
+- `ENGINEERING.md` — **changed.** Added a "Provisioning" Key Subsystems bullet.
+- `ENGINEERING_ZOOMED.md` — **changed.** Added a full "Provisioning (CLI primitives)"
+  section: every CLI command, the GCP CI roles, the contracts, the route list, and the
+  testability seam.
+- `PRODUCT.md` / `PRODUCT_ZOOMED.md` — **left unchanged, intentionally.** This ticket is
+  backend primitives with no user-visible surface; the bootstrap product flow becomes
+  user-facing in T-059/T-060, where the PRODUCT docs will be updated. (Same call as T-057.)

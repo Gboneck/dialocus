@@ -1,0 +1,245 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import type { RunArgs, RunResult, RunFn } from './cli.js'
+import {
+  parseGcloudAccount,
+  parseFirebaseAccount,
+  parseGhLogin,
+  parseAtlasAccount,
+  checkAuthStatus,
+} from './auth.js'
+import { ensureGcpProject, listBillingAccounts, CI_SERVICE_ACCOUNT_ROLES } from './gcloud.js'
+import { ensureHostingSite, hostingSiteExists, firebaseProjectExists } from './firebase.js'
+import { buildMongoUri, parseClusterSrvHost, composeMongoUri, ensureAtlasDbUser } from './atlas.js'
+import { ensureRepo, pushInitialCommit } from './github.js'
+
+const ok = (stdout = ''): RunResult => ({ code: 0, stdout, stderr: '' })
+const fail = (stderr = 'boom', code = 1): RunResult => ({ code, stdout: '', stderr })
+
+// A fake `run` that dispatches on the joined command, plus a log of calls so a
+// test can assert what was (and wasn't) invoked.
+function fakeRun(handler: (cmd: string, args: RunArgs) => RunResult): { run: RunFn; calls: RunArgs[] } {
+  const calls: RunArgs[] = []
+  const run: RunFn = async (args) => {
+    calls.push(args)
+    return handler(`${args.cmd} ${args.args.join(' ')}`, args)
+  }
+  return { run, calls }
+}
+
+// --- auth parsers (pure) ---
+
+test('parseGcloudAccount returns the ACTIVE account', () => {
+  const stdout = JSON.stringify([
+    { account: 'old@x.com', status: '' },
+    { account: 'me@x.com', status: 'ACTIVE' },
+  ])
+  assert.equal(parseGcloudAccount(stdout), 'me@x.com')
+})
+
+test('parseGcloudAccount returns undefined when none active or malformed', () => {
+  assert.equal(parseGcloudAccount(JSON.stringify([{ account: 'a@x.com', status: '' }])), undefined)
+  assert.equal(parseGcloudAccount('not json'), undefined)
+})
+
+test('parseFirebaseAccount digs the email out of result.user', () => {
+  const stdout = JSON.stringify({ status: 'success', result: { user: { email: 'me@x.com' } } })
+  assert.equal(parseFirebaseAccount(stdout), 'me@x.com')
+})
+
+test('parseGhLogin pulls the login after "account"', () => {
+  assert.equal(parseGhLogin('✓ Logged in to github.com account neal (keyring)'), 'neal')
+  assert.equal(parseGhLogin('nothing here'), undefined)
+})
+
+test('parseAtlasAccount pulls the identity', () => {
+  assert.equal(parseAtlasAccount('Logged in as me@x.com.'), 'me@x.com')
+})
+
+// --- checkAuthStatus (injected run) ---
+
+test('checkAuthStatus reports installed + authed + account', async () => {
+  const { run } = fakeRun((cmd) => {
+    if (cmd.startsWith('which')) return ok() // all installed
+    if (cmd.startsWith('gcloud auth list')) return ok(JSON.stringify([{ account: 'g@x.com', status: 'ACTIVE' }]))
+    if (cmd.startsWith('firebase login:list')) return ok(JSON.stringify({ result: { user: { email: 'f@x.com' } } }))
+    if (cmd.startsWith('gh auth status')) return ok('Logged in to github.com account neal')
+    if (cmd.startsWith('atlas auth whoami')) return ok('Logged in as a@x.com.')
+    return fail()
+  })
+  const status = await checkAuthStatus({ run })
+  assert.deepEqual(status.gcloud, { installed: true, authed: true, account: 'g@x.com' })
+  assert.deepEqual(status.firebase, { installed: true, authed: true, account: 'f@x.com' })
+  assert.deepEqual(status.gh, { installed: true, authed: true, account: 'neal' })
+  assert.deepEqual(status.atlas, { installed: true, authed: true, account: 'a@x.com' })
+})
+
+test('checkAuthStatus reports not-installed when the binary is off PATH', async () => {
+  const { run } = fakeRun((cmd) => (cmd.startsWith('which') ? fail('not found') : fail()))
+  const status = await checkAuthStatus({ run })
+  assert.deepEqual(status.gcloud, { installed: false, authed: false })
+})
+
+test('checkAuthStatus reports installed-but-not-authed', async () => {
+  const { run } = fakeRun((cmd) => {
+    if (cmd.startsWith('which')) return ok()
+    return fail('not logged in') // every auth check fails
+  })
+  const status = await checkAuthStatus({ run })
+  assert.equal(status.gh.installed, true)
+  assert.equal(status.gh.authed, false)
+  assert.equal(status.gh.account, undefined)
+})
+
+// --- gcloud ---
+
+test('ensureGcpProject skips create when the project already exists', async () => {
+  const { run, calls } = fakeRun((cmd) => {
+    if (cmd.includes('projects describe')) return ok('{}') // exists
+    return ok()
+  })
+  const result = await ensureGcpProject({ projectId: 'p', name: 'P', billingAccountId: 'B', run })
+  assert.deepEqual(result, { ok: true, created: false })
+  assert.ok(!calls.some((c) => c.args.includes('create')), 'must not call projects create')
+})
+
+test('ensureGcpProject creates, links billing, enables APIs when absent', async () => {
+  const seen: string[] = []
+  const { run } = fakeRun((cmd) => {
+    seen.push(cmd)
+    if (cmd.includes('projects describe')) return fail('not found', 1) // absent
+    return ok()
+  })
+  const result = await ensureGcpProject({ projectId: 'p', name: 'P', billingAccountId: 'B', run })
+  assert.deepEqual(result, { ok: true, created: true })
+  assert.ok(seen.some((c) => c.includes('projects create p')))
+  assert.ok(seen.some((c) => c.includes('billing projects link p')))
+  assert.ok(seen.some((c) => c.includes('services enable')))
+})
+
+test('ensureGcpProject passes the CLI stderr through on failure', async () => {
+  const { run } = fakeRun((cmd) => {
+    if (cmd.includes('projects describe')) return fail('', 1)
+    if (cmd.includes('projects create')) return fail('billing not enabled', 1)
+    return ok()
+  })
+  const result = await ensureGcpProject({ projectId: 'p', name: 'P', billingAccountId: 'B', run })
+  assert.deepEqual(result, { ok: false, created: false, error: 'billing not enabled' })
+})
+
+test('listBillingAccounts maps id from the resource name', async () => {
+  const { run } = fakeRun(() =>
+    ok(JSON.stringify([{ name: 'billingAccounts/0X0X-0X0X-0X0X', displayName: 'My Billing', open: true }])),
+  )
+  const result = await listBillingAccounts({ run })
+  assert.deepEqual(result, { ok: true, accounts: [{ id: '0X0X-0X0X-0X0X', name: 'My Billing', open: true }] })
+})
+
+test('CI_SERVICE_ACCOUNT_ROLES matches the deploy needs', () => {
+  assert.deepEqual([...CI_SERVICE_ACCOUNT_ROLES], [
+    'roles/run.admin',
+    'roles/iam.serviceAccountUser',
+    'roles/cloudbuild.builds.editor',
+    'roles/artifactregistry.admin',
+    'roles/firebase.admin',
+  ])
+})
+
+// --- firebase ---
+
+test('firebaseProjectExists / hostingSiteExists decide from list output', () => {
+  const projects = JSON.stringify({ result: [{ projectId: 'p' }] })
+  assert.equal(firebaseProjectExists({ stdout: projects, gcpProjectId: 'p' }), true)
+  assert.equal(firebaseProjectExists({ stdout: projects, gcpProjectId: 'other' }), false)
+
+  const sites = JSON.stringify({ result: { sites: [{ name: 'projects/p/sites/my-site' }] } })
+  assert.equal(hostingSiteExists({ stdout: sites, siteId: 'my-site' }), true)
+  assert.equal(hostingSiteExists({ stdout: sites, siteId: 'nope' }), false)
+})
+
+test('ensureHostingSite skips create when the site exists', async () => {
+  const { run, calls } = fakeRun((cmd) => {
+    if (cmd.includes('hosting:sites:list')) return ok(JSON.stringify({ result: { sites: [{ name: 'projects/p/sites/s' }] } }))
+    return ok()
+  })
+  const result = await ensureHostingSite({ firebaseProjectId: 'p', siteId: 's', run })
+  assert.deepEqual(result, { ok: true, created: false })
+  assert.ok(!calls.some((c) => c.args.includes('hosting:sites:create')))
+})
+
+// --- atlas ---
+
+test('buildMongoUri percent-encodes credentials', () => {
+  const uri = buildMongoUri({ srvHost: 'cl.abc.mongodb.net', username: 'u@v', password: 'p/@:s', dbName: 'app' })
+  assert.equal(uri, 'mongodb+srv://u%40v:p%2F%40%3As@cl.abc.mongodb.net/app?retryWrites=true&w=majority')
+})
+
+test('parseClusterSrvHost strips the scheme', () => {
+  const stdout = JSON.stringify({ connectionStrings: { standardSrv: 'mongodb+srv://cl.abc.mongodb.net' } })
+  assert.equal(parseClusterSrvHost(stdout), 'cl.abc.mongodb.net')
+  assert.equal(parseClusterSrvHost('{}'), undefined)
+})
+
+test('composeMongoUri resolves host then assembles the uri', async () => {
+  const { run } = fakeRun(() =>
+    ok(JSON.stringify({ connectionStrings: { standardSrv: 'mongodb+srv://cl.abc.mongodb.net' } })),
+  )
+  const result = await composeMongoUri({
+    clusterName: 'cl', username: 'u', password: 'p', atlasProjectId: 'a', dbName: 'app', run,
+  })
+  assert.deepEqual(result, { ok: true, uri: 'mongodb+srv://u:p@cl.abc.mongodb.net/app?retryWrites=true&w=majority' })
+})
+
+test('composeMongoUri surfaces the atlas error when the cluster describe fails', async () => {
+  const { run } = fakeRun(() => fail('cluster not found', 1))
+  const result = await composeMongoUri({
+    clusterName: 'cl', username: 'u', password: 'p', atlasProjectId: 'a', dbName: 'app', run,
+  })
+  assert.deepEqual(result, { ok: false, error: 'cluster not found' })
+})
+
+test('ensureAtlasDbUser feeds the password via stdin, never argv', async () => {
+  let createCall: RunArgs | undefined
+  const { run } = fakeRun((cmd, args) => {
+    if (cmd.includes('dbusers list')) return ok('[]') // absent
+    if (cmd.includes('dbusers create')) { createCall = args; return ok() }
+    return ok()
+  })
+  const result = await ensureAtlasDbUser({
+    atlasProjectId: 'a', clusterName: 'cl', username: 'u', password: 'sup3r-secret', run,
+  })
+  assert.deepEqual(result, { ok: true, created: true })
+  assert.equal(createCall?.input, 'sup3r-secret\n')
+  assert.ok(!createCall?.args.includes('sup3r-secret'), 'password must not be in argv')
+})
+
+// --- github ---
+
+test('ensureRepo skips create when the repo is viewable', async () => {
+  const { run, calls } = fakeRun((cmd) => (cmd.includes('repo view') ? ok() : ok()))
+  const result = await ensureRepo({ name: 'me/app', directory: '/tmp/app', visibility: 'private', run })
+  assert.deepEqual(result, { ok: true, created: false })
+  assert.ok(!calls.some((c) => c.args.includes('create')))
+})
+
+test('pushInitialCommit is a no-op when an upstream already exists', async () => {
+  const { run, calls } = fakeRun((cmd) => (cmd.includes('@{upstream}') ? ok('origin/main') : ok()))
+  const result = await pushInitialCommit({ directory: '/tmp/app', ref: 'main', run })
+  assert.deepEqual(result, { ok: true, pushed: false })
+  assert.ok(!calls.some((c) => c.args.includes('push')))
+})
+
+test('pushInitialCommit commits then pushes a fresh tree', async () => {
+  const seen: string[] = []
+  const { run } = fakeRun((cmd) => {
+    seen.push(cmd)
+    if (cmd.includes('@{upstream}')) return fail('no upstream', 128)
+    if (cmd.includes('rev-parse --verify HEAD')) return fail('no head', 128)
+    return ok()
+  })
+  const result = await pushInitialCommit({ directory: '/tmp/app', ref: 'main', run })
+  assert.deepEqual(result, { ok: true, pushed: true })
+  assert.ok(seen.some((c) => c.includes('add -A')))
+  assert.ok(seen.some((c) => c.includes('commit -m Initial commit')))
+  assert.ok(seen.some((c) => c.includes('push -u origin main')))
+})
