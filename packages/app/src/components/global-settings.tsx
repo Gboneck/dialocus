@@ -16,9 +16,100 @@ export function GlobalSettings() {
         field="testSetupInstructionsMd"
         placeholder="Instructions for creating TEST_SETUP.md in each project..."
       />
+      <BootstrapSettingsSection />
       <ToolsSection />
       <SyncAllSection />
     </div>
+  )
+}
+
+// Where the bootstrap wizard creates new project directories and which shared
+// Atlas cluster every project's DB user is minted in (T-059/T-060). One-time setup.
+function BootstrapSettingsSection() {
+  const queryClient = useQueryClient()
+  const [projectsRoot, setProjectsRoot] = useState('')
+  const [atlasProjectId, setAtlasProjectId] = useState('')
+  const [atlasClusterName, setAtlasClusterName] = useState('')
+  const [feedback, setFeedback] = useState('')
+
+  const { data } = useQuery({
+    queryKey: ['config'],
+    queryFn: configApi.get,
+  })
+
+  useEffect(() => {
+    if (data) {
+      setProjectsRoot(data.projectsRoot ?? '')
+      setAtlasProjectId(data.atlasProjectId ?? '')
+      setAtlasClusterName(data.atlasClusterName ?? '')
+    }
+  }, [data])
+
+  const saveMutation = useMutation({
+    mutationFn: () => configApi.update({ projectsRoot, atlasProjectId, atlasClusterName }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['config'] })
+      setFeedback('Saved')
+      setTimeout(() => setFeedback(''), 2000)
+    },
+  })
+
+  const inputClass =
+    'w-full bg-gray-700 border border-gray-600 rounded px-2 py-1.5 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-blue-500'
+
+  return (
+    <section>
+      <h2 className="text-base font-medium text-white mt-10 mb-1">Bootstrap</h2>
+      <p className="text-sm text-gray-400 mb-4">
+        Defaults the New project wizard reads. Without a projects root it can&apos;t derive a directory;
+        without an Atlas project/cluster the database step is skipped (MONGO_URI pasted manually).
+      </p>
+
+      <div className="space-y-4 max-w-md">
+        <label className="block">
+          <span className="block text-xs text-gray-400 mb-1">Projects root</span>
+          <input
+            type="text"
+            value={projectsRoot}
+            onChange={(e) => setProjectsRoot(e.target.value)}
+            placeholder="~/workspace"
+            className={inputClass}
+          />
+          <span className="block text-xs text-gray-500 mt-1">New directories are created at &lt;projectsRoot&gt;/&lt;slug&gt;.</span>
+        </label>
+        <label className="block">
+          <span className="block text-xs text-gray-400 mb-1">Atlas project ID</span>
+          <input
+            type="text"
+            value={atlasProjectId}
+            onChange={(e) => setAtlasProjectId(e.target.value)}
+            placeholder="(optional)"
+            className={inputClass}
+          />
+        </label>
+        <label className="block">
+          <span className="block text-xs text-gray-400 mb-1">Atlas cluster name</span>
+          <input
+            type="text"
+            value={atlasClusterName}
+            onChange={(e) => setAtlasClusterName(e.target.value)}
+            placeholder="(optional)"
+            className={inputClass}
+          />
+        </label>
+      </div>
+
+      <div className="flex items-center gap-3 mt-3">
+        <button
+          onClick={() => saveMutation.mutate()}
+          disabled={saveMutation.isPending}
+          className="text-sm border border-gray-600 text-gray-300 rounded px-4 py-1.5 hover:bg-gray-700/50 disabled:opacity-50"
+        >
+          {saveMutation.isPending ? 'Saving...' : 'Save'}
+        </button>
+        {feedback && <span className="text-sm text-green-400">{feedback}</span>}
+      </div>
+    </section>
   )
 }
 

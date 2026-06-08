@@ -399,7 +399,7 @@ DeployManifestSchema = z.object({
 
 ## Bootstrap Run (resumable orchestration)
 
-`packages/api/src/bootstrap/` (T-059) sequences the local scaffolding steps and the T-058 provisioning primitives into one **persisted, resumable run** — a project goes from a name to fully-wired-and-deploy-ready. It is the orchestration + state model + API; the wizard UI is T-060. See `bootstrap/CLAUDE.md`.
+`packages/api/src/bootstrap/` (T-059) sequences the local scaffolding steps and the T-058 provisioning primitives into one **persisted, resumable run** — a project goes from a name to fully-wired-and-deploy-ready. It is the orchestration + state model + API; the wizard UI is T-060 (`packages/app/src/components/bootstrap/`, detailed at the end of this section). See `bootstrap/CLAUDE.md`.
 
 **Run model (`bootstrap_runs`, one doc per project; `BootstrapRunSchema` in `@dialocus/shared`).**
 - `status`: `running` | `paused` | `aborted` | `failed` | `completed`. `currentStepKey`: the step in flight (or null). `params`: the derived non-secret config (see derivation below). `steps[]`: each `{ key, label, status, detail?, error?, createdResource? }`.
@@ -421,6 +421,13 @@ DeployManifestSchema = z.object({
 **Reuse boundary (`BootstrapEffects` in `effects.ts`).** Every leaf side effect — fs/git, the reused route functions (`syncProject`, `scaffoldDeployFiles`, `pushSecretsToGithub`, all newly exported), the secrets store, Mongo, and the T-058 primitives — is one named method behind this interface. `buildBootstrapEffects({ signal })` wires the reals (and threads the abort signal into every CLI's `run`); tests inject fakes.
 
 **Testing.** `bootstrap.test.ts` drives `executeRun` against **real Mongo** (STANDARDS: don't mock the DB; uses a `dialocus_test_bootstrap` DB) with a fully **faked** `BootstrapEffects` — asserting: full progression → `completed`; a failing step → `failed` + halt + later steps `pending`; resume skips succeeded + re-runs the rest; abort leaves the in-flight step `pending`; teardown destroys + resets the owning step; `provisionMongo` skips without Atlas. `derive.ts` is unit-tested pure.
+
+**Wizard UI (T-060, `packages/app/src/components/bootstrap/`).** A four-step modal — `bootstrap-wizard.tsx` is the shell + step indicator; `cli-gate-step` / `review-step` / `secrets-step` / `progress-step` are the screens; `field.tsx` holds the shared `LabeledInput`/`WizardFooter`. API client lives in `api.ts` as `provisioningApi` (auth, billingAccounts, derive) + `bootstrapApi` (start, get, abort, resume, teardown), with frontend mirrors of the auth/billing response shapes (those types are API-internal). State split follows FRONTEND.md: **server state is React Query** (CLI auth, billing accounts, derive result, the run); the **multi-step form is a Zustand draft** (`store.ts`), `persist`ed to localStorage but **`partialize` drops the secret values** — they live in memory only until POSTed. Sharp edges:
+- **`runProjectId` is the mode switch.** Null → the modal collects inputs; set (after `POST /api/bootstrap` returns) → the modal forces the Build view and polls. It's persisted, so reopening mid-run resumes the live view. The Build step polls at 1.5s while `status === 'running'`, off otherwise (terminal/at-rest states change only on a user action), mirroring `deploy-settings.tsx`. Every control mutation writes its returned run back via `setQueryData(['bootstrap', projectId], run)`.
+- **Re-derive guard.** Next from the Login step re-derives only when the project name changed (`params.name !== name`), so edits on the Review step survive a Back/Next.
+- **Resume secrets.** The server keeps manual secret values in an in-memory map; the wizard re-sends the draft secrets on resume **only if still in memory** (`ANTHROPIC_API_KEY` non-empty) — after a page reload they're gone and resume relies on the server map.
+- **Native controls, not a shadcn input set.** The app uses native `<input>`/`<select>` + Tailwind everywhere; only `Dialog` is a Radix component. The wizard matches that. `DialogContent` gained a `sizeClassName` prop (default `max-w-md`) so the wizard widens to `max-w-2xl max-h-[85vh] overflow-y-auto` without the two `max-w-*` classes fighting; the teardown-confirm is a nested `Dialog` at the default width.
+- **Manual cloud verification only.** The full provisioning round-trip needs authed CLIs + real cloud, so the UI states/gating are browser-verifiable by driving the run state the API reports; live bootstrap is manual.
 
 ## Secrets Store
 

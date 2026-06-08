@@ -4,12 +4,12 @@ import { Link, useParams, useNavigate } from '@tanstack/react-router'
 import { Plus, X } from 'lucide-react'
 import { projectsApi, threadsApi } from '../api.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from './ui/dialog.js'
+import { BootstrapWizard } from './bootstrap/bootstrap-wizard.js'
+import { useBootstrapWizard } from './bootstrap/store.js'
 
 export function ProjectSidebar() {
-  const [newName, setNewName] = useState('')
-  const [newDir, setNewDir] = useState('')
-  const [isCreating, setIsCreating] = useState(false)
   const [deleteTargetId, setDeleteTargetId] = useState<string | null>(null)
+  const openWizard = useBootstrapWizard((s) => s.openWizard)
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const params = useParams({ strict: false }) as { projectId?: string; threadId?: string }
@@ -17,17 +17,6 @@ export function ProjectSidebar() {
   const { data: projects = [] } = useQuery({
     queryKey: ['projects'],
     queryFn: projectsApi.list,
-  })
-
-  const createMutation = useMutation({
-    mutationFn: () => projectsApi.create({ name: newName.trim(), directory: newDir.trim() }),
-    onSuccess: (project) => {
-      queryClient.invalidateQueries({ queryKey: ['projects'] })
-      setNewName('')
-      setNewDir('')
-      setIsCreating(false)
-      navigate({ to: '/projects/$projectId', params: { projectId: project.id } })
-    },
   })
 
   const deleteMutation = useMutation({
@@ -54,51 +43,15 @@ export function ProjectSidebar() {
       </div>
 
       <div className="p-2">
-        {isCreating ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (newName.trim() && newDir.trim()) createMutation.mutate()
-            }}
-            className="space-y-1"
-          >
-            <input
-              type="text"
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Project name"
-              className="w-full bg-gray-700 border border-gray-600 rounded px-2 py-1 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-blue-500"
-              autoFocus
-            />
-            <input
-              type="text"
-              value={newDir}
-              onChange={(e) => setNewDir(e.target.value)}
-              placeholder="/path/to/project"
-              className="w-full bg-gray-700 border border-gray-600 rounded px-2 py-1 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-blue-500"
-            />
-            <div className="flex gap-1">
-              <button type="submit" className="text-green-400 hover:text-green-300 text-sm px-1">
-                Create
-              </button>
-              <button
-                type="button"
-                onClick={() => { setIsCreating(false); setNewName(''); setNewDir('') }}
-                className="text-gray-400 hover:text-white text-sm px-1"
-              >
-                Cancel
-              </button>
-            </div>
-          </form>
-        ) : (
-          <button
-            onClick={() => setIsCreating(true)}
-            className="w-full text-left text-sm text-gray-400 hover:text-white px-2 py-1.5 rounded hover:bg-gray-700/50"
-          >
-            + New project
-          </button>
-        )}
+        <button
+          onClick={openWizard}
+          className="w-full text-left text-sm text-gray-400 hover:text-white px-2 py-1.5 rounded hover:bg-gray-700/50"
+        >
+          + New project
+        </button>
       </div>
+
+      <BootstrapWizard />
 
       <Dialog open={deleteTargetId !== null} onOpenChange={(open) => { if (!open) setDeleteTargetId(null) }}>
         <DialogContent>

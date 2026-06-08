@@ -142,4 +142,50 @@ the API reports; full provisioning needs authed CLIs and is verified manually.)
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+Built the **New project wizard** — a four-step modal (Login → Review → Secrets →
+Build) that is now the new-project path, replacing the inline name+directory form
+in the sidebar. It is UI-only and drives the T-058/T-059 endpoints.
+
+**New (`packages/app/src/components/bootstrap/`):**
+- `bootstrap-wizard.tsx` — modal shell + step indicator; forces the Build view once
+  a run has started.
+- `store.ts` — Zustand draft store, persisted to localStorage **except secret
+  values** (`partialize`). Holds the form + `runProjectId` (the mode switch).
+- `cli-gate-step.tsx` — project name + live CLI login gate (`GET /api/provisioning/auth`,
+  Re-check), derives params on Next (re-derives only when the name changed). Required
+  CLIs gate Next; `atlas` not-authed warns.
+- `review-step.tsx` — editable derived params + billing-account select (required) +
+  read-only Atlas (link to settings if unset).
+- `secrets-step.tsx` — masked ANTHROPIC (required) / OPENAI / RESEND inputs.
+- `progress-step.tsx` — final confirm → `POST /api/bootstrap`, then poll the run and
+  render the step list with abort / resume / per-step teardown (destructive confirm) /
+  Open project.
+- `field.tsx` — shared `LabeledInput`, `INPUT_CLASS`, `WizardFooter`.
+- `CLAUDE.md` — module doc.
+
+**Edited:**
+- `api.ts` — added `provisioningApi` (auth, billingAccounts, derive) + `bootstrapApi`
+  (start, get, abort, resume, teardown) and the `AuthStatus`/`CliStatus`/`BillingAccount`
+  frontend types.
+- `components/ui/dialog.tsx` — `DialogContent` gained a `sizeClassName` prop (default
+  `max-w-md`) so the wizard can widen without the two `max-w-*` classes colliding.
+- `project-sidebar.tsx` — replaced the inline new-project form with a "New project"
+  button that opens the wizard; renders `<BootstrapWizard />`.
+- `global-settings.tsx` — added a **Bootstrap** section for `projectsRoot`,
+  `atlasProjectId`, `atlasClusterName`.
+
+**Docs:** PRODUCT.md (wizard as the new-project path + global-config additions),
+PRODUCT_ZOOMED.md (wizard state machine UI), ENGINEERING.md (subsystem +
+entry point), ENGINEERING_ZOOMED.md (wizard internals + sharp edges).
+
+**Decisions:** Native `<input>`/`<select>` + Tailwind, matching the existing codebase
+(only `Dialog` is a Radix component) rather than introducing a shadcn input set for one
+screen — natives are accessible platform controls, not hand-rolled widgets. Server
+state via React Query, the multi-step form via a persisted-except-secrets Zustand draft
+(FRONTEND.md). Polling cadence mirrors the deploy dashboard.
+
+**Verification:** `pnpm typecheck` clean. Browser-verified all four steps + the Global
+Settings Bootstrap section at desktop and mobile (375px), with real host auth state
+(firebase unauthed → Next correctly gated; billing accounts loaded from live gcloud).
+The active-run progress view (live step list + controls) renders from the run the API
+reports; the full provisioning round-trip needs authed CLIs and is verified manually.

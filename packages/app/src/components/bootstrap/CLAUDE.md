@@ -1,0 +1,52 @@
+# components/bootstrap/
+
+**Purpose:** The New-project wizard (T-060) — the UI that turns a project name
+into a fully provisioned, deploy-ready project. A modal with four steps that
+consumes the T-058 provisioning endpoints and the T-059 run orchestration. UI
+only: no provisioning/orchestration logic lives here.
+
+## Key files
+
+- `bootstrap-wizard.tsx` — the modal shell + step indicator. Renders the active
+  step; once a run has started (`runProjectId` set) it forces the progress view.
+- `store.ts` — Zustand draft store. Holds the pre-run form (name, params, secrets)
+  and `runProjectId`. Persisted to localStorage **except secret values**.
+- `cli-gate-step.tsx` — step 0: project name + CLI login gate
+  (`GET /api/provisioning/auth`, Re-check), derives params on Next.
+- `review-step.tsx` — step 1: editable derived params + billing-account select.
+- `secrets-step.tsx` — step 2: masked ANTHROPIC/OPENAI/RESEND inputs.
+- `progress-step.tsx` — step 3: final confirm → start the run, then poll
+  `GET /api/bootstrap/:projectId` and render steps with abort/resume/teardown.
+- `field.tsx` — shared `LabeledInput`, `INPUT_CLASS`, `WizardFooter`.
+
+## Patterns
+
+- **Server state via React Query; draft via Zustand** (FRONTEND.md). CLI auth,
+  billing accounts, derive result, and the run are queries; the multi-step form
+  is the only Zustand state.
+- **The run is the source of truth once started.** `progress-step` polls and
+  drives abort/resume/teardown; mutations write the returned run back into the
+  query cache (`setQueryData(['bootstrap', projectId], run)`).
+- **Polling cadence** mirrors the deploy dashboard: 1.5s while `status` is
+  `running`, off otherwise (paused/aborted/failed/completed only change on a
+  user action).
+- **Native controls, not a shadcn input set.** The app uses native
+  `<input>`/`<select>` + Tailwind throughout; only `Dialog` is a Radix component.
+  We match that — natives are accessible platform controls, not hand-rolled.
+
+## Gotchas
+
+- **Secrets never persist.** The store's `partialize` drops `secrets`. After a
+  page reload mid-run, resume relies on the server's in-memory secret map; we
+  re-send draft secrets only if they're still in memory.
+- **Re-derive guard:** Next from step 0 re-derives only when the name changed, so
+  edits on the review step survive a Back/Next.
+- `DialogContent` takes `sizeClassName` (default `max-w-md`) — the wizard widens
+  it to `max-w-2xl max-h-[85vh] overflow-y-auto`. The teardown-confirm is a
+  nested `Dialog` at the default width.
+- Provisioning needs authed CLIs + real cloud access — the full round-trip is
+  verified manually; the UI states/gating are verifiable by driving run state.
+
+## Status
+
+Stable. Entry point is `project-sidebar.tsx` ("New project" button → `openWizard`).

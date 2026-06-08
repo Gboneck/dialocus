@@ -4,6 +4,7 @@ import type {
   GlobalConfig, UpdateGlobalConfigInput,
   SendMessageInput, Attachment,
   Deployment,
+  BootstrapParams, BootstrapRun, ManualSecrets, BootstrapStepKey,
 } from '@dialocus/shared'
 
 const BASE = '/api'
@@ -215,4 +216,47 @@ export const configApi = {
     fetchJSON<GlobalConfig>(`${BASE}/config`, { method: 'PUT', body: JSON.stringify(input) }),
   syncAll: () =>
     fetchJSON<{ synced: number; projects: string[] }>(`${BASE}/config/sync-all`, { method: 'POST' }),
+}
+
+// Provisioning + bootstrap (T-060 wizard). The wizard gates on CLI auth, derives
+// editable params, then drives one resumable run. Mirrors of the backend response
+// shapes (auth.ts / gcloud.ts) live here since those types are API-internal.
+export type CliStatus = { installed: boolean; authed: boolean; account?: string }
+export type AuthStatus = { gcloud: CliStatus; firebase: CliStatus; gh: CliStatus; atlas: CliStatus }
+export type BillingAccount = { id: string; name: string; open: boolean }
+
+export const provisioningApi = {
+  // Which CLIs are installed + authed, and as whom — the wizard's login gate.
+  auth: () => fetchJSON<AuthStatus>(`${BASE}/provisioning/auth`),
+  billingAccounts: () =>
+    fetchJSON<{ ok: boolean; accounts: BillingAccount[]; error?: string }>(
+      `${BASE}/provisioning/gcp/billing-accounts`,
+    ),
+  // Propose editable params from a project name + global config.
+  derive: (name: string) =>
+    fetchJSON<BootstrapParams>(`${BASE}/provisioning/derive`, {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+}
+
+// The bootstrap run: start once, poll while running, control with abort/resume,
+// destroy created resources with per-step teardown. Secret VALUES go in on start
+// (and optionally resume) and are never returned.
+export const bootstrapApi = {
+  start: (input: { params: BootstrapParams; manualSecrets: ManualSecrets }) =>
+    fetchJSON<BootstrapRun>(`${BASE}/bootstrap`, { method: 'POST', body: JSON.stringify(input) }),
+  get: (projectId: string) => fetchJSON<BootstrapRun>(`${BASE}/bootstrap/${projectId}`),
+  abort: (projectId: string) =>
+    fetchJSON<BootstrapRun>(`${BASE}/bootstrap/${projectId}/abort`, { method: 'POST' }),
+  resume: (projectId: string, manualSecrets?: ManualSecrets) =>
+    fetchJSON<BootstrapRun>(`${BASE}/bootstrap/${projectId}/resume`, {
+      method: 'POST',
+      body: JSON.stringify({ manualSecrets }),
+    }),
+  teardown: (projectId: string, stepKeys: BootstrapStepKey[]) =>
+    fetchJSON<{ run: BootstrapRun; results: { key: BootstrapStepKey; ok: boolean; error?: string }[] }>(
+      `${BASE}/bootstrap/${projectId}/teardown`,
+      { method: 'POST', body: JSON.stringify({ stepKeys }) },
+    ),
 }
