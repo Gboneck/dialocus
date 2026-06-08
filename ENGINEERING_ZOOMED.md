@@ -343,6 +343,22 @@ DeployManifestSchema = z.object({
 
 **The workflow.** `deploy.yml` has three jobs — `api` (Cloud Run, `gcloud run deploy --source .`), `app` (Firebase Hosting), `worker` (Firebase Functions) — triggered on `push: main` and `workflow_dispatch`. The dispatch trigger is the hook for T-054's Deploy button. Workspace builds use `pnpm --filter "*shared"` etc. (glob, not a hardcoded scope) so the same template works regardless of a project's npm scope.
 
+## Stack Skeleton
+
+`templates/skeleton/` (T-057) is the canonical **app-code** tree — the sibling of `templates/deploy/` (deploy config). It is a runnable pnpm workspace that proves the canonical stack boots before any coding agent touches it. The bootstrap wizard (T-059) copies it into a new project. T-057 builds only the tree; nothing in dialocus reads it yet.
+
+**Layout.** `packages/{app,api,worker,shared}` matching `DEPLOYMENT.md`:
+- `app` — Vite + React 19 + TanStack Router/Query + Tailwind, dev on **5173**, proxies `/api` → `5174`. `src/app.tsx` fetches `GET /api/health` via `useQuery` and renders pending/error/ok states.
+- `api` — Fastify 5 + native Mongo driver, dev on **5174**. `GET /api/health` returns `HealthSchema.parse({ ok: true })`. Mongo connect is best-effort on boot (`db.ts`): missing/unreachable `MONGO_URI` logs and continues so health answers without Atlas.
+- `worker` — Firebase Functions, build-only (no `dev` script), one trivial `health` HTTP function so `firebase deploy --only functions` has something to pick up. Does **not** import `shared`.
+- `shared` — one Zod `HealthSchema` + `z.infer` type, imported by **both** `app` and `api` (the shared-types wiring proof). `main`/`types` point at raw `src/index.ts` so app (Vite) and api (tsx) consume the source directly in dev — no build step locally; the `build` script exists only for CI.
+
+**Tokens.** Reuses the same `__TOKEN__` mechanism as `templates/deploy/` so the wizard substitutes both trees in one pass. Adds exactly one token, **`__PROJECT_NAME__`** — the npm-safe project slug used for the workspace scope (`@__PROJECT_NAME__/*`), `index.html` `<title>`, the app heading, and `CLAUDE.project.md`. The five deploy tokens are *not* used here. The token is also listed in `templates/deploy/CLAUDE.md`'s table so the full mapping stays in one place.
+
+**Two CLAUDE.md files.** `templates/skeleton/CLAUDE.md` is for dialocus maintainers (not copied). `templates/skeleton/CLAUDE.project.md` is the generated project's pre-sync root `CLAUDE.md` baseline — T-059 lays it down as `<project>/CLAUDE.md`, then the sync path (T-002) overwrites it with the synced standards. Keep it minimal; it is only the fallback.
+
+**Sharp edge — no `firebase.json` in the skeleton.** It lives canonically in `templates/deploy/` and is scaffolded by the deploy flow. Do not duplicate it into the skeleton; the seam is "skeleton = app code, `templates/deploy/` = deploy config." Likewise `.gitignore` already ignores `.env`, so the secrets store's append-on-write is safe in a fresh project.
+
 ## Secrets Store
 
 Per-project env/secrets, kept in a local file outside every repo. `secrets-store.ts` owns the path; `routes/secrets.ts` owns the HTTP surface and the `gh` mechanics.

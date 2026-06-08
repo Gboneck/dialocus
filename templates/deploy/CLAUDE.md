@@ -32,6 +32,11 @@ them from a project's params (`deploy-manifest.json` `params`):
 | `__FIREBASE_PROJECT__` | `firebaseProject` |
 | `__HOSTING_SITE__` | `hostingSite` |
 
+The skeleton tree (`templates/skeleton/`) reuses this same `__TOKEN__` mechanism
+and adds one token of its own — `__PROJECT_NAME__`, the project's npm-safe slug
+used for package names and the page title. It is **not** a deploy param; see
+`templates/skeleton/CLAUDE.md` for its full usage.
+
 ## Gotcha
 
 **Do not edit per-project copies.** These are canonical. Edit here; downstream
