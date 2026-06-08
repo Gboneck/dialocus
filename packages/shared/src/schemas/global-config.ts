@@ -15,6 +15,12 @@ export const GlobalConfigSchema = z.object({
   deploymentMd: z.string().default(''),
   testSetupInstructionsMd: z.string().default(''),
   tools: z.array(ToolSchema).default([]),
+  // Bootstrap settings (T-059). `projectsRoot` is where new project directories
+  // are created (`<projectsRoot>/<slug>`). The Atlas fields name the SHARED
+  // cluster every project's per-project DB user is minted in — one-time setup.
+  projectsRoot: z.string().default('~/workspace'),
+  atlasProjectId: z.string().default(''),
+  atlasClusterName: z.string().default(''),
   updatedAt: z.string().datetime(),
 })
 
@@ -27,6 +33,9 @@ export const UpdateGlobalConfigSchema = z.object({
   deploymentMd: z.string().optional(),
   testSetupInstructionsMd: z.string().optional(),
   tools: z.array(ToolSchema).optional(),
+  projectsRoot: z.string().optional(),
+  atlasProjectId: z.string().optional(),
+  atlasClusterName: z.string().optional(),
 })
 
 export type UpdateGlobalConfigInput = z.infer<typeof UpdateGlobalConfigSchema>

@@ -15,7 +15,7 @@ function dialocusRoot(): string {
   return join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
 }
 
-type ProjectDoc = {
+export type ProjectDoc = {
   id: string
   directory?: string
   workingDirectory?: string
@@ -151,45 +151,58 @@ function mapRunState({
   return { status: resolved, conclusion }
 }
 
+// Scaffold the canonical deploy files into the project, substituting the
+// project's params into the template placeholders. Same "dialocus owns the
+// canonical file, copies it in at runtime" pattern as run-tickets.sh. Exported so
+// the bootstrap runner (T-059) drives the same scaffold its `scaffoldDeploy` step
+// needs. Never throws — config/template problems come back as `{ ok: false }`
+// with an HTTP `status` so the route can pick the right code.
+export async function scaffoldDeployFiles({
+  project,
+}: {
+  project: ProjectDoc
+}): Promise<{ ok: true; wrote: string[] } | { ok: false; status: 400 | 500; error: string }> {
+  const missing = missingParams(project)
+  if (missing.length > 0) {
+    return { ok: false, status: 400, error: `Deploy config incomplete: ${missing.join(', ')}` }
+  }
+
+  const dir = projectDir(project)
+  const templatesDir = join(dialocusRoot(), 'templates', 'deploy')
+  const tokens = deployTokens(project) as Record<string, string>
+  const substitute = (text: string) =>
+    Object.keys(tokens).reduce((acc, token) => acc.split(token).join(tokens[token]), text)
+
+  let deployYml: string
+  let firebaseJson: string
+  let manifest: string
+  try {
+    deployYml = await readFile(join(templatesDir, 'deploy.yml'), 'utf-8')
+    firebaseJson = await readFile(join(templatesDir, 'firebase.json'), 'utf-8')
+    manifest = await readFile(join(templatesDir, 'deploy-manifest.json'), 'utf-8')
+  } catch {
+    return { ok: false, status: 500, error: 'Dialocus deploy templates not found' }
+  }
+
+  await mkdir(join(dir, '.github', 'workflows'), { recursive: true })
+  await mkdir(join(dir, '.dialocus'), { recursive: true })
+  await writeFile(join(dir, '.github', 'workflows', 'deploy.yml'), substitute(deployYml), 'utf-8')
+  await writeFile(join(dir, 'firebase.json'), substitute(firebaseJson), 'utf-8')
+  // The manifest has no placeholders — it's the secrets/params contract, copied verbatim.
+  await writeFile(join(dir, '.dialocus', 'deploy-manifest.json'), manifest, 'utf-8')
+
+  return { ok: true, wrote: ['.github/workflows/deploy.yml', 'firebase.json', '.dialocus/deploy-manifest.json'] }
+}
+
 export function registerDeployRoutes({ app }: { app: FastifyInstance }): void {
-  // Scaffold the canonical deploy files into the project, substituting the
-  // project's params into the template placeholders. Same "dialocus owns the
-  // canonical file, copies it in at runtime" pattern as run-tickets.sh.
   app.post('/api/projects/:id/deploy/scaffold', async (req, reply) => {
     const { id } = req.params as { id: string }
     const project = await getProject(id)
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const missing = missingParams(project)
-    if (missing.length > 0) {
-      return reply.code(400).send({ error: `Deploy config incomplete: ${missing.join(', ')}` })
-    }
-
-    const dir = projectDir(project)
-    const templatesDir = join(dialocusRoot(), 'templates', 'deploy')
-    const tokens = deployTokens(project) as Record<string, string>
-    const substitute = (text: string) =>
-      Object.keys(tokens).reduce((acc, token) => acc.split(token).join(tokens[token]), text)
-
-    let deployYml: string
-    let firebaseJson: string
-    let manifest: string
-    try {
-      deployYml = await readFile(join(templatesDir, 'deploy.yml'), 'utf-8')
-      firebaseJson = await readFile(join(templatesDir, 'firebase.json'), 'utf-8')
-      manifest = await readFile(join(templatesDir, 'deploy-manifest.json'), 'utf-8')
-    } catch {
-      return reply.code(500).send({ error: 'Dialocus deploy templates not found' })
-    }
-
-    await mkdir(join(dir, '.github', 'workflows'), { recursive: true })
-    await mkdir(join(dir, '.dialocus'), { recursive: true })
-    await writeFile(join(dir, '.github', 'workflows', 'deploy.yml'), substitute(deployYml), 'utf-8')
-    await writeFile(join(dir, 'firebase.json'), substitute(firebaseJson), 'utf-8')
-    // The manifest has no placeholders — it's the secrets/params contract, copied verbatim.
-    await writeFile(join(dir, '.dialocus', 'deploy-manifest.json'), manifest, 'utf-8')
-
-    return { wrote: ['.github/workflows/deploy.yml', 'firebase.json', '.dialocus/deploy-manifest.json'] }
+    const result = await scaffoldDeployFiles({ project })
+    if (!result.ok) return reply.code(result.status).send({ error: result.error })
+    return { wrote: result.wrote }
   })
 
   // Trigger a deploy: dispatch the GitHub Actions workflow and record what's

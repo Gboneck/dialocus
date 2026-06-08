@@ -17,6 +17,9 @@ async function getConfig(): Promise<GlobalConfig> {
       deploymentMd: '',
       testSetupInstructionsMd: '',
       tools: [],
+      projectsRoot: '~/workspace',
+      atlasProjectId: '',
+      atlasClusterName: '',
       updatedAt: new Date().toISOString(),
     }
   }

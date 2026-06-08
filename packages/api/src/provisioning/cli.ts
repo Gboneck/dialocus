@@ -21,19 +21,28 @@ export type RunArgs = {
   args: string[]
   cwd?: string
   input?: string
+  // When provided and aborted, the child is killed (SIGTERM). The bootstrap
+  // runner (T-059) wires its run-scoped AbortSignal in so an aborted run halts
+  // any in-flight CLI instead of waiting for it to finish.
+  signal?: AbortSignal
 }
 
 export type RunFn = (args: RunArgs) => Promise<RunResult>
 
-export const run: RunFn = ({ cmd, args, cwd, input }) => {
+export const run: RunFn = ({ cmd, args, cwd, input, signal }) => {
   return new Promise((resolve) => {
     const child = spawn(cmd, args, { cwd })
     let stdout = ''
     let stderr = ''
+    const onAbort = () => child.kill('SIGTERM')
+    if (signal) {
+      if (signal.aborted) child.kill('SIGTERM')
+      else signal.addEventListener('abort', onAbort, { once: true })
+    }
     child.stdout.on('data', (d) => { stdout += d.toString() })
     child.stderr.on('data', (d) => { stderr += d.toString() })
-    child.on('error', (err) => resolve({ code: -1, stdout, stderr: stderr || err.message }))
-    child.on('close', (code) => resolve({ code: code ?? -1, stdout, stderr }))
+    child.on('error', (err) => { signal?.removeEventListener('abort', onAbort); resolve({ code: -1, stdout, stderr: stderr || err.message }) })
+    child.on('close', (code) => { signal?.removeEventListener('abort', onAbort); resolve({ code: code ?? -1, stdout, stderr }) })
     if (input !== undefined) child.stdin.write(input)
     child.stdin.end()
   })

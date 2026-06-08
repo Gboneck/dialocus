@@ -89,6 +89,40 @@ function parseDotEnv(content: string): Record<string, string> {
   return parsed
 }
 
+// Push prod's resolved secret values to GitHub Actions via `gh secret set`
+// (values via stdin, never argv). Optional `keys` selects a subset. Exported so
+// the bootstrap runner (T-059) reuses the same push its `pushSecrets` step needs.
+// Never throws — a gh failure comes back as `{ ok: false }` with what was pushed.
+export async function pushSecretsToGithub({
+  projectId,
+  dir,
+  keys,
+}: {
+  projectId: string
+  dir: string
+  keys?: string[]
+}): Promise<{ ok: true; pushed: string[] } | { ok: false; error: string; pushed: string[] }> {
+  const store = await readSecretsStore({ projectId })
+  const prodResolved = resolveEnvironment({ store, env: DEPLOY_ENV })
+  const selected = keys ?? Object.keys(prodResolved)
+
+  const pushed: string[] = []
+  for (const key of selected) {
+    if (!(key in prodResolved)) continue
+    const result = await runGh({ args: ['secret', 'set', key, '--body-file', '-'], cwd: dir, input: prodResolved[key] })
+    if (result.code !== 0) {
+      return { ok: false, error: result.stderr.trim() || `gh exited with code ${result.code}`, pushed }
+    }
+    pushed.push(key)
+  }
+
+  await writeSecretsStore({
+    projectId,
+    store: { ...store, meta: { ...store.meta, lastPushedAt: new Date().toISOString() } },
+  })
+  return { ok: true, pushed }
+}
+
 export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
   // Structure only — environments, every key with its scope, and the manifest's
   // required/optional names. Never returns values; `missingRequired` is a DEPLOY
@@ -330,29 +364,9 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
     if (!dir) return reply.code(404).send({ error: 'Project not found' })
 
     const { keys } = z.object({ keys: z.array(z.string()).optional() }).parse(req.body ?? {})
-    const store = await readSecretsStore({ projectId: id })
-    const prodResolved = resolveEnvironment({ store, env: DEPLOY_ENV })
-    const selected = keys ?? Object.keys(prodResolved)
-
-    const pushed: string[] = []
-    for (const key of selected) {
-      if (!(key in prodResolved)) continue
-      const result = await runGh({
-        args: ['secret', 'set', key, '--body-file', '-'],
-        cwd: dir,
-        input: prodResolved[key],
-      })
-      if (result.code !== 0) {
-        return reply.code(500).send({ error: result.stderr.trim() || `gh exited with code ${result.code}`, pushed })
-      }
-      pushed.push(key)
-    }
-
-    await writeSecretsStore({
-      projectId: id,
-      store: { ...store, meta: { ...store.meta, lastPushedAt: new Date().toISOString() } },
-    })
-    return { pushed }
+    const result = await pushSecretsToGithub({ projectId: id, dir, keys })
+    if (!result.ok) return reply.code(500).send({ error: result.error, pushed: result.pushed })
+    return { pushed: result.pushed }
   })
 
   // Diff GitHub's secret NAMES against prod's resolved keys and the manifest.

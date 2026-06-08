@@ -205,6 +205,29 @@ The lockfile is created by the **API** before spawning the script (not by the sc
 
 ---
 
+## Project Bootstrap State Machine
+
+A bootstrap run (`bootstrap_runs`, one per project being created) is the backbone for turning a project name into a deploy-ready project. It is API-driven today; the wizard (T-060) is its first UI.
+
+**Run status:** `running` → `completed` on success; `failed` if a step fails (the run halts there); `aborted` if the user stops it. (`paused` is reserved.) A run never auto-rolls-back — a failure leaves everything created so far in place for the user to resume or tear down.
+
+**The twelve steps, in order** (each idempotent — safe to re-run on resume):
+1. `createProjectRecord` · 2. `createDirectory` · 3. `gitInit` · 4. `copySkeleton` · 5. `syncDocs` · 6. `scaffoldDeploy` (local, filesystem/git only) · 7. `provisionGcp` · 8. `provisionFirebase` · 9. `provisionMongo` · 10. `collectManualSecrets` · 11. `createGithubRepo` · 12. `pushSecrets` (cloud, require the relevant CLI authed).
+
+**Step status:** `pending` → `running` → `succeeded` | `failed` | `skipped`. Only `provisionMongo` uses `skipped` — when no Atlas cluster is configured (or its CLI is unusable), it skips with a message telling the user to paste `MONGO_URI` into the Secrets tab, and the run still completes.
+
+**Idempotency contract (load-bearing for resume):** resume re-enters at the first step that is not `succeeded`/`skipped` and never redoes finished work. Local steps guard on filesystem/git state (a directory or repo that already exists is success); cloud steps lean on the provisioning primitives' check-then-create ("already exists" = success).
+
+**Abort semantics:** abort flips the run to `aborted` and stops before the next step, killing any in-flight CLI child. It tears **nothing** down — the interrupted step is left re-runnable (`pending`) so a later resume picks up cleanly.
+
+**Teardown semantics:** the only destructive path, and never automatic. The user selects which created resources to destroy (a directory, a GCP project, a Firebase hosting site, an Atlas db user, a GitHub repo); each is destroyed via its CLI and its owning step flips back to `pending` so resume can recreate it.
+
+**Derived params:** the wizard collects a project name (+ CLI logins); the rest are derived (`slug`-based, with a uniqueness suffix on the globally-unique GCP/Firebase/hosting ids) and shown as editable defaults. The projects root and the shared Atlas project/cluster are one-time global-config settings.
+
+**Secrets:** minted/collected secret values are written to the per-project secrets store (`MONGO_URI`/`GCP_SA_KEY` → prod, app API keys → shared), never into the run record or logs.
+
+---
+
 ## What's Not Built
 
 - Context library (attachments, search, per-message context)

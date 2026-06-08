@@ -5,7 +5,10 @@ import { getDb } from '../db.js'
 import { getConfig } from './global-config.js'
 import type { GlobalConfig } from '@dialocus/shared'
 
-async function syncProject({ projectId, config }: { projectId: string; config: GlobalConfig }): Promise<boolean> {
+// Write CLAUDE.md + the global standards files into a project's directory from
+// the global config. Exported so the bootstrap runner (T-059) drives the same
+// sync path its `syncDocs` step needs instead of reimplementing it.
+export async function syncProject({ projectId, config }: { projectId: string; config: GlobalConfig }): Promise<boolean> {
   const project = await getDb().collection('projects').findOne({ id: projectId })
   if (!project?.workingDirectory && !project?.directory) return false
 

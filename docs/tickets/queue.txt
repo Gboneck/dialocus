@@ -56,5 +56,5 @@
 ✅ T-056-multi-env-secrets-and-import.md
 ✅ T-057-canonical-stack-skeleton.md
 ✅ T-058-cli-provisioning-service.md
-T-059-bootstrap-run-orchestration.md
+✅ T-059-bootstrap-run-orchestration.md
 T-060-bootstrap-wizard-ui.md

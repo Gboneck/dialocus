@@ -174,4 +174,48 @@ resume → teardown) in `## Changes`. Browser QA flows live in T-060.
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Built.** The backend orchestration, state model, and API for a resumable
+bootstrap run. New `bootstrap/` module: `derive.ts` (pure `slug` +
+`deriveBootstrapParams`), `steps.ts` (ordered `STEP_DEFS` + idempotent handlers),
+`runner.ts` (the `executeRun` sequencer + `start`/`resume`/`abort`/`teardown`
+lifecycle, `activeRuns`/`pendingManualSecrets` maps), `effects.ts` (the injectable
+`BootstrapEffects` leaf-effect boundary + real wiring), `teardown.ts` (kind →
+T-058 `delete*`), and `bootstrap.test.ts`. New `bootstrap_runs` collection +
+`BootstrapRunSchema` in `@dialocus/shared`. Global config gained `projectsRoot` +
+`atlasProjectId`/`atlasClusterName`. New `routes/bootstrap.ts` (registered in
+`index.ts`): `POST /api/provisioning/derive`, `POST /api/bootstrap`, and
+`GET|abort|resume|teardown /api/bootstrap/:projectId`.
+
+**Reuse, not reimplementation.** Exported and called the existing logic rather
+than duplicating it: `syncProject` (routes/sync), `scaffoldDeployFiles` (extracted
+from routes/deploy's scaffold handler), `pushSecretsToGithub` (extracted from
+routes/secrets' push-github handler), and the T-058 provisioning primitives. The
+two route handlers now call their extracted functions, so HTTP behavior is
+unchanged.
+
+**Decisions.** (1) `cli.ts` `run` gained an optional `signal` so abort can SIGTERM
+an in-flight CLI; the runner threads its `AbortController.signal` into every
+primitive through the existing injectable-`run` seam. (2) Abort is cooperative at
+the step boundary — the interrupted step is left `pending` so resume is clean
+(letting the current idempotent CLI finish is *safer* for resume than a hard
+mid-CLI kill). (3) `provisionGcp` records `gcpProject` as the single tearable
+resource (deleting it removes the SA + key). (4) `provisionMongo` `skips` (never
+fails) when Atlas is unconfigured/unusable, so the run still completes. (5) Manual
+secret values live only in an in-memory map for the run's lifetime, re-suppliable
+on resume — never in the record or logs.
+
+**Verification.** `pnpm typecheck` clean (whole repo). `pnpm --filter @dialocus/api
+test` → 33/33 pass, including 7 new sequencer tests driving `executeRun` against
+**real Mongo** (`dialocus_test_bootstrap`) with a fully faked `BootstrapEffects`:
+full progression → `completed`, failing-step → `failed` + halt, resume skips
+succeeded + re-runs the rest, abort leaves the in-flight step `pending`, teardown
+destroys + resets the owning step, and `provisionMongo` skips without Atlas — plus
+pure derivation tests. No live-CLI end-to-end run (no cloud access in this
+environment); the real GCP/Firebase/Atlas/GitHub round-trip is exercised by the
+wizard in T-060.
+
+**Docs.** PRODUCT.md (What's Built: bootstrap run + abort/resume/teardown),
+PRODUCT_ZOOMED.md (new "Project Bootstrap State Machine" section), ENGINEERING.md
+(new Bootstrap Run subsystem + `bootstrap_runs` data model + global-config
+additions), ENGINEERING_ZOOMED.md (full "Bootstrap Run" internals section), and
+`packages/api/src/bootstrap/CLAUDE.md`.
