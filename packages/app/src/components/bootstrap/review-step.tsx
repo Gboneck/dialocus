@@ -1,16 +1,28 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link } from '@tanstack/react-router'
 import { provisioningApi } from '../../api.js'
 import { useBootstrapWizard } from './store.js'
 import { LabeledInput, INPUT_CLASS, WizardFooter } from './field.js'
 
-// The editable derived params. Atlas project/cluster are shown read-only (they
-// come from global config), and the run is started from the secrets step.
+// The editable derived params. Atlas project + cluster are chosen here from
+// dependent dropdowns (populated live from the `atlas` CLI); the run is started
+// from the secrets step.
 export function ReviewStep() {
   const { params, updateParam, setStep } = useBootstrapWizard()
   const billingQuery = useQuery({
     queryKey: ['billing-accounts'],
     queryFn: provisioningApi.billingAccounts,
+  })
+  const atlasProjectsQuery = useQuery({
+    queryKey: ['atlas-projects'],
+    queryFn: provisioningApi.atlasProjects,
+  })
+  // Dependent on the chosen project — disabled until one is selected. Clusters of
+  // the old project are irrelevant once it changes, so the cluster is cleared there.
+  const atlasProjectId = params?.atlasProjectId ?? ''
+  const atlasClustersQuery = useQuery({
+    queryKey: ['atlas-clusters', atlasProjectId],
+    queryFn: () => provisioningApi.atlasClusters(atlasProjectId),
+    enabled: !!atlasProjectId,
   })
 
   if (!params) {
@@ -23,7 +35,9 @@ export function ReviewStep() {
   }
 
   const accounts = billingQuery.data?.accounts ?? []
-  const atlasConfigured = !!params.atlasProjectId
+  const atlasProjects = atlasProjectsQuery.data?.projects ?? []
+  const clusters = atlasClustersQuery.data?.clusters ?? []
+  const atlasAvailable = !atlasProjectsQuery.data || atlasProjectsQuery.data.ok
 
   const canNext =
     !!params.directory &&
@@ -100,29 +114,71 @@ export function ReviewStep() {
 
       <div>
         <span className="block text-xs text-gray-400 mb-1">MongoDB Atlas</span>
-        {atlasConfigured ? (
-          <p className="text-sm text-gray-300">
-            <span className="font-mono">{params.atlasProjectId}</span>
-            {params.clusterName && (
-              <>
-                {' · cluster '}
-                <span className="font-mono">{params.clusterName}</span>
-              </>
-            )}
-            {params.dbName && (
-              <>
-                {' · db '}
-                <span className="font-mono">{params.dbName}</span>
-              </>
+        {atlasProjectsQuery.isLoading ? (
+          <p className="text-sm text-gray-500">Loading Atlas projects…</p>
+        ) : !atlasAvailable ? (
+          <p className="text-sm text-gray-400">
+            Not configured — the database step is skipped and you&apos;ll paste a MONGO_URI.
+            {atlasProjectsQuery.data?.error && (
+              <span className="block text-xs text-gray-500 mt-1">{atlasProjectsQuery.data.error}</span>
             )}
           </p>
         ) : (
-          <p className="text-sm text-gray-400">
-            Not configured — the database step is skipped and you&apos;ll paste a MONGO_URI.{' '}
-            <Link to="/settings" className="text-blue-400 hover:text-blue-300 underline">
-              Set Atlas in Global Settings
-            </Link>
-          </p>
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <label className="block">
+                <span className="block text-xs text-gray-400 mb-1">Project</span>
+                <select
+                  value={atlasProjectId}
+                  onChange={(e) => {
+                    updateParam('atlasProjectId', e.target.value)
+                    updateParam('clusterName', '') // the old cluster belongs to the old project
+                  }}
+                  className={INPUT_CLASS}
+                >
+                  <option value="">Select project…</option>
+                  {atlasProjects.map((project) => (
+                    <option key={project.id} value={project.id}>
+                      {project.name} ({project.id})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block">
+                <span className="block text-xs text-gray-400 mb-1">Cluster</span>
+                <select
+                  value={params.clusterName ?? ''}
+                  onChange={(e) => updateParam('clusterName', e.target.value)}
+                  disabled={!atlasProjectId || atlasClustersQuery.isLoading}
+                  className={INPUT_CLASS}
+                >
+                  <option value="">
+                    {!atlasProjectId
+                      ? 'Select a project first…'
+                      : atlasClustersQuery.isLoading
+                        ? 'Loading clusters…'
+                        : 'Select cluster…'}
+                  </option>
+                  {clusters.map((cluster) => (
+                    <option key={cluster.name} value={cluster.name}>
+                      {cluster.name}
+                    </option>
+                  ))}
+                </select>
+                {atlasClustersQuery.data && !atlasClustersQuery.data.ok && (
+                  <span className="block text-xs text-red-400 mt-1">
+                    {atlasClustersQuery.data.error ?? 'Could not list clusters. Is atlas authed?'}
+                  </span>
+                )}
+              </label>
+            </div>
+            {(!atlasProjectId || !params.clusterName) && (
+              <span className="block text-xs text-gray-500 mt-1">
+                Optional — leave unselected to skip the database step and paste a MONGO_URI later.
+              </span>
+            )}
+          </>
         )}
       </div>
 

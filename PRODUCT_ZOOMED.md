@@ -222,7 +222,7 @@ A bootstrap run (`bootstrap_runs`, one per project being created) is the backbon
 
 **Teardown semantics:** the only destructive path, and never automatic. The user selects which created resources to destroy (a directory, a GCP project, a Firebase hosting site, an Atlas db user, a GitHub repo); each is destroyed via its CLI and its owning step flips back to `pending` so resume can recreate it.
 
-**Derived params:** the wizard collects a project name (+ CLI logins); the rest are derived (`slug`-based, with a uniqueness suffix on the globally-unique GCP/Firebase/hosting ids) and shown as editable defaults. The projects root and the shared Atlas project/cluster are one-time global-config settings.
+**Derived params:** the wizard collects a project name (+ CLI logins); the rest are derived (`slug`-based, with a uniqueness suffix on the globally-unique GCP/Firebase/hosting ids) and shown as editable defaults. The projects root is a one-time global-config setting; the Atlas project + cluster are chosen in the wizard from dropdowns populated live from the `atlas` CLI (the global-config Atlas fields are an optional default that pre-selects them, not a prerequisite). Leaving Atlas unselected skips the database step (paste `MONGO_URI` later).
 
 **Secrets:** minted/collected secret values are written to the per-project secrets store (`MONGO_URI`/`GCP_SA_KEY` → prod, app API keys → shared), never into the run record or logs.
 

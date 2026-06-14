@@ -139,4 +139,34 @@ billing-accounts one.
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Built.** The bootstrap wizard's Review step now selects the Atlas project + cluster
+from two dependent dropdowns populated live from the `atlas` CLI, mirroring the
+billing-account pattern end to end. This removes the Global-Settings prerequisite for
+auto-minting `MONGO_URI` — those fields stay as an optional default that pre-selects the
+dropdowns.
+
+- `packages/api/src/provisioning/atlas.ts` — added read-only `listAtlasProjects()` /
+  `listAtlasClusters({ projectId })` + their pure parsers `parseAtlasProjects` /
+  `parseAtlasClusters` (`{ results: [...] }` → `{ id, name }` / `{ name }`). Never throw;
+  `{ ok, ... } | { ok: false, error }` envelope.
+- `packages/api/src/routes/provisioning.ts` — `GET /api/provisioning/atlas/projects` and
+  `GET /api/provisioning/atlas/clusters?projectId=<id>` (Zod-parsed).
+- `packages/app/src/api.ts` — `provisioningApi.atlasProjects()` /
+  `atlasClusters(projectId)` + `AtlasProject`/`AtlasCluster` types.
+- `packages/app/src/components/bootstrap/review-step.tsx` — replaced the read-only Atlas
+  block with dependent project/cluster `<select>`s (cluster disabled until a project is
+  chosen; switching project clears the cluster; pre-selects from derive; not-authed →
+  skip-and-paste message; optional hint when unselected).
+- `packages/app/src/components/global-settings.tsx` — updated the Bootstrap helper copy
+  to note Atlas can be picked per-project in the wizard.
+- `packages/api/src/provisioning/provisioning.test.ts` — pure parser + injected-`run`
+  tests for both list primitives (real captured JSON, empty results, CLI failure,
+  malformed). `pnpm --filter @dialocus/api test` → 43/43.
+- Docs: PRODUCT.md, PRODUCT_ZOOMED.md, ENGINEERING_ZOOMED.md, and the two module
+  CLAUDE.md files updated; no orchestration change (T-059 `provisionMongo` already
+  consumes `atlasProjectId`/`clusterName`).
+
+**No-change decisions.** ENGINEERING.md (overview unchanged — provisioning module and
+endpoint surface already described at the right altitude; the new read-only pickers are a
+zoomed detail). Did not touch `provisionMongo` / `ensureAtlasDbUser` / `composeMongoUri`
+(non-goal).

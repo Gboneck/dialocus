@@ -18,7 +18,8 @@ UI. T-059 sequences these into a resumable run; T-060 is the wizard.
   Pure stdout parsers (`parseGcloudAccount`, …) split out for unit tests.
 - `gcloud.ts` — GCP project + billing + APIs + CI service-account key.
 - `firebase.ts` — add Firebase to the GCP project + hosting site.
-- `atlas.ts` — per-project DB user + `MONGO_URI` assembly (`buildMongoUri` pure).
+- `atlas.ts` — per-project DB user + `MONGO_URI` assembly (`buildMongoUri` pure),
+  plus read-only `listAtlasProjects`/`listAtlasClusters` for the wizard's pickers.
 - `github.ts` — repo creation + initial commit/push.
 
 The HTTP surface is `routes/provisioning.ts` (registered in `index.ts`). Routes

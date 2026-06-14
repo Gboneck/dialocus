@@ -224,6 +224,8 @@ export const configApi = {
 export type CliStatus = { installed: boolean; authed: boolean; account?: string }
 export type AuthStatus = { gcloud: CliStatus; firebase: CliStatus; gh: CliStatus; atlas: CliStatus }
 export type BillingAccount = { id: string; name: string; open: boolean }
+export type AtlasProject = { id: string; name: string }
+export type AtlasCluster = { name: string }
 
 export const provisioningApi = {
   // Which CLIs are installed + authed, and as whom — the wizard's login gate.
@@ -231,6 +233,15 @@ export const provisioningApi = {
   billingAccounts: () =>
     fetchJSON<{ ok: boolean; accounts: BillingAccount[]; error?: string }>(
       `${BASE}/provisioning/gcp/billing-accounts`,
+    ),
+  // Atlas projects + the clusters within one — populate the wizard's database picker.
+  atlasProjects: () =>
+    fetchJSON<{ ok: boolean; projects: AtlasProject[]; error?: string }>(
+      `${BASE}/provisioning/atlas/projects`,
+    ),
+  atlasClusters: (projectId: string) =>
+    fetchJSON<{ ok: boolean; clusters: AtlasCluster[]; error?: string }>(
+      `${BASE}/provisioning/atlas/clusters?projectId=${encodeURIComponent(projectId)}`,
     ),
   // Propose editable params from a project name + global config.
   derive: (name: string) =>

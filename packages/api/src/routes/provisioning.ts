@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { checkAuthStatus } from '../provisioning/auth.js'
 import { ensureGcpProject, listBillingAccounts, createServiceAccountKey } from '../provisioning/gcloud.js'
 import { ensureFirebaseProject, ensureHostingSite } from '../provisioning/firebase.js'
-import { ensureAtlasDbUser, composeMongoUri } from '../provisioning/atlas.js'
+import { ensureAtlasDbUser, composeMongoUri, listAtlasProjects, listAtlasClusters } from '../provisioning/atlas.js'
 import { ensureRepo, pushInitialCommit } from '../provisioning/github.js'
 
 /**
@@ -23,6 +23,15 @@ export function registerProvisioningRoutes({ app }: { app: FastifyInstance }): v
 
   app.get('/api/provisioning/gcp/billing-accounts', async () => {
     return listBillingAccounts()
+  })
+
+  app.get('/api/provisioning/atlas/projects', async () => {
+    return listAtlasProjects()
+  })
+
+  app.get('/api/provisioning/atlas/clusters', async (req) => {
+    const { projectId } = z.object({ projectId: z.string() }).parse(req.query ?? {})
+    return listAtlasClusters({ projectId })
   })
 
   app.post('/api/provisioning/gcp/project', async (req) => {

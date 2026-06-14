@@ -61,8 +61,9 @@ function BootstrapSettingsSection() {
     <section>
       <h2 className="text-base font-medium text-white mt-10 mb-1">Bootstrap</h2>
       <p className="text-sm text-gray-400 mb-4">
-        Defaults the New project wizard reads. Without a projects root it can&apos;t derive a directory;
-        without an Atlas project/cluster the database step is skipped (MONGO_URI pasted manually).
+        Defaults the New project wizard reads. Without a projects root it can&apos;t derive a directory.
+        The Atlas project/cluster here are an optional default — the wizard can also pick them
+        per-project from dropdowns, so leaving these blank no longer skips the database step.
       </p>
 
       <div className="space-y-4 max-w-md">

@@ -20,6 +20,52 @@ export function dbUserExists({ stdout, username }: { stdout: string; username: s
   return parsed.success ? parsed.data.some((u) => u.username === username) : false
 }
 
+export type AtlasProject = { id: string; name: string }
+export type AtlasCluster = { name: string }
+
+// `atlas projects list --output json` → { results: [{ id, name, ... }] }. Maps to
+// the picker shape, or undefined if the JSON doesn't match (handled by the caller).
+export function parseAtlasProjects(stdout: string): AtlasProject[] | undefined {
+  const parsed = z
+    .object({ results: z.array(z.object({ id: z.string(), name: z.string() })) })
+    .safeParse(safeJsonParse(stdout))
+  return parsed.success ? parsed.data.results.map(({ id, name }) => ({ id, name })) : undefined
+}
+
+// `atlas clusters list --output json` → { results: [{ name, ... }] }. The cluster
+// `name` is what `clusterName` needs; other fields are ignored here.
+export function parseAtlasClusters(stdout: string): AtlasCluster[] | undefined {
+  const parsed = z
+    .object({ results: z.array(z.object({ name: z.string() })) })
+    .safeParse(safeJsonParse(stdout))
+  return parsed.success ? parsed.data.results.map(({ name }) => ({ name })) : undefined
+}
+
+// Read-only: the Atlas projects the user can pick, for the wizard's project select.
+export async function listAtlasProjects({
+  run = defaultRun,
+}: { run?: RunFn } = {}): Promise<ProvisionResult & { projects: AtlasProject[] }> {
+  const result = await run({ cmd: 'atlas', args: ['projects', 'list', '--output', 'json'] })
+  if (result.code !== 0) return { ok: false, projects: [], error: cliError(result) }
+
+  const projects = parseAtlasProjects(result.stdout)
+  if (!projects) return { ok: false, projects: [], error: 'Could not parse Atlas projects' }
+  return { ok: true, projects }
+}
+
+// Read-only: the clusters in one Atlas project, for the wizard's dependent select.
+export async function listAtlasClusters({
+  projectId,
+  run = defaultRun,
+}: { projectId: string; run?: RunFn }): Promise<ProvisionResult & { clusters: AtlasCluster[] }> {
+  const result = await run({ cmd: 'atlas', args: ['clusters', 'list', '--projectId', projectId, '--output', 'json'] })
+  if (result.code !== 0) return { ok: false, clusters: [], error: cliError(result) }
+
+  const clusters = parseAtlasClusters(result.stdout)
+  if (!clusters) return { ok: false, clusters: [], error: 'Could not parse Atlas clusters' }
+  return { ok: true, clusters }
+}
+
 // `atlas clusters describe --output json` → { connectionStrings: { standardSrv } }.
 // Returns the SRV host (scheme stripped) ready for buildMongoUri, or undefined.
 export function parseClusterSrvHost(stdout: string): string | undefined {

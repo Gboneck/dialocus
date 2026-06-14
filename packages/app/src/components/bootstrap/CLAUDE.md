@@ -13,7 +13,9 @@ only: no provisioning/orchestration logic lives here.
   and `runProjectId`. Persisted to localStorage **except secret values**.
 - `cli-gate-step.tsx` — step 0: project name + CLI login gate
   (`GET /api/provisioning/auth`, Re-check), derives params on Next.
-- `review-step.tsx` — step 1: editable derived params + billing-account select.
+- `review-step.tsx` — step 1: editable derived params + billing-account select +
+  dependent Atlas project/cluster selects (live from the `atlas` CLI; optional —
+  leaving them empty skips the DB step and pastes `MONGO_URI`).
 - `secrets-step.tsx` — step 2: masked ANTHROPIC/OPENAI/RESEND inputs.
 - `progress-step.tsx` — step 3: final confirm → start the run, then poll
   `GET /api/bootstrap/:projectId` and render steps with abort/resume/teardown.

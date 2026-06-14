@@ -10,7 +10,16 @@ import {
 } from './auth.js'
 import { ensureGcpProject, listBillingAccounts, CI_SERVICE_ACCOUNT_ROLES } from './gcloud.js'
 import { ensureHostingSite, hostingSiteExists, firebaseProjectExists } from './firebase.js'
-import { buildMongoUri, parseClusterSrvHost, composeMongoUri, ensureAtlasDbUser } from './atlas.js'
+import {
+  buildMongoUri,
+  parseClusterSrvHost,
+  composeMongoUri,
+  ensureAtlasDbUser,
+  parseAtlasProjects,
+  parseAtlasClusters,
+  listAtlasProjects,
+  listAtlasClusters,
+} from './atlas.js'
 import { ensureRepo, pushInitialCommit } from './github.js'
 
 const ok = (stdout = ''): RunResult => ({ code: 0, stdout, stderr: '' })
@@ -225,6 +234,56 @@ test('ensureAtlasDbUser feeds the password via stdin, never argv', async () => {
   assert.deepEqual(result, { ok: true, created: true })
   assert.equal(createCall?.input, 'sup3r-secret\n')
   assert.ok(!createCall?.args.includes('sup3r-secret'), 'password must not be in argv')
+})
+
+test('parseAtlasProjects maps id + name from results, [] for empty, undefined for malformed', () => {
+  const stdout = JSON.stringify({
+    results: [
+      { id: '64a1', name: 'Project A', orgId: 'org1', clusterCount: 2 },
+      { id: '64a2', name: 'Project B', orgId: 'org1', clusterCount: 0 },
+    ],
+  })
+  assert.deepEqual(parseAtlasProjects(stdout), [
+    { id: '64a1', name: 'Project A' },
+    { id: '64a2', name: 'Project B' },
+  ])
+  assert.deepEqual(parseAtlasProjects(JSON.stringify({ results: [] })), [])
+  assert.equal(parseAtlasProjects('not json'), undefined)
+})
+
+test('parseAtlasClusters maps name from results, [] for empty, undefined for malformed', () => {
+  const stdout = JSON.stringify({
+    results: [
+      { name: 'Cluster0', id: 'c0', connectionStrings: { standardSrv: 'mongodb+srv://c0.abc.mongodb.net' } },
+      { name: 'Cluster1', id: 'c1' },
+    ],
+  })
+  assert.deepEqual(parseAtlasClusters(stdout), [{ name: 'Cluster0' }, { name: 'Cluster1' }])
+  assert.deepEqual(parseAtlasClusters(JSON.stringify({ results: [] })), [])
+  assert.equal(parseAtlasClusters('not json'), undefined)
+})
+
+test('listAtlasProjects returns ok:false with the CLI error when atlas is not authed', async () => {
+  const { run } = fakeRun(() => fail('You are not authenticated', 1))
+  const result = await listAtlasProjects({ run })
+  assert.deepEqual(result, { ok: false, projects: [], error: 'You are not authenticated' })
+})
+
+test('listAtlasProjects maps the project list on success', async () => {
+  const { run } = fakeRun(() => ok(JSON.stringify({ results: [{ id: '64a1', name: 'Project A' }] })))
+  const result = await listAtlasProjects({ run })
+  assert.deepEqual(result, { ok: true, projects: [{ id: '64a1', name: 'Project A' }] })
+})
+
+test('listAtlasClusters scopes to the project and maps cluster names', async () => {
+  let listCall: RunArgs | undefined
+  const { run } = fakeRun((cmd, args) => {
+    if (cmd.includes('clusters list')) { listCall = args; return ok(JSON.stringify({ results: [{ name: 'Cluster0' }] })) }
+    return fail()
+  })
+  const result = await listAtlasClusters({ projectId: '64a1', run })
+  assert.deepEqual(result, { ok: true, clusters: [{ name: 'Cluster0' }] })
+  assert.ok(listCall?.args.includes('--projectId') && listCall?.args.includes('64a1'))
 })
 
 // --- github ---
