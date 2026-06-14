@@ -377,7 +377,7 @@ DeployManifestSchema = z.object({
 | CLI | authed check | identity |
 |---|---|---|
 | `gcloud` | `gcloud auth list --format=json` has an `ACTIVE` entry | that entry's `account` |
-| `firebase` | `firebase login:list --json` has a user email | `result.user.email` (or `allAccounts[0]`) |
+| `firebase` | `firebase login:list --json` has a user email | `result[0].user.email` — `result` is an **array** of accounts in installed firebase-tools; legacy object shape (`result.user.email` / `result.allAccounts[0]`) still accepted |
 | `gh` | `gh auth status` exits 0 | regex `account (\S+)` over stdout+stderr |
 | `atlas` | `atlas auth whoami` exits 0 | regex `Logged in as (\S+)` |
 

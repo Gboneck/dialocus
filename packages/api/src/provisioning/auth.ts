@@ -34,21 +34,29 @@ export function parseGcloudAccount(stdout: string): string | undefined {
   return parsed.data.find((entry) => entry.status === 'ACTIVE')?.account
 }
 
-// `firebase login:list --json` → { result: { user: { email }, allAccounts: [...] } }.
-// Shape varies across firebase-tools versions, so dig defensively for an email.
+// `firebase login:list --json`. The installed firebase-tools returns `result` as
+// an ARRAY of accounts (`{ result: [{ user: { email } }, ...] }`); older versions
+// used an OBJECT (`{ result: { user: { email }, allAccounts: [...] } }`). Shape
+// varies across versions, so accept either and dig defensively for an email.
+const accountWithEmail = z.object({ user: z.object({ email: z.string() }).partial() })
 export function parseFirebaseAccount(stdout: string): string | undefined {
   const parsed = z
     .object({
       result: z
-        .object({
-          user: z.object({ email: z.string() }).partial().optional(),
-          allAccounts: z.array(z.object({ user: z.object({ email: z.string() }).partial() })).optional(),
-        })
+        .union([
+          z.array(accountWithEmail),
+          z.object({
+            user: z.object({ email: z.string() }).partial().optional(),
+            allAccounts: z.array(accountWithEmail).optional(),
+          }),
+        ])
         .optional(),
     })
     .safeParse(safeJsonParse(stdout))
   if (!parsed.success) return undefined
-  return parsed.data.result?.user?.email ?? parsed.data.result?.allAccounts?.[0]?.user?.email
+  const { result } = parsed.data
+  if (Array.isArray(result)) return result[0]?.user?.email
+  return result?.user?.email ?? result?.allAccounts?.[0]?.user?.email
 }
 
 // `gh auth status` prints "✓ Logged in to github.com account <login> (...)" to

@@ -58,3 +58,4 @@
 ✅ T-058-cli-provisioning-service.md
 ✅ T-059-bootstrap-run-orchestration.md
 ✅ T-060-bootstrap-wizard-ui.md
+✅ T-061-fix-firebase-auth-parse.md

@@ -42,9 +42,23 @@ test('parseGcloudAccount returns undefined when none active or malformed', () =>
   assert.equal(parseGcloudAccount('not json'), undefined)
 })
 
-test('parseFirebaseAccount digs the email out of result.user', () => {
+test('parseFirebaseAccount reads the email from the array shape (installed firebase-tools)', () => {
+  const stdout = JSON.stringify({
+    status: 'success',
+    result: [{ user: { email: 'neal@lexome.com', email_verified: true }, tokens: {} }],
+  })
+  assert.equal(parseFirebaseAccount(stdout), 'neal@lexome.com')
+})
+
+test('parseFirebaseAccount still digs the email out of the legacy object shape', () => {
   const stdout = JSON.stringify({ status: 'success', result: { user: { email: 'me@x.com' } } })
   assert.equal(parseFirebaseAccount(stdout), 'me@x.com')
+})
+
+test('parseFirebaseAccount returns undefined for empty/malformed output', () => {
+  assert.equal(parseFirebaseAccount(JSON.stringify({ result: [] })), undefined)
+  assert.equal(parseFirebaseAccount(JSON.stringify({})), undefined)
+  assert.equal(parseFirebaseAccount('not json'), undefined)
 })
 
 test('parseGhLogin pulls the login after "account"', () => {
