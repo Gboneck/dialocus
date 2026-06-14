@@ -1,3 +1,4 @@
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { BootstrapParams } from '@dialocus/shared'
 
@@ -21,6 +22,17 @@ export function slug(name: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
+}
+
+// Expand a leading `~` / `~/` to the user's home directory so a configured
+// `projectsRoot` like `~/workspace` becomes a real absolute path before it is
+// joined into a filesystem path. `~` alone → the home dir; any other path
+// (already absolute, or relative with no `~`) is returned unchanged — the caller
+// validates absoluteness.
+export function expandHome(path: string): string {
+  if (path === '~') return homedir()
+  if (path.startsWith('~/')) return join(homedir(), path.slice(2))
+  return path
 }
 
 // GCP project ids, Firebase project ids, and Hosting site ids are GLOBALLY unique,

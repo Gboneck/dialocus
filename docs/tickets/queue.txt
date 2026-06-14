@@ -59,3 +59,5 @@
 ✅ T-059-bootstrap-run-orchestration.md
 ✅ T-060-bootstrap-wizard-ui.md
 ✅ T-061-fix-firebase-auth-parse.md
+✅ T-062-fix-bootstrap-projects-root.md
+T-063-wizard-atlas-project-cluster-dropdowns.md

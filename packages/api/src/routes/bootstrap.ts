@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify'
 import { randomBytes } from 'node:crypto'
+import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { BootstrapParamsSchema, ManualSecretsSchema, BOOTSTRAP_STEP_KEYS } from '@dialocus/shared'
 import { getConfig } from './global-config.js'
-import { deriveBootstrapParams } from '../bootstrap/derive.js'
+import { deriveBootstrapParams, expandHome } from '../bootstrap/derive.js'
 import {
   startBootstrapRun,
   getBootstrapRun,
@@ -21,15 +22,24 @@ import {
 export function registerBootstrapRoutes({ app }: { app: FastifyInstance }): void {
   // Propose editable params from a project name + global config. The wizard shows
   // these, the user tweaks, then POSTs them to /api/bootstrap.
-  app.post('/api/provisioning/derive', async (req) => {
+  app.post('/api/provisioning/derive', async (req, reply) => {
     const { name } = z.object({ name: z.string().min(1) }).parse(req.body ?? {})
     const config = await getConfig()
+    // Resolve `~` so the configured root is a real filesystem path, then require it
+    // to be absolute — without this an empty/relative root would yield a broken
+    // project directory (or a crash) deep in the run instead of a clear 400 here.
+    const projectsRoot = expandHome(config.projectsRoot)
+    if (!isAbsolute(projectsRoot)) {
+      return reply
+        .code(400)
+        .send({ error: 'Set a Projects Root (absolute path) in Global Settings before creating a project' })
+    }
     // Short suffix so globally-unique ids (GCP/Firebase/hosting) don't collide.
     const suffix = randomBytes(2).toString('hex')
     return deriveBootstrapParams({
       name,
       suffix,
-      projectsRoot: config.projectsRoot,
+      projectsRoot,
       atlasProjectId: config.atlasProjectId,
       atlasClusterName: config.atlasClusterName,
     })

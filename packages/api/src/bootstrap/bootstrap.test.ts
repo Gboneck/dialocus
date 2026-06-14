@@ -4,7 +4,9 @@ import type { BootstrapParams } from '@dialocus/shared'
 import type { ProjectDoc } from '../routes/deploy.js'
 import type { SecretsStore } from '../secrets-store.js'
 import { connectDb, closeDb, getDb } from '../db.js'
-import { slug, deriveBootstrapParams } from './derive.js'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { slug, deriveBootstrapParams, expandHome } from './derive.js'
 import type { BootstrapEffects } from './effects.js'
 import {
   createBootstrapRun,
@@ -119,6 +121,13 @@ test('deriveBootstrapParams: absent Atlas config leaves Atlas params undefined',
   const params = deriveBootstrapParams({ name: 'App', suffix: 'x', projectsRoot: '/w' })
   assert.equal(params.atlasProjectId, undefined)
   assert.equal(params.clusterName, undefined)
+})
+
+test('expandHome: leading ~ resolves to the home directory, other paths unchanged', () => {
+  assert.equal(expandHome('~/workspace'), join(homedir(), 'workspace'))
+  assert.equal(expandHome('~'), homedir())
+  assert.equal(expandHome('/Users/neal/workspace'), '/Users/neal/workspace') // already absolute
+  assert.equal(expandHome('workspace'), 'workspace') // relative, no ~ → unchanged (route rejects as non-absolute)
 })
 
 // --- Sequencer ---
