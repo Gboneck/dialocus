@@ -104,4 +104,30 @@ why no change.
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Before:** `pushSecretsToGithub` ran `gh secret set <key> --body-file -`. On `gh`
+2.86.0 (`--body-file` is not a `gh secret set` flag) this fails immediately with
+`unknown flag: --body-file`, so both the Secrets tab "Push to GitHub" button and the
+bootstrap `pushSecrets` step error out before pushing anything.
+
+**After:** the invocation is `gh secret set <key>` — the value is still supplied on
+**stdin** via `runGh`'s `input`, which is how `gh secret set` reads the value when
+`--body` is absent. The secret value never lands in argv / the process list (the
+original intent; `--body-file -` was just the wrong way to express it).
+
+**Scope of fix:** only the `gh secret set` invocation (and its comment) changed. The
+prod-env resolution, which keys are pushed, and the reconcile/list logic are untouched.
+Grepped the codebase for `--body-file` — the only two hits were this call and its
+explanatory comment; both fixed. No other `gh secret` calls use `--body-file`.
+
+**Testing:** `pushSecretsToGithub` now accepts an injectable `gh` runner (defaulting to
+the real `runGh`), matching the provisioning module's DI pattern. New focused test in
+`packages/api/src/routes/secrets.test.ts` (real on-disk store, faked gh runner):
+- asserts each call's args are exactly `['secret', 'set', <key>]` with **no
+  `--body-file`**, and that each key's resolved value is passed via `input` (stdin);
+- asserts a non-zero `gh` result still surfaces `{ ok: false, error, pushed }` with the
+  keys that got through before the failure.
+
+`pnpm --filter @dialocus/api test` → 52/52 pass. `tsc --noEmit` clean (api).
+
+Live before/after on `lexome-kids` (Resume re-entering at `pushSecrets`) and the
+`gh secret list` confirmation are left to the QA runner per ## QA Flows.

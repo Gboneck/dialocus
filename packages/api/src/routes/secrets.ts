@@ -47,8 +47,12 @@ async function readDeployManifest({ projectDir }: { projectDir: string }): Promi
 }
 
 // Run gh in the project dir. gh resolves the repo from the git remote and uses
-// the host's auth. Value is passed via stdin (`--body-file -`) so it never lands
-// in argv. Never rejects — failures come back as { code, stderr }.
+// the host's auth. Value is passed via stdin (gh secret set reads the value from
+// stdin when --body is absent) so it never lands in argv. Never rejects —
+// failures come back as { code, stderr }.
+type GhResult = { code: number; stdout: string; stderr: string }
+type GhRunner = (opts: { args: string[]; cwd: string; input?: string }) => Promise<GhResult>
+
 function runGh({
   args,
   cwd,
@@ -57,7 +61,7 @@ function runGh({
   args: string[]
   cwd: string
   input?: string
-}): Promise<{ code: number; stdout: string; stderr: string }> {
+}): Promise<GhResult> {
   return new Promise((resolve) => {
     const child = spawn('gh', args, { cwd })
     let stdout = ''
@@ -97,10 +101,12 @@ export async function pushSecretsToGithub({
   projectId,
   dir,
   keys,
+  gh = runGh,
 }: {
   projectId: string
   dir: string
   keys?: string[]
+  gh?: GhRunner
 }): Promise<{ ok: true; pushed: string[] } | { ok: false; error: string; pushed: string[] }> {
   const store = await readSecretsStore({ projectId })
   const prodResolved = resolveEnvironment({ store, env: DEPLOY_ENV })
@@ -109,7 +115,7 @@ export async function pushSecretsToGithub({
   const pushed: string[] = []
   for (const key of selected) {
     if (!(key in prodResolved)) continue
-    const result = await runGh({ args: ['secret', 'set', key, '--body-file', '-'], cwd: dir, input: prodResolved[key] })
+    const result = await gh({ args: ['secret', 'set', key], cwd: dir, input: prodResolved[key] })
     if (result.code !== 0) {
       return { ok: false, error: result.stderr.trim() || `gh exited with code ${result.code}`, pushed }
     }

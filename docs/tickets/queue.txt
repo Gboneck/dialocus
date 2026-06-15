@@ -63,4 +63,4 @@
 ✅ T-063-wizard-atlas-project-cluster-dropdowns.md
 ✅ T-064-bootstrap-github-https-remote.md
 ✅ T-065-gh-workflow-scope-gate.md
-T-066-fix-gh-secret-set-stdin.md
+✅ T-066-fix-gh-secret-set-stdin.md
