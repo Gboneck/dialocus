@@ -372,7 +372,7 @@ DeployManifestSchema = z.object({
 
 **`cli.ts`** — the one `run({ cmd, args, cwd?, input? })` (lifted so deploy/secrets/provisioning share it), plus `cliError`, `isOnPath` (`which <bin>`), `safeJsonParse` (returns `undefined` not throw), and the `ProvisionResult = { ok, error? }` / `RunFn` types.
 
-**`auth.ts`** — read-only login-status, `GET /api/provisioning/auth` → `{ gcloud, firebase, gh, atlas }` each `{ installed, authed, account? }`. Interactive logins happen in the **user's terminal**, never from the API; this only reads state to gate the wizard. Installed = `which` resolves. Per-CLI authed check + identity (parsed by pure functions):
+**`auth.ts`** — read-only login-status, `GET /api/provisioning/auth` → `{ gcloud, firebase, gh, atlas }` each `{ installed, authed, account? }`; **gh additionally** carries `scopes?: string[]` + `hasWorkflowScope?: boolean` (`GhStatus`). Interactive logins happen in the **user's terminal**, never from the API; this only reads state to gate the wizard. Installed = `which` resolves. Per-CLI authed check + identity (parsed by pure functions):
 
 | CLI | authed check | identity |
 |---|---|---|
@@ -380,6 +380,8 @@ DeployManifestSchema = z.object({
 | `firebase` | `firebase login:list --json` has a user email | `result[0].user.email` — `result` is an **array** of accounts in installed firebase-tools; legacy object shape (`result.user.email` / `result.allAccounts[0]`) still accepted |
 | `gh` | `gh auth status` exits 0 | regex `account (\S+)` over stdout+stderr |
 | `atlas` | `atlas auth whoami` exits 0 | regex `Logged in as (\S+)` |
+
+**gh token scopes (T-065).** The bootstrap must have `gh` holding **both `repo` and `workflow`** scopes: `repo` to create the repo, `workflow` because the initial commit carries `.github/workflows/deploy.yml` and GitHub **refuses to push a workflow file over a gh OAuth token lacking `workflow`** (this only bites once the push goes over the gh OAuth token via HTTPS — T-064; SSH-key pushes aren't subject to the OAuth rule). `gh auth login` grants `repo` but not `workflow`. Detection: pure `parseGhScopes` pulls the quoted scope names off `gh auth status`'s `- Token scopes: 'repo', 'workflow'` line; `checkGh` sets `scopes` + `hasWorkflowScope`. The wizard's CLI gate treats gh as **unsatisfied** (Next disabled) when authed but missing a required scope, showing the exact remediation **`gh auth refresh -h github.com -s workflow`** + Re-check. Backstop: if the gate is bypassed (API), `steps.ts` `describePushError` rewrites the raw `without `workflow` scope` git reject into the same remediation, leaving the run `failed`/resumable.
 
 **`gcloud.ts`.**
 - `ensureGcpProject({ projectId, name, billingAccountId })` → `gcloud projects describe` (skip create if present) → `gcloud projects create <id> --name <name>` → `gcloud billing projects link <id> --billing-account <acct>` → `gcloud services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com firebase.googleapis.com --project <id>`. Billing-link + API-enable run **every time** (both idempotent) so a resumed run converges. Project ids are globally unique + immutable → caller owns deriving the id.

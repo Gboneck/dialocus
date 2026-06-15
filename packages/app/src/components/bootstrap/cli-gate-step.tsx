@@ -8,12 +8,33 @@ import { LabeledInput, WizardFooter } from './field.js'
 // The four CLIs the bootstrap run drives. Interactive logins happen in the user's
 // terminal — the wizard only reads status and gates. `gcloud`/`firebase`/`gh` are
 // required; `atlas` is optional (absent → MONGO_URI is pasted manually later).
+// gh also needs the `repo` + `workflow` token scopes: the bootstrap pushes a
+// GitHub Actions workflow over the gh OAuth token, which GitHub rejects without
+// `workflow` (see T-064/T-065). `gh auth login` grants `repo`; `workflow` is
+// added with `gh auth refresh -h github.com -s workflow`.
 const CLIS = [
   { key: 'gcloud', label: 'Google Cloud', command: 'gcloud auth login', required: true },
   { key: 'firebase', label: 'Firebase', command: 'firebase login', required: true },
-  { key: 'gh', label: 'GitHub', command: 'gh auth login', required: true },
+  { key: 'gh', label: 'GitHub', command: 'gh auth login', required: true, requiredScopes: ['repo', 'workflow'] },
   { key: 'atlas', label: 'MongoDB Atlas', command: 'atlas auth login', required: false },
 ] as const
+
+type Cli = (typeof CLIS)[number]
+type CliState = AuthStatus[keyof AuthStatus]
+
+// Required scopes the authed token is still missing (empty when none are
+// required, the CLI isn't authed, or all are present).
+function missingScopes(cli: Cli, status: CliState): string[] {
+  const required = 'requiredScopes' in cli ? cli.requiredScopes : undefined
+  if (!required || !status.authed) return []
+  const granted = ('scopes' in status && status.scopes) || []
+  return required.filter((scope) => !granted.includes(scope))
+}
+
+// A required CLI is satisfied only when authed AND holding every required scope.
+function cliSatisfied(cli: Cli, status: CliState): boolean {
+  return status.authed && missingScopes(cli, status).length === 0
+}
 
 export function CliGateStep() {
   const { name, setName, params, setParams, setStep } = useBootstrapWizard()
@@ -29,7 +50,8 @@ export function CliGateStep() {
   })
 
   const auth = authQuery.data
-  const requiredReady = !!auth && auth.gcloud.authed && auth.firebase.authed && auth.gh.authed
+  const requiredReady =
+    !!auth && CLIS.every((cli) => !cli.required || cliSatisfied(cli, auth[cli.key]))
   const atlasMissing = !!auth && !auth.atlas.authed
   const canNext = name.trim().length > 0 && requiredReady
 
@@ -104,13 +126,12 @@ export function CliGateStep() {
   )
 }
 
-function CliRow({
-  cli,
-  status,
-}: {
-  cli: { label: string; command: string; required: boolean }
-  status: AuthStatus[keyof AuthStatus]
-}) {
+function CliRow({ cli, status }: { cli: Cli; status: CliState }) {
+  // Authed but short a required scope (gh `workflow`/`repo`) is its own state: the
+  // login is fine, but the user must refresh the token to grant the scope.
+  const missing = missingScopes(cli, status)
+  const refreshCommand = `gh auth refresh -h github.com -s ${missing.join(',')}`
+
   return (
     <div className="flex items-start justify-between gap-3 py-2.5 border-b border-gray-700/60 last:border-0">
       <div className="min-w-0">
@@ -118,22 +139,32 @@ function CliRow({
           <span className="text-sm text-white">{cli.label}</span>
           {!cli.required && <span className="text-[10px] text-gray-500 uppercase">optional</span>}
         </div>
-        {status.authed ? (
-          status.account && <span className="block text-xs text-gray-500 truncate">{status.account}</span>
-        ) : (
+        {!status.authed ? (
           <span className="block text-xs text-gray-500">
             {status.installed ? 'Not logged in' : 'Not installed'} — run{' '}
             <span className="font-mono text-gray-400">{cli.command}</span>
           </span>
+        ) : missing.length > 0 ? (
+          <span className="block text-xs text-amber-400">
+            missing <span className="font-mono">{missing.join(', ')}</span>{' '}
+            {missing.length > 1 ? 'scopes' : 'scope'} — run{' '}
+            <span className="font-mono text-amber-300">{refreshCommand}</span>
+          </span>
+        ) : (
+          status.account && <span className="block text-xs text-gray-500 truncate">{status.account}</span>
         )}
       </div>
-      {status.authed ? (
-        <span className="flex items-center gap-1 text-xs text-green-400 flex-shrink-0">
-          <Check size={14} /> Authed
-        </span>
-      ) : (
+      {!status.authed ? (
         <span className="flex items-center gap-1 text-xs text-gray-500 flex-shrink-0">
           <X size={14} /> No
+        </span>
+      ) : missing.length > 0 ? (
+        <span className="flex items-center gap-1 text-xs text-amber-400 flex-shrink-0">
+          <AlertTriangle size={14} /> Scope
+        </span>
+      ) : (
+        <span className="flex items-center gap-1 text-xs text-green-400 flex-shrink-0">
+          <Check size={14} /> Authed
         </span>
       )}
     </div>

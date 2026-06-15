@@ -62,6 +62,16 @@ happen in the user's terminal, not from the API): `gcloud`, `firebase`, `gh`,
 wizard can gate. Atlas is optional — if absent, its primitives return
 `{ ok: false, error }` and T-059 falls back to a pasted `MONGO_URI`.
 
+**gh needs `repo` + `workflow` scopes (T-065).** Beyond being authed, the `gh`
+token must carry both `repo` (to create the repo) and `workflow` — the initial
+commit includes `.github/workflows/deploy.yml`, and GitHub refuses to push a
+workflow file over a gh OAuth token lacking the `workflow` scope (this surfaces
+because the push goes over the gh OAuth token via HTTPS — T-064). `gh auth login`
+grants `repo` but not `workflow`. `auth.ts` parses the scopes from `gh auth
+status` (pure `parseGhScopes`) and the `gh` status exposes `scopes` +
+`hasWorkflowScope`; the wizard gates on them. Remediation the user runs in their
+terminal: `gh auth refresh -h github.com -s workflow`.
+
 ## Status
 
 Stable primitives; no consumers yet (T-059 wires orchestration, T-060 the UI).

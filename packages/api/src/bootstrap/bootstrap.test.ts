@@ -172,6 +172,30 @@ test('a failing step sets failed and halts the run', async () => {
   assert.equal(after.steps.find((s) => s.key === 'provisionFirebase')?.status, 'pending')
 })
 
+test('a workflow-scope push rejection becomes an actionable, resumable error', async () => {
+  const run = await createBootstrapRun({ params: testParams() })
+  // The initial commit carries `.github/workflows/deploy.yml`; GitHub rejects the
+  // push when the gh OAuth token lacks the `workflow` scope. The opaque git reject
+  // should surface as the gh auth refresh remediation, with the run left failed
+  // (resumable) — not the raw remote message.
+  const effects = fakeEffects({
+    pushInitialCommit: async () => ({
+      ok: false,
+      pushed: false,
+      error:
+        '! [remote rejected] main -> main (refusing to allow an OAuth App to create or update workflow `.github/workflows/deploy.yml` without `workflow` scope)',
+    }),
+  })
+  await executeRun({ projectId: run.projectId, effects, manualSecrets: ANTHROPIC })
+
+  const after = await getBootstrapRun({ projectId: run.projectId })
+  assert.ok(after)
+  assert.equal(after.status, 'failed')
+  const step = after.steps.find((s) => s.key === 'createGithubRepo')!
+  assert.equal(step.status, 'failed')
+  assert.match(step.error!, /gh auth refresh -h github\.com -s workflow/)
+})
+
 test('resume restarts at the first incomplete step and skips succeeded ones', async () => {
   const run = await createBootstrapRun({ params: testParams() })
 

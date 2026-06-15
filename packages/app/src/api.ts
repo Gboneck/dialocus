@@ -222,7 +222,10 @@ export const configApi = {
 // editable params, then drives one resumable run. Mirrors of the backend response
 // shapes (auth.ts / gcloud.ts) live here since those types are API-internal.
 export type CliStatus = { installed: boolean; authed: boolean; account?: string }
-export type AuthStatus = { gcloud: CliStatus; firebase: CliStatus; gh: CliStatus; atlas: CliStatus }
+// gh also reports its token scopes — bootstrap needs `repo` + `workflow` to push
+// the scaffolded GitHub Actions workflow (see T-064/T-065).
+export type GhStatus = CliStatus & { scopes?: string[]; hasWorkflowScope?: boolean }
+export type AuthStatus = { gcloud: CliStatus; firebase: CliStatus; gh: GhStatus; atlas: CliStatus }
 export type BillingAccount = { id: string; name: string; open: boolean }
 export type AtlasProject = { id: string; name: string }
 export type AtlasCluster = { name: string }

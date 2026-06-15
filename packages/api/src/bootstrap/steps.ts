@@ -33,6 +33,18 @@ type StepHandler = (ctx: StepContext) => Promise<StepResult>
 
 export type StepDef = { key: BootstrapStepKey; label: string; handler: StepHandler }
 
+// The initial commit includes the scaffolded `.github/workflows/deploy.yml`, and
+// GitHub refuses to push a workflow file over a gh OAuth token that lacks the
+// `workflow` scope (HTTPS push since T-064). The CLI gate catches this up front,
+// but if the gate was bypassed the raw git reject is opaque — translate it into
+// the same actionable remediation so a resume after `gh auth refresh` works.
+export function describePushError(error: string | undefined): string {
+  if (error && /without `?workflow`? scope/.test(error)) {
+    return 'GitHub token is missing the `workflow` scope. Run `gh auth refresh -h github.com -s workflow` and Resume.'
+  }
+  return error ?? 'Initial commit/push failed'
+}
+
 // MONGO_URI and GCP_SA_KEY are deploy-target (prod) values — written to the prod
 // environment layer. The store invariant (a key is shared XOR per-env) holds
 // because these keys never also appear in `shared`.
@@ -242,7 +254,7 @@ export const STEP_DEFS: StepDef[] = [
       if (!repo.ok) return { status: 'failed', error: repo.error ?? 'GitHub repo creation failed' }
 
       const push = await effects.pushInitialCommit({ directory: params.directory, ref: 'main' })
-      if (!push.ok) return { status: 'failed', error: push.error ?? 'Initial commit/push failed' }
+      if (!push.ok) return { status: 'failed', error: describePushError(push.error) }
 
       return {
         status: 'succeeded',

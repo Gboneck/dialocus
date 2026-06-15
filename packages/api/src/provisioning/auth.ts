@@ -16,10 +16,16 @@ import type { RunFn } from './cli.js'
 // login / org) — absent when not authed or unparseable.
 export type CliStatus = { installed: boolean; authed: boolean; account?: string }
 
+// gh additionally reports the token's OAuth scopes: the bootstrap pushes a
+// GitHub Actions workflow over the gh OAuth token (HTTPS, see T-064), which
+// GitHub rejects unless the token carries `workflow` (and `repo` to create the
+// repo). The wizard gates on these. Absent when not authed.
+export type GhStatus = CliStatus & { scopes?: string[]; hasWorkflowScope?: boolean }
+
 export type AuthStatus = {
   gcloud: CliStatus
   firebase: CliStatus
-  gh: CliStatus
+  gh: GhStatus
   atlas: CliStatus
 }
 
@@ -65,6 +71,16 @@ export function parseGhLogin(output: string): string | undefined {
   return output.match(/account\s+(\S+)/)?.[1]
 }
 
+// `gh auth status` lists the token's scopes on a line like
+// `- Token scopes: 'admin:public_key', 'gist', 'read:org', 'repo'`. Pull the
+// quoted scope names into a list — empty when the line is absent or carries no
+// scopes. Used to gate the bootstrap on the `workflow` scope.
+export function parseGhScopes(output: string): string[] {
+  const line = output.match(/Token scopes:\s*(.*)/)?.[1]
+  if (!line) return []
+  return [...line.matchAll(/'([^']+)'/g)].map((match) => match[1])
+}
+
 // `atlas auth whoami` prints "Logged in as <email>." — pull the identity token.
 export function parseAtlasAccount(output: string): string | undefined {
   return output.match(/Logged in as\s+(\S+?)\.?\s*$/m)?.[1]
@@ -86,14 +102,16 @@ async function checkFirebase({ run }: { run: RunFn }): Promise<CliStatus> {
   return { installed: true, authed: account !== undefined, account }
 }
 
-async function checkGh({ run }: { run: RunFn }): Promise<CliStatus> {
+async function checkGh({ run }: { run: RunFn }): Promise<GhStatus> {
   if (!(await isOnPath({ bin: 'gh', run }))) return { installed: false, authed: false }
-  // gh auth status exits 0 only when authenticated; it prints the login to either
-  // stream depending on version, so parse both.
+  // gh auth status exits 0 only when authenticated; it prints the login and the
+  // token scopes to either stream depending on version, so parse both.
   const result = await run({ cmd: 'gh', args: ['auth', 'status'] })
   const authed = result.code === 0
-  const account = authed ? parseGhLogin(`${result.stdout}\n${result.stderr}`) : undefined
-  return { installed: true, authed, account }
+  const combined = `${result.stdout}\n${result.stderr}`
+  const account = authed ? parseGhLogin(combined) : undefined
+  const scopes = authed ? parseGhScopes(combined) : []
+  return { installed: true, authed, account, scopes, hasWorkflowScope: scopes.includes('workflow') }
 }
 
 async function checkAtlas({ run }: { run: RunFn }): Promise<CliStatus> {

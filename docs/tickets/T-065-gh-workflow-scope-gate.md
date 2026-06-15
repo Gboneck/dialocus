@@ -127,4 +127,32 @@ and `provisioning/CLAUDE.md`), note that `gh` must have **`repo` + `workflow`** 
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Code:**
+- `packages/api/src/provisioning/auth.ts` — new pure `parseGhScopes` (pulls quoted
+  scopes off the `gh auth status` `Token scopes:` line); new `GhStatus = CliStatus &
+  { scopes?; hasWorkflowScope? }`; `AuthStatus.gh` widened to `GhStatus`; `checkGh`
+  now parses scopes from the combined stdout+stderr and sets
+  `hasWorkflowScope = scopes.includes('workflow')`. Flows through the unchanged
+  `GET /api/provisioning/auth`.
+- `packages/app/src/api.ts` — mirrored `GhStatus`; `AuthStatus.gh: GhStatus`.
+- `packages/app/src/components/bootstrap/cli-gate-step.tsx` — gh's `CLIS` entry gains
+  `requiredScopes: ['repo','workflow']`; new `missingScopes`/`cliSatisfied` helpers;
+  `requiredReady` now derives from `CLIS.every(required → cliSatisfied)`; `CliRow`
+  renders a third "authed-but-missing-scope" state (amber, `AlertTriangle` "Scope")
+  showing `gh auth refresh -h github.com -s <missing>`, keeping **Next** disabled.
+- `packages/api/src/bootstrap/steps.ts` — new pure `describePushError` backstop;
+  `createGithubRepo` rewrites the raw `without `workflow` scope` git reject into the
+  `gh auth refresh …` remediation (status stays `failed`/resumable).
+
+**Tests (`pnpm --filter @dialocus/api test` → 50/50):**
+- `provisioning.test.ts` — `parseGhScopes` cases; `checkAuthStatus` deepEqual updated
+  for the new gh fields; a new test asserting `hasWorkflowScope:false` when the token
+  lacks `workflow`.
+- `bootstrap.test.ts` — injected workflow-scope push reject → `createGithubRepo`
+  error is the `gh auth refresh …` remediation, run `failed`.
+
+**Docs:** ENGINEERING_ZOOMED.md (auth.ts gh scopes paragraph + `GhStatus` shape),
+`provisioning/CLAUDE.md` (host-prereq gh `repo`+`workflow` note), PRODUCT_ZOOMED.md
+(gate blocks on missing scope with the refresh remediation). PRODUCT.md and
+ENGINEERING.md left unchanged — the scope nuance is detail captured in the *_ZOOMED
+files; the overviews already note the gh login gate.

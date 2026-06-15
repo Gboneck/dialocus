@@ -5,6 +5,7 @@ import {
   parseGcloudAccount,
   parseFirebaseAccount,
   parseGhLogin,
+  parseGhScopes,
   parseAtlasAccount,
   checkAuthStatus,
 } from './auth.js'
@@ -75,6 +76,22 @@ test('parseGhLogin pulls the login after "account"', () => {
   assert.equal(parseGhLogin('nothing here'), undefined)
 })
 
+test('parseGhScopes pulls the quoted scope list', () => {
+  assert.deepEqual(
+    parseGhScopes("  - Token scopes: 'admin:public_key', 'gist', 'read:org', 'repo'"),
+    ['admin:public_key', 'gist', 'read:org', 'repo'],
+  )
+})
+
+test('parseGhScopes returns [] when the scope line is absent', () => {
+  assert.deepEqual(parseGhScopes('✓ Logged in to github.com account neal'), [])
+})
+
+test('parseGhScopes sees the workflow scope when granted', () => {
+  const scopes = parseGhScopes("  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'")
+  assert.ok(scopes.includes('workflow'))
+})
+
 test('parseAtlasAccount pulls the identity', () => {
   assert.equal(parseAtlasAccount('Logged in as me@x.com.'), 'me@x.com')
 })
@@ -86,15 +103,35 @@ test('checkAuthStatus reports installed + authed + account', async () => {
     if (cmd.startsWith('which')) return ok() // all installed
     if (cmd.startsWith('gcloud auth list')) return ok(JSON.stringify([{ account: 'g@x.com', status: 'ACTIVE' }]))
     if (cmd.startsWith('firebase login:list')) return ok(JSON.stringify({ result: { user: { email: 'f@x.com' } } }))
-    if (cmd.startsWith('gh auth status')) return ok('Logged in to github.com account neal')
+    if (cmd.startsWith('gh auth status'))
+      return ok("Logged in to github.com account neal\n  - Token scopes: 'repo', 'workflow'")
     if (cmd.startsWith('atlas auth whoami')) return ok('Logged in as a@x.com.')
     return fail()
   })
   const status = await checkAuthStatus({ run })
   assert.deepEqual(status.gcloud, { installed: true, authed: true, account: 'g@x.com' })
   assert.deepEqual(status.firebase, { installed: true, authed: true, account: 'f@x.com' })
-  assert.deepEqual(status.gh, { installed: true, authed: true, account: 'neal' })
+  assert.deepEqual(status.gh, {
+    installed: true,
+    authed: true,
+    account: 'neal',
+    scopes: ['repo', 'workflow'],
+    hasWorkflowScope: true,
+  })
   assert.deepEqual(status.atlas, { installed: true, authed: true, account: 'a@x.com' })
+})
+
+test('checkAuthStatus flags a gh token that lacks the workflow scope', async () => {
+  const { run } = fakeRun((cmd) => {
+    if (cmd.startsWith('which')) return ok()
+    if (cmd.startsWith('gh auth status'))
+      return ok("Logged in to github.com account neal\n  - Token scopes: 'gist', 'read:org', 'repo'")
+    return fail()
+  })
+  const status = await checkAuthStatus({ run })
+  assert.equal(status.gh.authed, true)
+  assert.deepEqual(status.gh.scopes, ['gist', 'read:org', 'repo'])
+  assert.equal(status.gh.hasWorkflowScope, false)
 })
 
 test('checkAuthStatus reports not-installed when the binary is off PATH', async () => {
