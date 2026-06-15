@@ -20,7 +20,11 @@ UI. T-059 sequences these into a resumable run; T-060 is the wizard.
 - `firebase.ts` — add Firebase to the GCP project + hosting site.
 - `atlas.ts` — per-project DB user + `MONGO_URI` assembly (`buildMongoUri` pure),
   plus read-only `listAtlasProjects`/`listAtlasClusters` for the wizard's pickers.
-- `github.ts` — repo creation + initial commit/push.
+- `github.ts` — repo creation + initial commit/push. `ensureRepo` pins the
+  project's `origin` to the HTTPS URL (`https://github.com/<owner>/<repo>.git`) in
+  both the create and exists branches, so `git push` authenticates via the global
+  `gh auth git-credential` helper as the gh-authed owner — not whatever SSH identity
+  the host has (T-064). Scoped to this repo's `origin`; never touches global config.
 
 The HTTP surface is `routes/provisioning.ts` (registered in `index.ts`). Routes
 are thin — parse body, call a primitive, return its result.

@@ -288,11 +288,41 @@ test('listAtlasClusters scopes to the project and maps cluster names', async () 
 
 // --- github ---
 
-test('ensureRepo skips create when the repo is viewable', async () => {
-  const { run, calls } = fakeRun((cmd) => (cmd.includes('repo view') ? ok() : ok()))
+test('ensureRepo skips create but still normalizes origin to HTTPS when the repo is viewable', async () => {
+  const { run, calls } = fakeRun(() => ok())
   const result = await ensureRepo({ name: 'me/app', directory: '/tmp/app', visibility: 'private', run })
   assert.deepEqual(result, { ok: true, created: false })
   assert.ok(!calls.some((c) => c.args.includes('create')))
+  // origin is pinned to the HTTPS URL even on the exists branch (resume case).
+  const setUrl = calls.find((c) => c.cmd === 'git' && c.args.includes('set-url'))
+  assert.ok(setUrl?.args.includes('https://github.com/me/app.git'))
+  assert.ok(!calls.some((c) => c.args.some((a) => a.startsWith('git@github.com:'))))
+})
+
+test('ensureRepo (create branch, bare name) wires origin to the authed owner over HTTPS', async () => {
+  const { run, calls } = fakeRun((cmd) => {
+    if (cmd.includes('repo view')) return fail('not found', 1)
+    if (cmd.includes('api user')) return ok('nealfwilliams\n')
+    return ok()
+  })
+  const result = await ensureRepo({ name: 'lexome-kids', directory: '/tmp/app', visibility: 'private', run })
+  assert.deepEqual(result, { ok: true, created: true })
+  const setUrl = calls.find((c) => c.cmd === 'git' && c.args.includes('set-url'))
+  assert.ok(setUrl?.args.includes('https://github.com/nealfwilliams/lexome-kids.git'))
+  assert.ok(!calls.some((c) => c.args.some((a) => a.startsWith('git@github.com:'))))
+})
+
+test('ensureRepo falls back to `remote add` when origin does not exist yet', async () => {
+  const seen: string[] = []
+  const { run } = fakeRun((cmd) => {
+    seen.push(cmd)
+    if (cmd.includes('repo view')) return fail('not found', 1)
+    if (cmd.includes('remote set-url')) return fail('No such remote', 2)
+    return ok()
+  })
+  const result = await ensureRepo({ name: 'me/app', directory: '/tmp/app', visibility: 'private', run })
+  assert.deepEqual(result, { ok: true, created: true })
+  assert.ok(seen.some((c) => c.includes('remote add origin https://github.com/me/app.git')))
 })
 
 test('pushInitialCommit is a no-op when an upstream already exists', async () => {
