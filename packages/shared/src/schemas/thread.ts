@@ -25,6 +25,9 @@ export const ThreadSchema = z.object({
   mode: ModeSchema,
   title: z.string().min(1),
   claudeSessionId: z.string().nullable().default(null),
+  // Explicit link back to the Next Steps proposal this thread discusses (set on
+  // promote, cleared when the proposal is removed). Null for ordinary threads.
+  proposalId: z.string().uuid().nullable().optional(),
   messages: z.array(MessageSchema).default([]),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),

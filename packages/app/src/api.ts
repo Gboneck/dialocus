@@ -5,6 +5,7 @@ import type {
   SendMessageInput, Attachment,
   Deployment,
   BootstrapParams, BootstrapRun, ManualSecrets, BootstrapStepKey,
+  Proposal,
 } from '@dialocus/shared'
 
 const BASE = '/api'
@@ -161,6 +162,31 @@ export const secretsApi = {
     }),
   reconcile: (id: string) =>
     fetchJSON<SecretsReconcile>(`${BASE}/projects/${id}/secrets/reconcile`),
+}
+
+// Next Steps proposals — agent-generated suggestions stored as markdown files in
+// the project's docs/proposals/. refill tops the pool up to 3; promote opens a
+// tech-lead discussion thread; draft-ticket turns a discussion into a ticket.
+export const proposalsApi = {
+  list: (id: string) =>
+    fetchJSON<{ proposals: Proposal[] }>(`${BASE}/projects/${id}/proposals`),
+  refill: (id: string) =>
+    fetchJSON<{ generated: number; proposals: Proposal[] }>(
+      `${BASE}/projects/${id}/proposals/refill`,
+      { method: 'POST' },
+    ),
+  promote: (id: string, proposalId: string) =>
+    fetchJSON<{ thread: Thread }>(
+      `${BASE}/projects/${id}/proposals/${proposalId}/promote`,
+      { method: 'POST' },
+    ),
+  draftTicket: (id: string, proposalId: string) =>
+    fetchJSON<{ ticketFilename: string }>(
+      `${BASE}/projects/${id}/proposals/${proposalId}/draft-ticket`,
+      { method: 'POST' },
+    ),
+  dismiss: (id: string, proposalId: string) =>
+    fetchJSON<void>(`${BASE}/projects/${id}/proposals/${proposalId}`, { method: 'DELETE' }),
 }
 
 // Deploy — dialocus only triggers + observes; GitHub Actions does the deploy.

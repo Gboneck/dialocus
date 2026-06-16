@@ -6,8 +6,9 @@ import type { RunStep } from '../api.js'
 import { MarkdownEditor } from './markdown-editor.js'
 import { SecretsSettings } from './secrets-settings.js'
 import { DeploySettings } from './deploy-settings.js'
+import { NextStepsSettings } from './next-steps-settings.js'
 
-type SettingsTab = 'overview' | 'tickets' | 'context' | 'secrets' | 'deploy'
+type SettingsTab = 'overview' | 'tickets' | 'context' | 'next-steps' | 'secrets' | 'deploy'
 
 export function ProjectSettings() {
   const params = useParams({ strict: false }) as { projectId: string }
@@ -297,6 +298,16 @@ export function ProjectSettings() {
             }`}
           >
             Context
+          </button>
+          <button
+            onClick={() => setSettingsTab('next-steps')}
+            className={`px-3 py-1.5 text-sm font-medium rounded-t transition-colors ${
+              settingsTab === 'next-steps'
+                ? 'text-white border-b-2 border-blue-500'
+                : 'text-gray-400 hover:text-gray-200'
+            }`}
+          >
+            Next Steps
           </button>
           <button
             onClick={() => setSettingsTab('secrets')}
@@ -797,6 +808,8 @@ export function ProjectSettings() {
             </div>
           </div>
         )}
+
+        {settingsTab === 'next-steps' && <NextStepsSettings projectId={params.projectId} />}
 
         {settingsTab === 'secrets' && <SecretsSettings projectId={params.projectId} />}
 

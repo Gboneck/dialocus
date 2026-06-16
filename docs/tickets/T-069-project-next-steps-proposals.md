@@ -241,7 +241,25 @@ Verify in the browser (agent-backed steps may take several seconds):
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Built the Next Steps proposal engine end-to-end.**
+
+Backend:
+- `packages/shared/src/schemas/proposal.ts` (new) — `ProposalSchema`/`Proposal`, exported from the shared index.
+- `packages/shared/src/schemas/project.ts` — `nextStepsEnabled` on `ProjectSchema` + `UpdateProjectSchema`.
+- `packages/shared/src/schemas/thread.ts` — `proposalId` on `ThreadSchema` (explicit thread→proposal link).
+- `packages/api/src/proposals.ts` (new) — the only module touching `docs/proposals/`; hand-rolled single-line frontmatter parse/serialize (no YAML dep), CRUD, `MAX_PROPOSALS = 3`.
+- `packages/api/src/claude-runner.ts` — `generateProposals` (read-only, returns parsed JSON drafts) + `draftTicketFromProposal` (full tools), both via a shared `collectAssistantText` helper.
+- `packages/api/src/routes/proposals.ts` (new) + registration in `index.ts` — list / refill / promote / draft-ticket / dismiss, guarded by an in-memory `proposalsBusy` set.
+
+Frontend:
+- `packages/app/src/api.ts` — `proposalsApi` (list/refill/promote/draftTicket/dismiss) + `Proposal` import.
+- `packages/app/src/components/next-steps-settings.tsx` (new) — the subtab: enable toggle, Generate, proposals list (whitespace sections, not cards), Promote/Dismiss/Open thread.
+- `packages/app/src/components/project-settings.tsx` — `'next-steps'` tab wired in.
+- `packages/app/src/components/message-panel.tsx` — Draft-ticket banner when the thread has a `proposalId` (the single canonical Draft action).
+
+Docs: PRODUCT.md (What's Built), PRODUCT_ZOOMED.md (proposal lifecycle state machine, cap-of-3 accounting, preserve-and-hide), ENGINEERING.md (Next Steps subsystem bullet), ENGINEERING_ZOOMED.md (file format, API-assigned ids, two agents, route sharp edges, `proposalId` link). No new CLAUDE.md — the new code is single files in existing dirs that follow the prevailing no-CLAUDE.md convention; `docs/proposals/` holds data, not code.
+
+**Deviation from spec:** the ticket calls for a shadcn `Switch`, but the app ships no shadcn Switch (only a `dialog` primitive; only `@radix-ui/react-dialog` is installed). Rather than add a dependency, the enable toggle is a small accessible `role="switch"` button styled with Tailwind, consistent with the codebase's raw-Tailwind reality.
 
 ---
 

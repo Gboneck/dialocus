@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams, useNavigate } from '@tanstack/react-router'
 import type { Attachment } from '@dialocus/shared'
-import { threadsApi } from '../api.js'
+import { threadsApi, proposalsApi } from '../api.js'
 import { MessageFeed } from './message-feed.js'
 import { Composer } from './composer.js'
 import { useState, useCallback, useEffect } from 'react'
@@ -33,6 +33,40 @@ export function MessagePanel() {
   })
 
   const messages = thread?.messages ?? []
+
+  // When this thread discusses a Next Steps proposal, offer to draft a ticket
+  // from the discussion. This is the single canonical Draft action.
+  const draftTicketMutation = useMutation({
+    mutationFn: () => proposalsApi.draftTicket(params.projectId, thread!.proposalId!),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['ticketQueue', params.projectId] })
+      queryClient.invalidateQueries({ queryKey: ['proposals', params.projectId] })
+      queryClient.invalidateQueries({ queryKey: ['thread', params.threadId] })
+    },
+  })
+
+  const proposalBanner = thread?.proposalId ? (
+    <div className="flex items-center justify-between gap-3 px-4 py-2 border-b border-gray-700/60 text-sm">
+      <span className="text-gray-400">Discussing a proposal</span>
+      <div className="flex items-center gap-3">
+        {draftTicketMutation.isSuccess && (
+          <span className="text-green-400">
+            Drafted {draftTicketMutation.data.ticketFilename.match(/^T-\d+/)?.[0] ?? draftTicketMutation.data.ticketFilename}
+          </span>
+        )}
+        {draftTicketMutation.isError && (
+          <span className="text-red-400">{(draftTicketMutation.error as Error).message}</span>
+        )}
+        <button
+          onClick={() => draftTicketMutation.mutate()}
+          disabled={draftTicketMutation.isPending}
+          className="px-3 py-1 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
+        >
+          {draftTicketMutation.isPending ? 'Drafting…' : 'Draft ticket'}
+        </button>
+      </div>
+    </div>
+  ) : null
 
   const onChunk = useCallback((content: string) => {
     setStreamingContent((prev) => prev + content)
@@ -138,6 +172,7 @@ export function MessagePanel() {
   return (
     <div className="relative flex flex-col h-full">
       {modeIndicator}
+      {proposalBanner}
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-3xl mx-auto h-full flex flex-col">
           <MessageFeed messages={messages} streamingContent={streamingContent} isStreaming={isStreaming} streamError={streamError} toolActivity={toolActivity} />

@@ -16,6 +16,8 @@ export const ProjectSchema = z.object({
   deployWorkflow: z.string().optional(), // workflow file, default deploy.yml
   deployRef: z.string().optional(), // git ref to deploy, default main
   productionUrl: z.string().optional(),
+  // Next Steps proposal engine — opt-in per project. Default treated as false when absent.
+  nextStepsEnabled: z.boolean().optional(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
 })
@@ -42,6 +44,7 @@ export const UpdateProjectSchema = z.object({
   deployWorkflow: z.string().optional().nullable(),
   deployRef: z.string().optional().nullable(),
   productionUrl: z.string().optional().nullable(),
+  nextStepsEnabled: z.boolean().optional().nullable(),
 })
 
 export type UpdateProjectInput = z.infer<typeof UpdateProjectSchema>

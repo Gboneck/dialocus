@@ -228,6 +228,28 @@ A bootstrap run (`bootstrap_runs`, one per project being created) is the backbon
 
 ---
 
+## Next Steps Proposal Engine
+
+An opt-in, per-project engine (`nextStepsEnabled` on the project) that turns a project into a stream of next-step suggestions feeding the existing dialogue→ticket workflow.
+
+**Storage:** one markdown file per proposal in `docs/proposals/` (sibling to `docs/tickets/`). The folder *is* the list — there is no queue file. The canonical id is the frontmatter `id`; the API addresses proposals by id, never by filename.
+
+**Proposal lifecycle (state machine):**
+- `proposed` — generated, not yet acted on. Actions: **promote** or **dismiss**.
+- `promoted` — a tech-lead discussion thread exists (`threadId` set on both the proposal and the thread). Actions: **draft ticket** (from inside the thread) or **dismiss**.
+- `drafted` — terminal, and represented by *absence*: drafting writes a real ticket to the queue and **deletes** the proposal. The discussion thread survives, with its `proposalId` cleared.
+- `dismissed` — terminal by deletion. Dismiss removes the proposal file (and clears `proposalId` on its thread if it was promoted), leaving the thread intact.
+
+**Cap-of-3 accounting:** the pool is capped at 3 proposals of *any* status — **promoted proposals still count against the cap**. Generation is a refill: it computes `deficit = 3 - count` and generates exactly that many, so it only ever tops the pool back up to 3 and never exceeds it. This is why **dismiss is load-bearing**: without it, three unwanted proposals would deadlock refill forever. Drafting and dismissing both free a slot.
+
+**Enable/disable is preserve-and-hide:** disabling sets `nextStepsEnabled: false` and collapses the UI to just the toggle — it does **not** delete the `docs/proposals/` files. Re-enabling shows the previously generated proposals again. The list endpoint does not require the feature enabled (so preserved proposals remain readable); only refill is gated on it.
+
+**Promotion seeds, doesn't run:** promote creates a `tech-lead` thread titled from the proposal with a single seed **user** message (title + rationale + scope + the instruction to refine it into a ticket). The agent is *not* spawned on promote — the user drives the conversation.
+
+**Draft verify-then-remove:** drafting formats the thread's messages as discussion, runs the drafting agent, and only deletes the proposal **after** verifying the ticket file now exists on disk. If the agent failed to write it, the proposal is preserved and an error is returned. The Draft action lives only in the discussion thread (a slim banner) — the Next Steps subtab links into the thread but does not duplicate it.
+
+---
+
 ## What's Not Built
 
 - Context library (attachments, search, per-message context)

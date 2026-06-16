@@ -1,5 +1,6 @@
 import { spawn } from 'child_process'
 import type { ChildProcess } from 'child_process'
+import { z } from 'zod'
 import type { Mode, Message, Attachment } from '@dialocus/shared'
 import { getDb } from './db.js'
 import { getRedis } from './redis.js'
@@ -410,6 +411,146 @@ ${formatted}
       reject(new Error(`Summarization spawn error: ${err.message}`))
     })
   })
+}
+
+// Shared one-shot spawn: run `claude` headless, collect the final assistant text,
+// resolve on close. Same spawn/parse shape as summarizeMessages.
+function collectAssistantText({ args, cwd, label }: { args: string[]; cwd: string; label: string }): Promise<string> {
+  return new Promise<string>((resolve, reject) => {
+    const child = spawn('claude', args, {
+      cwd,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env },
+    })
+
+    let buffer = ''
+    let fullText = ''
+    let receivedDeltas = false
+
+    const extract = (line: string) => {
+      try {
+        const event = JSON.parse(line)
+        if (event.type === 'assistant' && event.message?.content) {
+          const content = event.message.content
+          if (Array.isArray(content) && !event.partial) {
+            const text = content
+              .filter((block: any) => block.type === 'text' && block.text)
+              .map((block: any) => block.text)
+              .join('')
+            if (text && !receivedDeltas) fullText = text
+          }
+        }
+      } catch {
+        // Not valid JSON, skip
+      }
+    }
+
+    child.stdout?.on('data', (data: Buffer) => {
+      buffer += data.toString()
+      const lines = buffer.split('\n')
+      buffer = lines.pop() ?? ''
+      for (const line of lines) {
+        if (line.trim()) extract(line)
+      }
+    })
+
+    child.stderr?.on('data', (data: Buffer) => {
+      console.error(`[${label} stderr] ${data.toString()}`)
+    })
+
+    child.on('close', (code) => {
+      if (buffer.trim()) extract(buffer)
+      if (!fullText) {
+        reject(new Error(`${label} failed: no output (exit code ${code})`))
+        return
+      }
+      resolve(fullText)
+    })
+
+    child.on('error', (err) => {
+      reject(new Error(`${label} spawn error: ${err.message}`))
+    })
+  })
+}
+
+const ProposalDraftArraySchema = z.array(z.object({
+  title: z.string().min(1),
+  rationale: z.string().min(1),
+  scope: z.string().min(1),
+}))
+
+// Study the project and propose exactly `deficit` improvements as next steps.
+// Read-only tools. Returns parsed drafts; the API writes the files (reliable
+// id/timestamp). The agent outputs only a JSON array — we extract first [ … last ].
+export async function generateProposals(
+  { cwd, deficit, existingTitles }: { cwd: string; deficit: number; existingTitles: string[] },
+): Promise<{ title: string; rationale: string; scope: string }[]> {
+  const avoid = existingTitles.length > 0
+    ? `\n\nDo NOT repeat or overlap with these existing proposals:\n${existingTitles.map((t) => `- ${t}`).join('\n')}`
+    : ''
+
+  const prompt = `You are a tech lead studying this project to propose concrete next steps that would meaningfully improve it.
+
+Read PRODUCT.md and ENGINEERING.md, and explore the codebase as needed, to understand what exists and what is weak or missing. Then propose exactly ${deficit} distinct, high-value improvement${deficit === 1 ? '' : 's'}.${avoid}
+
+Output ONLY a JSON array (no prose, no markdown, no code fences) of exactly ${deficit} object${deficit === 1 ? '' : 's'}, each shaped:
+{ "title": "single-line title", "rationale": "why this is worth doing — what's weak or missing today and how this improves it", "scope": "a rough sketch of the change (NOT a full ticket — that gets drafted later from discussion)" }`
+
+  const args: string[] = [
+    '--model', 'claude-opus-4-8',
+    '-p', prompt,
+    '--output-format', 'stream-json',
+    '--verbose',
+    '--permission-mode', 'bypassPermissions',
+    '--allowedTools', 'Read,Glob,Grep,Bash',
+  ]
+
+  const text = await collectAssistantText({ args, cwd, label: 'generateProposals' })
+  const start = text.indexOf('[')
+  const end = text.lastIndexOf(']')
+  if (start === -1 || end === -1 || end < start) {
+    throw new Error('generateProposals: no JSON array in agent output')
+  }
+  const parsed = ProposalDraftArraySchema.parse(JSON.parse(text.slice(start, end + 1)))
+  // Never exceed what was asked for, even if the agent over-produced.
+  return parsed.slice(0, deficit)
+}
+
+// Turn a promoted proposal + its discussion thread into a real ticket. Full
+// tools. Writes docs/tickets/<ticketFilename> and appends it to queue.txt; the
+// route verifies the file exists before removing the proposal.
+export async function draftTicketFromProposal(
+  { cwd, proposal, discussion, ticketFilename }: {
+    cwd: string
+    proposal: { title: string; body: string }
+    discussion: string
+    ticketFilename: string
+  },
+): Promise<void> {
+  const prompt = `You are a tech lead drafting a ticket from a proposal and the discussion that refined it.
+
+Before writing, read STANDARDS.md in full. If the work involves any UI, also read FRONTEND.md in full. Base the ticket on docs/tickets/TEMPLATE.md.
+
+Write a complete, well-specified ticket to docs/tickets/${ticketFilename}, incorporating the proposal and the discussion below. Then append the line "${ticketFilename}" to docs/tickets/queue.txt (on its own line at the end).
+
+## Proposal: ${proposal.title}
+${proposal.body}
+
+## Discussion
+${discussion}
+
+When the ticket file is written and queue.txt is updated, briefly confirm you are done.`
+
+  const args: string[] = [
+    '--model', 'claude-opus-4-8',
+    '-p', prompt,
+    '--output-format', 'stream-json',
+    '--verbose',
+    '--permission-mode', 'bypassPermissions',
+    '--allowedTools', 'Read,Edit,Write,Bash,Glob,Grep',
+  ]
+
+  await collectAssistantText({ args, cwd, label: 'draftTicketFromProposal' })
 }
 
 export function stopAllChatProcesses(): void {

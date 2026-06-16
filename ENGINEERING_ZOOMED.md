@@ -508,6 +508,22 @@ Per-project deploy trigger + observability. `routes/deploy.ts` owns the HTTP sur
 
 `gh`/`git` are assumed installed + authenticated with a git remote on the host (same prerequisite as the secrets store). All `gh`/`git` failures surface their stderr verbatim as structured errors, never swallowed.
 
+## Next Steps Proposal Engine
+
+**File format + store (`packages/api/src/proposals.ts`).** Each proposal is a markdown file in `docs/proposals/`: a single-line frontmatter block (`id`, `title`, `status`, `threadId`, `createdAt`) then a body (`## Rationale` / `## Suggested scope`). The parser is hand-rolled on purpose (**no YAML dependency**): frontmatter values are everything after the first `: ` on a line (so titles may contain `:`); a bare `key:` (empty `threadId`) parses to `''`. The **canonical id is the frontmatter `id`**, never the filename — the API addresses proposals by id. Filenames are a title slug with `-2`/`-3`/… appended on collision (cosmetic only). This module is the only thing that touches `docs/proposals/`; it owns `listProposals`/`readProposal`/`createProposals`/`setProposalStatus`/`deleteProposal` and exports `MAX_PROPOSALS = 3` as the single source of the cap. The dir is created lazily on first write; a missing dir reads as an empty list.
+
+**id/timestamps are API-assigned, not agent-assigned.** `generateProposals` returns only `{title, rationale, scope}` (validated with a Zod array schema after extracting first `[` … last `]` from the agent's output). `createProposals` assigns `id`/`createdAt`/`status: proposed` and writes the files — so ids and timestamps are always reliable regardless of agent behavior.
+
+**Two one-shot agents (`claude-runner.ts`).** Both reuse a private `collectAssistantText` helper (same spawn/stream-json/collect-final-assistant-text shape as `summarizeMessages`). `generateProposals` is read-only (`--allowedTools Read,Glob,Grep,Bash`, `bypassPermissions`) and is prompted to emit a bare JSON array. `draftTicketFromProposal` has full tools (`Read,Edit,Write,Bash,Glob,Grep`) and is told to read `STANDARDS.md` (+`FRONTEND.md` if UI), base the ticket on `docs/tickets/TEMPLATE.md`, write `docs/tickets/<filename>`, and append the filename to `queue.txt`. Its return value is ignored — the route verifies the file on disk instead of trusting the agent.
+
+**Routes (`routes/proposals.ts`).** Project dir resolved as `project.workingDirectory ?? project.directory`, then `join(dir, 'docs', 'proposals')` (same convention as `server.ts`). An in-memory `proposalsBusy: Set<projectId>` guards refill + draft-ticket (returns 409 if already busy; released in a `finally`). Sharp edges:
+- **refill** is the idempotent unit a future scheduler will call: it returns 400 if `nextStepsEnabled !== true`, computes `deficit = MAX_PROPOSALS - count` (count includes promoted), no-ops with `{generated: 0}` when `deficit <= 0`, else generates+writes and returns the fresh list. Safe to invoke repeatedly.
+- **promote** is idempotent-ish: if already `promoted` with a live thread it returns that thread (200) instead of creating a second. Otherwise it inserts a `tech-lead` thread (with `proposalId` set + one seed **user** message) and flips the proposal to `promoted` — it does **not** spawn the chat agent.
+- **draft-ticket** computes the next `T-NNN` by scanning `docs/tickets/*.md` for the max number, builds `T-NNN-<slug>.md`, runs the agent, then `readdir`s the tickets dir to confirm the file exists. Only on success does it `deleteProposal` and clear the thread's `proposalId`; otherwise 500 and the proposal survives.
+- **dismiss** (`DELETE`) removes the file and, if the proposal was promoted, clears `proposalId` on its thread (the thread itself is left intact). Returns 204. This is what keeps the cap-of-3 from deadlocking on unwanted proposals.
+
+**Thread `proposalId` link.** `ThreadSchema` gained `proposalId: z.string().uuid().nullable().optional()` — the explicit, traceable back-link from a discussion thread to its proposal (no magic strings). Set on promote, cleared on draft/dismiss. `GET /api/threads/:id` returns it, which is how `message-panel.tsx` knows to show the Draft-ticket banner.
+
 ## Known Complexity
 
 **`workingDirectory` vs `directory`:** The chat and sync routes use `project.workingDirectory ?? project.directory` as the cwd. The schema only defines `directory`. The `workingDirectory` field appears to be a remnant or undocumented override — code defensively falls back to `directory`.
