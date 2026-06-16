@@ -187,13 +187,22 @@ trap 'rm -f "$LOCK_FILE"' EXIT
 die() { echo "ERROR: $1" >&2; exit 1; }
 
 ticket_id_from_filename() {
-  # T-002-lease-upload.md -> T-002
-  echo "$1" | grep -oE '^T-[0-9]+'
+  # T-002-lease-upload.md -> T-002; any other name -> basename without .md
+  # (01-project-docs.md -> 01-project-docs). Must always emit a non-empty id and
+  # must NEVER exit non-zero (set -e would abort the run at the assignment site).
+  # Keep identical to ticketIdFromFilename() in packages/api/src/routes/server.ts.
+  local name="$1" id
+  id="$(echo "$name" | grep -oE '^T-[0-9]+' || true)"
+  if [ -n "$id" ]; then
+    echo "$id"
+  else
+    echo "${name%.md}"
+  fi
 }
 
 ticket_title_from_filename() {
-  # T-002-lease-upload.md -> lease upload
-  echo "$1" | sed 's/^T-[0-9]*-//; s/\.md$//; s/-/ /g'
+  # T-002-lease-upload.md -> lease upload; 01-project-docs.md -> project docs
+  echo "$1" | sed -E 's/^T-[0-9]+-//; s/^[0-9]+-//; s/\.md$//; s/-/ /g'
 }
 
 next_ticket() {

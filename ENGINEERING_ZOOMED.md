@@ -265,6 +265,8 @@ If mongosh is unavailable or returns no port, QA is skipped with a warning. If a
 
 **Status file and per-step logs:**
 
+`<ticket_id>` is derived from the queue filename as **`^T-[0-9]+` when present, else the basename without `.md`** (e.g. `01-project-docs.md` → `01-project-docs`) — so projects aren't forced onto dialocus's `T-NNN` naming. The runner (`ticket_id_from_filename` in `run-tickets.sh`, which must never exit non-zero or `set -e` aborts ticket selection) and the API (`ticketIdFromFilename` in `server.ts`, used by the queue endpoint and passed to `/run-status` and `/run-log/:stepId`) derive it identically; the two definitions must stay in sync.
+
 At each phase transition, `run_ticket` writes `$LOG_DIR/<ticket_id>-status.json`:
 ```json
 {

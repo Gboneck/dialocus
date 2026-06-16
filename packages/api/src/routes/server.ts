@@ -14,6 +14,16 @@ function dialocusRoot(): string {
   return join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
 }
 
+// Derive a ticket's run-status id from its queue filename: `T-NNN` when the
+// name starts with one, else the basename without `.md` (e.g. 01-project-docs.md
+// -> 01-project-docs). This is the id the runner uses for <id>-status.json /
+// <id>.log, so it MUST stay identical to ticket_id_from_filename() in
+// scripts/run-tickets.sh. The caller strips any ✅/❌ marker first.
+export function ticketIdFromFilename(filename: string): string {
+  const idMatch = filename.match(/^T-\d+/)
+  return idMatch ? idMatch[0] : filename.replace(/\.md$/, '')
+}
+
 // Track dev server processes so we can clean up on shutdown
 const devServerProcesses = new Map<string, ChildProcess>()
 const devServerLogPaths = new Map<string, string>()
@@ -176,9 +186,8 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
       const tickets = await Promise.all(lines.map(async (line) => {
         const isCompleted = line.trimStart().startsWith('✅')
         const filename = line.replace(/^[✅❌]\s*/, '').trim()
-        const idMatch = filename.match(/^(T-\d+)/)
-        const ticketId = idMatch ? idMatch[1] : filename
-        const title = filename.replace(/^T-\d+-/, '').replace(/\.md$/, '').replace(/-/g, ' ')
+        const ticketId = ticketIdFromFilename(filename)
+        const title = filename.replace(/^T-\d+-/, '').replace(/^\d+-/, '').replace(/\.md$/, '').replace(/-/g, ' ')
 
         let runStatus: { phase: string; iteration: number } | null = null
         try {

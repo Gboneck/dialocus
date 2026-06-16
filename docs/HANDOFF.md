@@ -2,6 +2,14 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-067: Ticket runner fails on non-`T-NNN` ticket filenames
+**Date:** 2026-06-15
+**Built:** The ticket runner silently did nothing for projects whose tickets aren't named `T-NNN-…` (e.g. wizard-created `01-project-docs.md`). Root cause: `ticket_id_from_filename()` piped to `grep -oE '^T-[0-9]+'`, which exits non-zero on a non-match; under `set -euo pipefail` the `ticket_id="$(...)"` command-substitution aborted the whole script at ticket selection — after `mkdir -p logs`/`format-stream.mjs` but before the `.running` lock or any status file. Fixed both the bash runner and the API to derive the id the same way: **`^T-[0-9]+` if present, else the basename without `.md`** (`01-project-docs.md` → `01-project-docs`). The bash helper now `|| true`s the grep and always echoes a non-empty id so `set -e` can't trip; `server.ts` gained an exported `ticketIdFromFilename()` used by the queue endpoint (was `idMatch ? idMatch[1] : filename`, which kept `.md` and mismatched the runner). Both definitions are commented as mirrors and must stay in sync.
+**Files changed:** `scripts/run-tickets.sh` (`ticket_id_from_filename`, `ticket_title_from_filename`), `packages/api/src/routes/server.ts` (new `ticketIdFromFilename` + queue endpoint), `packages/api/src/routes/server.test.ts` (new, 2 tests), `ENGINEERING_ZOOMED.md` (id-derivation note), `docs/tickets/T-067-*.md` (## Changes), `docs/tickets/queue.txt` (✅).
+**Patterns/decisions:** Title derivation also strips a leading `NN-` so non-`T-` names get a sane title. `mark_complete` matches on the filename (not the id), so the `✅` rewrite is unaffected by the fallback id; the fallback (basename-sans-`.md`) is filename-safe. The cross-language rule lives in exactly two places (bash + ts), each commented pointing at the other.
+**Gotchas:** `pnpm --filter @dialocus/api test` → 54/54, `tsc --noEmit` clean, bash helpers verified under `set -euo pipefail`. The live dialocus-UI run in `lexome-kids` (`.running` lock + `01-project-docs-status.json` + progress panel) is a QA-runner flow, not exercised here.
+---
+
 ## T-066: Fix `gh secret set` push — invalid `--body-file` flag
 **Date:** 2026-06-15
 **Built:** The secrets-store push path (T-053, reused by bootstrap's `pushSecrets` step) called `gh secret set <key> --body-file -`, but `gh secret set` has no `--body-file` flag (verified gh 2.86.0: only `-b/--body` and `-f/--env-file`) — it reads the value from stdin when `--body` is absent. So `gh` rejected every push with `unknown flag: --body-file`, breaking both the Secrets tab "Push to GitHub" button and the bootstrap step. Fix: drop the `--body-file -` args (`['secret','set',key]`); the value already goes via `runGh`'s `input` (stdin), which is exactly how `gh secret set` wants it — and it stays out of argv/the process list (the original intent). One fix covers both call sites since both go through `pushSecretsToGithub`.

@@ -64,3 +64,9 @@
 ✅ T-064-bootstrap-github-https-remote.md
 ✅ T-065-gh-workflow-scope-gate.md
 ✅ T-066-fix-gh-secret-set-stdin.md
+✅ T-067-run-tickets-any-filename.md
+T-068-mobile-chat-drawer-ux.md
+T-069-project-next-steps-proposals.md
+T-070-per-machine-project-paths.md
+T-071-clone-project-on-this-machine.md
+T-072-secrets-encrypted-in-db.md
