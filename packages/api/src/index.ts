@@ -18,6 +18,7 @@ import { registerBootstrapRoutes } from './routes/bootstrap.js'
 import { registerProposalRoutes } from './routes/proposals.js'
 import { registerWsRoutes } from './ws.js'
 import { stopAllChatProcesses } from './claude-runner.js'
+import { backfillProjectSlugs } from './project-paths.js'
 
 const port = parseInt(process.env.PORT ?? '3061', 10)
 
@@ -29,6 +30,10 @@ async function start() {
   await app.register(multipart)
   await connectDb()
   await connectRedis()
+
+  // One-time backfill: give pre-T-070 project records a `slug` so per-machine
+  // directory resolution works. Runs once per startup; no-op when all have slugs.
+  await backfillProjectSlugs()
 
   app.get('/api/health', async () => ({ status: 'ok' }))
 

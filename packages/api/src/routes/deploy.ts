@@ -8,6 +8,7 @@ import { z } from 'zod'
 import { DeploymentSchema } from '@dialocus/shared'
 import type { Deployment, DeployStatus } from '@dialocus/shared'
 import { getDb } from '../db.js'
+import { resolveProjectDir } from '../project-paths.js'
 
 // Walk up from this file to the dialocus repo root (holds templates/deploy/).
 // Mirrors secrets.ts / server.ts — root is 4 levels up from routes/.
@@ -17,8 +18,8 @@ function dialocusRoot(): string {
 
 export type ProjectDoc = {
   id: string
+  slug: string
   directory?: string
-  workingDirectory?: string
   gcpProject?: string
   region?: string
   apiServiceName?: string
@@ -32,8 +33,8 @@ async function getProject(id: string): Promise<ProjectDoc | null> {
   return (await getDb().collection('projects').findOne({ id })) as ProjectDoc | null
 }
 
-function projectDir(project: ProjectDoc): string {
-  return (project.workingDirectory ?? project.directory) as string
+function projectDir(project: ProjectDoc): Promise<string> {
+  return resolveProjectDir({ project })
 }
 
 // The five manifest params, mapped to the placeholder tokens the templates use.
@@ -167,7 +168,7 @@ export async function scaffoldDeployFiles({
     return { ok: false, status: 400, error: `Deploy config incomplete: ${missing.join(', ')}` }
   }
 
-  const dir = projectDir(project)
+  const dir = await projectDir(project)
   const templatesDir = join(dialocusRoot(), 'templates', 'deploy')
   const tokens = deployTokens(project) as Record<string, string>
   const substitute = (text: string) =>
@@ -217,7 +218,7 @@ export function registerDeployRoutes({ app }: { app: FastifyInstance }): void {
       return reply.code(400).send({ error: `Deploy config incomplete: ${missing.join(', ')}` })
     }
 
-    const dir = projectDir(project)
+    const dir = await projectDir(project)
     const workflow = project.deployWorkflow || 'deploy.yml'
     const ref = project.deployRef || 'main'
 
@@ -261,7 +262,7 @@ export function registerDeployRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getProject(id)
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = projectDir(project)
+    const dir = await projectDir(project)
     const col = getDb().collection('deployments')
     const records = (await col.find({ projectId: id }).sort({ triggeredAt: -1 }).toArray()).map(
       ({ _id, ...d }) => d as unknown as Deployment,

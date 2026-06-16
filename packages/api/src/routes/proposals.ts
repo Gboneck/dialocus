@@ -4,6 +4,7 @@ import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Message } from '@dialocus/shared'
 import { getDb } from '../db.js'
+import { resolveProjectDir } from '../project-paths.js'
 import {
   MAX_PROPOSALS,
   listProposals,
@@ -14,13 +15,13 @@ import {
 } from '../proposals.js'
 import { generateProposals, draftTicketFromProposal } from '../claude-runner.js'
 
-// Resolve a project's working directory the same way server.ts does.
-function projectDir(project: Record<string, unknown>): string {
-  return (project.workingDirectory ?? project.directory) as string
+// Resolve a project's working directory the per-machine way (slug + projectsRoot).
+function projectDir(project: Record<string, unknown>): Promise<string> {
+  return resolveProjectDir({ project })
 }
 
-function proposalsDir(project: Record<string, unknown>): string {
-  return join(projectDir(project), 'docs', 'proposals')
+async function proposalsDir(project: Record<string, unknown>): Promise<string> {
+  return join(await projectDir(project), 'docs', 'proposals')
 }
 
 // Guard concurrent expensive operations (refill, draft-ticket) per project.
@@ -63,7 +64,7 @@ export function registerProposalRoutes({ app }: { app: FastifyInstance }): void 
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const proposals = await listProposals({ dir: proposalsDir(project) })
+    const proposals = await listProposals({ dir: await proposalsDir(project) })
     return { proposals }
   })
 
@@ -78,7 +79,7 @@ export function registerProposalRoutes({ app }: { app: FastifyInstance }): void 
       return reply.code(400).send({ error: 'Next Steps not enabled' })
     }
 
-    const dir = proposalsDir(project)
+    const dir = await proposalsDir(project)
     const existing = await listProposals({ dir })
     const deficit = MAX_PROPOSALS - existing.length
     if (deficit <= 0) {
@@ -91,7 +92,7 @@ export function registerProposalRoutes({ app }: { app: FastifyInstance }): void 
     proposalsBusy.add(id)
     try {
       const drafts = await generateProposals({
-        cwd: projectDir(project),
+        cwd: await projectDir(project),
         deficit,
         existingTitles: existing.map((p) => p.title),
       })
@@ -111,7 +112,7 @@ export function registerProposalRoutes({ app }: { app: FastifyInstance }): void 
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = proposalsDir(project)
+    const dir = await proposalsDir(project)
     const proposal = await readProposal({ dir, id: proposalId })
     if (!proposal) return reply.code(404).send({ error: 'Proposal not found' })
 
@@ -163,7 +164,7 @@ The goal of this conversation is to refine this proposal into a concrete ticket.
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = proposalsDir(project)
+    const dir = await proposalsDir(project)
     const proposal = await readProposal({ dir, id: proposalId })
     if (!proposal) return reply.code(404).send({ error: 'Proposal not found' })
     if (proposal.status !== 'promoted' || !proposal.threadId) {
@@ -179,7 +180,7 @@ The goal of this conversation is to refine this proposal into a concrete ticket.
       const thread = await threads.findOne({ id: proposal.threadId })
       const discussion = formatDiscussion((thread?.messages ?? []) as Message[])
 
-      const workingDir = projectDir(project)
+      const workingDir = await projectDir(project)
       const ticketFilename = await nextTicketFilename({ dir: workingDir, title: proposal.title })
 
       await draftTicketFromProposal({
@@ -214,7 +215,7 @@ The goal of this conversation is to refine this proposal into a concrete ticket.
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = proposalsDir(project)
+    const dir = await proposalsDir(project)
     const proposal = await readProposal({ dir, id: proposalId })
     if (!proposal) return reply.code(404).send({ error: 'Proposal not found' })
 

@@ -7,6 +7,7 @@ import { createWriteStream } from 'fs'
 import { CreateThreadSchema } from '@dialocus/shared'
 import type { Message } from '@dialocus/shared'
 import { getDb } from '../db.js'
+import { resolveProjectDir } from '../project-paths.js'
 import { summarizeMessages } from '../claude-runner.js'
 
 const ALLOWED_MIME_TYPES = new Set([
@@ -62,7 +63,7 @@ export function registerThreadRoutes({ app }: { app: FastifyInstance }): void {
     if (!thread) return reply.code(404).send({ error: 'Thread not found' })
 
     const project = await getDb().collection('projects').findOne({ id: thread.projectId })
-    const cwd = project ? ((project.workingDirectory ?? project.directory) as string) : null
+    const cwd = project ? await resolveProjectDir({ project }) : null
 
     await col().deleteOne({ id })
 
@@ -82,7 +83,7 @@ export function registerThreadRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getDb().collection('projects').findOne({ id: thread.projectId })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const cwd = (project.workingDirectory ?? project.directory) as string
+    const cwd = await resolveProjectDir({ project })
 
     const data = await req.file()
     if (!data) return reply.code(400).send({ error: 'No file provided' })
@@ -115,7 +116,7 @@ export function registerThreadRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getDb().collection('projects').findOne({ id: thread.projectId })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const cwd = (project.workingDirectory ?? project.directory) as string
+    const cwd = await resolveProjectDir({ project })
     const toCompress = messages.slice(0, -5)
     const toKeep = messages.slice(-5)
 

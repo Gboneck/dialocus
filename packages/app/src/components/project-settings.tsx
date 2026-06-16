@@ -25,14 +25,12 @@ export function ProjectSettings() {
 
   // --- Overview state ---
   const [name, setName] = useState('')
-  const [directory, setDirectory] = useState('')
   const [fePort, setFePort] = useState('')
   const [bePort, setBePort] = useState('')
 
   useEffect(() => {
     if (project) {
       setName(project.name)
-      setDirectory(project.directory ?? '')
       setFePort(project.fePort != null ? String(project.fePort) : '')
       setBePort(project.bePort != null ? String(project.bePort) : '')
     }
@@ -42,7 +40,6 @@ export function ProjectSettings() {
     mutationFn: () =>
       projectsApi.update(params.projectId, {
         name: name.trim(),
-        directory: directory.trim(),
         fePort: fePort.trim() ? Number(fePort.trim()) : null,
         bePort: bePort.trim() ? Number(bePort.trim()) : null,
       }),
@@ -349,11 +346,14 @@ export function ProjectSettings() {
               <label className="block text-sm font-medium text-gray-300 mb-1">Directory</label>
               <input
                 type="text"
-                value={directory}
-                onChange={(e) => setDirectory(e.target.value)}
-                placeholder="/path/to/project"
-                className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-blue-500"
+                value={project?.resolvedDirectory ?? ''}
+                readOnly
+                className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-sm text-gray-400 cursor-not-allowed focus:outline-none"
               />
+              <span className="block text-xs text-gray-500 mt-1">
+                Resolved per machine from the projects root + project slug
+                {project?.slug ? ` (${project.slug})` : ''}. Set <code>DIALOCUS_PROJECTS_ROOT</code> to override the root on this device.
+              </span>
             </div>
 
             <div className="flex gap-4">
@@ -467,7 +467,7 @@ export function ProjectSettings() {
             <div className="flex gap-2 pt-2">
               <button
                 onClick={() => updateMutation.mutate()}
-                disabled={!name.trim() || !directory.trim() || updateMutation.isPending}
+                disabled={!name.trim() || updateMutation.isPending}
                 className="px-4 py-2 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-500 disabled:opacity-50"
               >
                 {updateMutation.isPending ? 'Saving...' : 'Save Settings'}

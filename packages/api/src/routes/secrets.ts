@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { DeployManifestSchema } from '@dialocus/shared'
 import type { DeployManifest } from '@dialocus/shared'
 import { getDb } from '../db.js'
+import { resolveProjectDir } from '../project-paths.js'
 import {
   readSecretsStore,
   writeSecretsStore,
@@ -25,7 +26,7 @@ function dialocusRoot(): string {
 async function getProjectDir(id: string): Promise<string | null> {
   const project = await getDb().collection('projects').findOne({ id })
   if (!project) return null
-  return (project.workingDirectory ?? project.directory) as string
+  return resolveProjectDir({ project })
 }
 
 // The deploy manifest names the secrets a project needs. Prefer the project's

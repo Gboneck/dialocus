@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getDb } from '../db.js'
+import { resolveProjectDir } from '../project-paths.js'
 import { getConfig } from './global-config.js'
 import type { GlobalConfig } from '@dialocus/shared'
 
@@ -10,9 +11,9 @@ import type { GlobalConfig } from '@dialocus/shared'
 // sync path its `syncDocs` step needs instead of reimplementing it.
 export async function syncProject({ projectId, config }: { projectId: string; config: GlobalConfig }): Promise<boolean> {
   const project = await getDb().collection('projects').findOne({ id: projectId })
-  if (!project?.workingDirectory && !project?.directory) return false
+  if (!project?.slug) return false
 
-  const dir = (project.workingDirectory ?? project.directory) as string
+  const dir = await resolveProjectDir({ project })
 
   // Write CLAUDE.md directly from template (no placeholder replacement)
   await writeFile(join(dir, 'CLAUDE.md'), config.claudeMdTemplate || '', 'utf-8')

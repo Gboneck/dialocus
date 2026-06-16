@@ -5,29 +5,38 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { CreateProjectSchema, UpdateProjectSchema } from '@dialocus/shared'
 import { getDb } from '../db.js'
+import { resolveProjectDir, slug as toSlug } from '../project-paths.js'
 
 function col() {
   return getDb().collection('projects')
+}
+
+// Attach the per-machine resolved working directory to a project response. The
+// absolute path is computed, not stored, so the frontend reads it off this field.
+async function withResolvedDirectory<T extends Record<string, unknown>>(project: T): Promise<T & { resolvedDirectory: string }> {
+  return { ...project, resolvedDirectory: await resolveProjectDir({ project }) }
 }
 
 export function registerProjectRoutes({ app }: { app: FastifyInstance }): void {
   app.post('/api/projects', async (req, reply) => {
     const input = CreateProjectSchema.parse(req.body)
     const now = new Date().toISOString()
+    // Record the machine-independent identity only. Directory creation on disk
+    // belongs to bootstrap / the clone flow, not this programmatic escape hatch.
     const project = {
       id: uuid(),
       name: input.name,
-      directory: input.directory,
+      slug: input.slug ?? toSlug(input.name),
       createdAt: now,
       updatedAt: now,
     }
     await col().insertOne(project)
-    return reply.code(201).send(project)
+    return reply.code(201).send(await withResolvedDirectory(project))
   })
 
   app.get('/api/projects', async () => {
     const projects = await col().find().sort({ createdAt: 1 }).toArray()
-    return projects.map(({ _id, ...p }) => p)
+    return Promise.all(projects.map(({ _id, ...p }) => withResolvedDirectory(p)))
   })
 
   app.get('/api/projects/:id', async (req, reply) => {
@@ -35,7 +44,7 @@ export function registerProjectRoutes({ app }: { app: FastifyInstance }): void {
     const project = await col().findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
     const { _id, ...p } = project
-    return p
+    return withResolvedDirectory(p)
   })
 
   app.put('/api/projects/:id', async (req, reply) => {
@@ -49,7 +58,7 @@ export function registerProjectRoutes({ app }: { app: FastifyInstance }): void {
     )
     if (!result) return reply.code(404).send({ error: 'Project not found' })
     const { _id, ...p } = result
-    return p
+    return withResolvedDirectory(p)
   })
 
   app.delete('/api/projects/:id', async (req, reply) => {
@@ -71,7 +80,7 @@ export function registerProjectRoutes({ app }: { app: FastifyInstance }): void {
     const project = await col().findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = project.directory as string
+    const dir = await resolveProjectDir({ project })
     const filenameMap: Record<z.infer<typeof docTypeEnum>, string> = {
       product: 'PRODUCT.md',
       engineering: 'ENGINEERING.md',
@@ -100,7 +109,7 @@ export function registerProjectRoutes({ app }: { app: FastifyInstance }): void {
     const project = await col().findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = project.directory as string
+    const dir = await resolveProjectDir({ project })
     const filenameMap: Record<z.infer<typeof docTypeEnum>, string> = {
       product: 'PRODUCT.md',
       engineering: 'ENGINEERING.md',

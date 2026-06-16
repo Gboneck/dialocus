@@ -58,9 +58,29 @@ Engineer mode gives Claude full write access. Product-design mode restricts to r
 
 ### Project & Doc Management
 
-A **project** is a pointer to a filesystem directory (a codebase). Projects store metadata in MongoDB but their docs (PRODUCT.md, ENGINEERING.md) live on the filesystem as source of truth.
+A **project** is a machine-independent identity (`name` + `slug`) that **resolves** to a filesystem directory on whatever host the backend runs on. Projects store metadata in MongoDB but their docs (PRODUCT.md, ENGINEERING.md) live on the filesystem as source of truth.
 
-The docs API (`GET/PUT /api/projects/:id/docs/:docType`) reads from and writes to `<projectDir>/PRODUCT.md` or `<projectDir>/ENGINEERING.md` directly. The database doesn't store doc content — it's always the filesystem.
+The docs API (`GET/PUT /api/projects/:id/docs/:docType`) reads from and writes to `<projectDir>/PRODUCT.md` or `<projectDir>/ENGINEERING.md` directly, where `<projectDir>` is resolved per-machine (see Per-Machine Path Resolution). The database doesn't store doc content — it's always the filesystem.
+
+### Per-Machine Path Resolution (T-070)
+
+The keystone for multi-device use. A project record no longer stores a host-specific absolute path; it stores a **machine-independent `slug`** (the folder name under the host's projects root). Where that folder actually lives is computed at read time, so the **same MongoDB Atlas record resolves to `/Users/neal/workspace/<slug>` on the original Mac and to whatever a laptop/Linux host points at** — without editing shared config.
+
+`packages/api/src/project-paths.ts` is the single source of truth:
+- **`resolveProjectsRoot()`** — `DIALOCUS_PROJECTS_ROOT` env var (machine-local override) if set, else `expandHome(global_config.projectsRoot)`. Throws if the result isn't absolute (same invariant `routes/bootstrap.ts` enforces at derive time). The `global_config` read is a cheap singleton lookup — no caching layer.
+- **`resolveProjectDir({ project })`** — `join(await resolveProjectsRoot(), project.slug)`. **Async** because it reads the singleton; it is the single replacement for the old `project.workingDirectory ?? project.directory` expression at ~20 call sites (chat, threads ×3, sync, secrets, deploy, server ×11, projects, proposals). The param is a loose `Record<string, unknown>` so the untyped Mongo docs these routes hold pass without a cast; the slug is validated (throws if missing/non-string).
+
+`slug` and `expandHome` stay defined in `bootstrap/derive.ts` (pure, dependency-free, unit-tested there) and are **re-exported** from `project-paths.ts` so there is exactly one implementation and `derive.ts` keeps zero DB dependencies.
+
+**Schema (`@dialocus/shared`):** `ProjectSchema` gains required `slug`; `directory` becomes optional and **legacy/vestigial** (kept so pre-T-070 records validate; nothing reads it for cwd). `resolvedDirectory` is an optional response-only field the read endpoints attach (`GET /api/projects`, `GET /api/projects/:id`, plus create/update responses) — never stored in Mongo. `CreateProjectSchema` takes `{ name, slug? }` (route derives `slug(name)` when omitted; the bare POST records identity only and does **not** create the directory). `UpdateProjectSchema` no longer accepts `directory` (and never `slug`) — renaming the slug would mean moving the on-disk folder, which is a deliberate out-of-scope follow-up.
+
+**Bootstrap:** `createProjectRecord` persists `slug(params.name)` and stops writing `directory`. The run's own filesystem steps still operate on `params.directory` (derived in `derive.ts` for the run) so the directory is still created at `<projectsRoot>/<slug>` on the bootstrapping host.
+
+**Migration:** `backfillProjectSlugs()` runs once at startup (`index.ts`, after `connectDb`) — chosen over the on-read backfill precedent (`global-config.ts`) because every cwd read now depends on `slug` existing, so backfilling up front means no read site copes with a missing slug and the reconciliation warning is logged once per host, not per request. For each record missing `slug` it sets `slug = basename(directory)` and, if the stored `directory` diverges from the newly-resolved path (a legacy custom-path checkout), logs a greppable `WARN: project <id> (<name>) directory <stored> does not match resolved <resolved>; reconcile by moving the directory or setting DIALOCUS_PROJECTS_ROOT` — it never silently rebinds the path.
+
+**Frontend:** Project Settings shows the directory as a **read-only resolved path** (`project.resolvedDirectory`) with a hint that it's derived per-machine from projects root + slug; the directory-edit input and its save path are gone. Global Settings' projectsRoot hint notes the `DIALOCUS_PROJECTS_ROOT` override.
+
+**Non-goals (this ticket):** no git clone/pull (next ticket — a project whose dir doesn't yet exist on this host just fails its fs ops as before), no secrets changes, no slug renaming/dir moving, no two-backends-on-one-Atlas concurrency guard.
 
 ### Sync System (CLAUDE.md Assembly)
 
@@ -97,9 +117,11 @@ Active Claude CLI child processes are tracked in a `Set<ChildProcess>`. This mat
 projects collection
 ├── id: UUID (app-level primary key, all queries use this)
 ├── name: string
-├── directory: string (absolute filesystem path to codebase)
+├── slug: string (machine-independent identity; folder name under projectsRoot)
+├── directory?: string (LEGACY/vestigial — no longer read for cwd; kept for old records)
 ├── createdAt / updatedAt: ISO datetime strings
 ```
+Read endpoints additionally attach `resolvedDirectory` (the per-machine absolute path = projectsRoot + slug) — computed, never stored. See Per-Machine Path Resolution.
 
 A project is a thin pointer. Its real content (docs) lives on the filesystem. Deleting a project cascades to delete all its threads.
 
@@ -242,9 +264,9 @@ This only fires once per thread lifecycle: after the first turn, the thread gets
 
 After the coding agent completes its work, `run_ticket` checks whether the ticket has a `## QA Flows` section. If present, it runs a verification loop before committing.
 
-**Server check:** Looks up `fePort` from the project record in MongoDB:
+**Server check:** Looks up `fePort` from the project record in MongoDB. Post-T-070 the record is keyed by `slug` (= `basename(REPO_ROOT)` for any resolved checkout), with a fallback to the legacy `directory` field for not-yet-backfilled records:
 ```bash
-mongosh --quiet dialocus --eval "db.projects.findOne({directory: '$REPO_ROOT'})?.fePort"
+mongosh --quiet dialocus --eval "db.projects.findOne({\$or: [{slug: '$repo_slug'}, {directory: '$REPO_ROOT'}]})?.fePort"
 ```
 If mongosh is unavailable or returns no port, QA is skipped with a warning. If a port is found but `curl` can't reach it, the script dies with a clear error. The resolved URL (`http://localhost:<fePort>`) is passed into the QA agent prompt.
 

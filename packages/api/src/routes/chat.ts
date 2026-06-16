@@ -3,6 +3,7 @@ import { v4 as uuid } from 'uuid'
 import { SendMessageSchema, StopMessageSchema } from '@dialocus/shared'
 import type { Mode, Message, Attachment } from '@dialocus/shared'
 import { getDb } from '../db.js'
+import { resolveProjectDir } from '../project-paths.js'
 import { runClaude, stopTurn } from '../claude-runner.js'
 import { getDevServerLogPath } from './server.js'
 
@@ -18,7 +19,7 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
     const mode = thread.mode as Mode
-    const cwd = (project.workingDirectory ?? project.directory) as string
+    const cwd = await resolveProjectDir({ project })
     const sessionId = thread.claudeSessionId as string | null
     const priorMessages = (thread.messages ?? []) as Message[]
     const attachments = (input.attachments ?? []) as Attachment[]

@@ -77,7 +77,7 @@ Project (1) ──→ (many) Thread ──→ (embedded) Message[]
 GlobalConfig (singleton) ──→ template + standards used during sync
 ```
 
-**Project → filesystem:** Each project's `directory` field is the `cwd` for Claude CLI spawns. Code uses `project.workingDirectory ?? project.directory` (vestigial fallback — schema only defines `directory`).
+**Project → filesystem (per-machine, T-070):** A project stores a machine-independent `slug`, not a host-specific path. The `cwd` for Claude CLI spawns is **resolved per-machine** as `<projectsRoot>/<slug>` via `resolveProjectDir` (`projectsRoot` = `DIALOCUS_PROJECTS_ROOT` env override, else `global_config.projectsRoot` with `~` expanded). The old `directory` field is legacy/vestigial — no code reads it for cwd; read endpoints expose a computed `resolvedDirectory` instead. This makes a project a portable identity: the same Atlas record resolves to a different local checkout on each device — groundwork for multi-device use (the clone/pull that actually sets a project up on a new machine is the next ticket).
 
 **Project → docs:** PRODUCT.md and ENGINEERING.md live on the **filesystem**, not in MongoDB. Routes read/write files directly. DB stores zero doc content.
 

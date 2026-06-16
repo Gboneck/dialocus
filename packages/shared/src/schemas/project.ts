@@ -3,7 +3,17 @@ import { z } from 'zod'
 export const ProjectSchema = z.object({
   id: z.string().uuid(),
   name: z.string().min(1),
-  directory: z.string().min(1),
+  // Machine-independent identity: the folder name under the host's projectsRoot.
+  // The working directory is resolved per-machine as `<projectsRoot>/<slug>`
+  // (see api/project-paths.ts), so the same Atlas record works on any device.
+  slug: z.string().min(1),
+  // Legacy/vestigial: the original frozen absolute path. No code reads it for cwd
+  // resolution after T-070 (slug + resolveProjectDir replace it); kept optional so
+  // pre-T-070 records still validate.
+  directory: z.string().min(1).optional(),
+  // Response-only: the per-machine resolved working directory, attached by the
+  // project read endpoints. Never stored in Mongo.
+  resolvedDirectory: z.string().optional(),
   fePort: z.number().optional(),
   bePort: z.number().optional(),
   // Deploy config (non-secret) — the manifest params plus how to dispatch the
@@ -26,14 +36,18 @@ export type Project = z.infer<typeof ProjectSchema>
 
 export const CreateProjectSchema = z.object({
   name: z.string().min(1),
-  directory: z.string().min(1),
+  // Optional: the route derives `slug(name)` when omitted. The bare POST records
+  // the project identity; it does not create the directory on disk (that belongs
+  // to bootstrap / the clone flow).
+  slug: z.string().min(1).optional(),
 })
 
 export type CreateProjectInput = z.infer<typeof CreateProjectSchema>
 
 export const UpdateProjectSchema = z.object({
   name: z.string().min(1).optional(),
-  directory: z.string().min(1).optional(),
+  // `directory`/`slug` are intentionally NOT editable: renaming the slug would
+  // mean moving the on-disk folder, which is out of scope (follow-up).
   fePort: z.number().optional().nullable(),
   bePort: z.number().optional().nullable(),
   gcpProject: z.string().optional().nullable(),

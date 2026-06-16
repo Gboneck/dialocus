@@ -72,7 +72,10 @@ export const STEP_DEFS: StepDef[] = [
       await effects.insertProject({
         id: projectId,
         name: params.name,
-        directory: params.directory,
+        // Persist the machine-independent identity. The run still creates the
+        // directory at `<projectsRoot>/<slug>` on this host (params.directory),
+        // but the record carries the slug, not that host-specific path.
+        slug: slug(params.name),
         gcpProject: params.gcpProject,
         region: params.region,
         apiServiceName: params.apiServiceName,

@@ -390,8 +390,14 @@ run_status_write() {
 
 check_server_running() {
   local fe_port
+  # Post-T-070 a project record is keyed by `slug` (the folder name under the
+  # host's projectsRoot), not the absolute `directory` (now legacy). The slug
+  # equals basename(REPO_ROOT) for any resolved checkout; match on it, falling
+  # back to the legacy `directory` field for records not yet backfilled.
+  local repo_slug
+  repo_slug="$(basename "$REPO_ROOT")"
   fe_port=$(mongosh --quiet dialocus --eval \
-    "db.projects.findOne({directory: '$REPO_ROOT'})?.fePort" 2>/dev/null || true)
+    "db.projects.findOne({\$or: [{slug: '$repo_slug'}, {directory: '$REPO_ROOT'}]})?.fePort" 2>/dev/null || true)
 
   if [ -z "$fe_port" ] || [ "$fe_port" = "null" ] || [ "$fe_port" = "undefined" ]; then
     echo "Warning: could not determine fe_port from MongoDB — skipping QA phase"

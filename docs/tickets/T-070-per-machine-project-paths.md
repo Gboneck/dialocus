@@ -99,4 +99,17 @@ Expected updates: ENGINEERING(_ZOOMED).md must document the new path-resolution 
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**What shipped:** A project's working directory is now resolved per-machine from a persisted `slug` instead of a stored absolute path, the keystone for multi-device use.
+
+- **New module `packages/api/src/project-paths.ts`** — `resolveProjectsRoot()` (env `DIALOCUS_PROJECTS_ROOT` > `global_config.projectsRoot` with `~` expansion; throws if non-absolute), `resolveProjectDir({ project })` = root + slug (async; param is a loose `Record<string, unknown>` so untyped Mongo docs pass without a cast, slug validated at runtime), and `backfillProjectSlugs()` startup migration. Re-exports the pure `slug`/`expandHome` from `bootstrap/derive.ts` (kept there to stay dependency-free; one implementation).
+- **Schema (`packages/shared/src/schemas/project.ts`)** — `ProjectSchema` gains required `slug`; `directory` now optional + legacy/vestigial; added response-only `resolvedDirectory`. `CreateProjectSchema` → `{ name, slug? }`. `UpdateProjectSchema` no longer accepts `directory`.
+- **All ~20 cwd call sites** replaced with `await resolveProjectDir({ project })`: `routes/chat.ts`, `routes/threads.ts` (×3), `routes/sync.ts`, `routes/secrets.ts`, `routes/deploy.ts` (helper now async), `routes/server.ts` (×11), `routes/projects.ts`, `routes/proposals.ts` (helpers now async). Grep for `workingDirectory`/`.directory` cwd reads now returns none (only the legacy schema field + the migration's intentional `basename` read).
+- **`routes/projects.ts`** — POST derives `slug`, records identity only (no on-disk dir); list/get/create/update responses attach `resolvedDirectory`; doc endpoints resolve via the resolver.
+- **`bootstrap/steps.ts`** — `createProjectRecord` persists `slug`, stops writing `directory` (run's own fs steps still use `params.directory`).
+- **`index.ts`** — calls `backfillProjectSlugs()` after `connectDb` (startup migration; chosen over on-read because every cwd read now needs slug, so backfill once + log reconciliation `WARN` once per host).
+- **`scripts/run-tickets.sh`** — `check_server_running` now matches the project by `slug` (= `basename(REPO_ROOT)`) with a legacy `directory` fallback, so new (directory-less) records still resolve `fePort` for QA.
+- **Frontend** — `project-settings.tsx`: directory is read-only (`resolvedDirectory`) with a per-machine hint, edit input + save path removed. `global-settings.tsx`: projectsRoot hint notes the `DIALOCUS_PROJECTS_ROOT` override.
+
+**Docs:** **ENGINEERING.md** — Data Model `projects` line updated (slug; directory deprecated; resolvedDirectory) + new **Project Paths** subsystem bullet. **ENGINEERING_ZOOMED.md** — new **Per-Machine Path Resolution** section, updated Project data shape, updated QA-loop `fePort` lookup. **PRODUCT.md** + **PRODUCT_ZOOMED.md** — projects are now machine-portable identities; directory shown read-only; `DIALOCUS_PROJECTS_ROOT` override noted. `FRONTEND.md`/`STANDARDS.md` unchanged (no design-system or new-standard impact).
+
+**Decisions/notes:** Migration is startup (not on-read). `resolveProjectDir` param is intentionally loose because Mongo's `Document` index signature does not structurally satisfy a named-property target. `tsc --noEmit` clean for all three packages; all 54 api tests pass. Not browser-verified (QA flows go to the separate gstack QA agent).

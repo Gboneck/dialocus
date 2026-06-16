@@ -76,7 +76,7 @@ function BootstrapSettingsSection() {
             placeholder="~/workspace"
             className={inputClass}
           />
-          <span className="block text-xs text-gray-500 mt-1">New directories are created at &lt;projectsRoot&gt;/&lt;slug&gt;.</span>
+          <span className="block text-xs text-gray-500 mt-1">Project directories resolve to &lt;projectsRoot&gt;/&lt;slug&gt;. Override per machine with the <code>DIALOCUS_PROJECTS_ROOT</code> env var.</span>
         </label>
         <label className="block">
           <span className="block text-xs text-gray-400 mb-1">Atlas project ID</span>

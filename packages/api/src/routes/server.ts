@@ -7,6 +7,7 @@ import { readFile, writeFile, unlink, access, mkdir } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getDb } from '../db.js'
+import { resolveProjectDir } from '../project-paths.js'
 
 // Walk up from this file to find the dialocus repo root (contains scripts/run-tickets.sh)
 function dialocusRoot(): string {
@@ -39,7 +40,7 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = (project.workingDirectory ?? project.directory) as string
+    const dir = await resolveProjectDir({ project })
 
     // Kill existing process for this project if any
     const existing = devServerProcesses.get(id)
@@ -152,7 +153,7 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = (project.workingDirectory ?? project.directory) as string
+    const dir = await resolveProjectDir({ project })
     const logPath = join(dir, 'logs', 'dev-server.log')
 
     try {
@@ -169,7 +170,7 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = (project.workingDirectory ?? project.directory) as string
+    const dir = await resolveProjectDir({ project })
     const queuePath = join(dir, 'docs', 'tickets', 'queue.txt')
     const logsDir = join(dir, 'logs')
 
@@ -212,7 +213,7 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = (project.workingDirectory ?? project.directory) as string
+    const dir = await resolveProjectDir({ project })
     const statusPath = join(dir, 'logs', `${ticketId}-status.json`)
 
     try {
@@ -229,7 +230,7 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = (project.workingDirectory ?? project.directory) as string
+    const dir = await resolveProjectDir({ project })
     const logPath = join(dir, 'logs', `${ticketId}-${stepId}.log`)
 
     try {
@@ -247,7 +248,7 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = (project.workingDirectory ?? project.directory) as string
+    const dir = await resolveProjectDir({ project })
     const scriptPath = join(dir, 'scripts', 'run-tickets.sh')
 
     // Copy canonical script from dialocus into the managed project before running,
@@ -296,7 +297,7 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = (project.workingDirectory ?? project.directory) as string
+    const dir = await resolveProjectDir({ project })
     const ticketPath = join(dir, 'docs', 'tickets', filename)
 
     try {
@@ -314,7 +315,7 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = (project.workingDirectory ?? project.directory) as string
+    const dir = await resolveProjectDir({ project })
     const ticketsDir = join(dir, 'docs', 'tickets')
     const isRename = newFilename !== filename
 
@@ -354,7 +355,7 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = (project.workingDirectory ?? project.directory) as string
+    const dir = await resolveProjectDir({ project })
     const ticketsDir = join(dir, 'docs', 'tickets')
 
     // Delete the ticket file
@@ -384,7 +385,7 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = (project.workingDirectory ?? project.directory) as string
+    const dir = await resolveProjectDir({ project })
     const lockPath = join(dir, 'logs', '.running')
     try {
       await unlink(lockPath)
@@ -400,7 +401,7 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
-    const dir = (project.workingDirectory ?? project.directory) as string
+    const dir = await resolveProjectDir({ project })
     const progressPath = join(dir, 'logs', `${ticketId}-progress.log`)
 
     try {
