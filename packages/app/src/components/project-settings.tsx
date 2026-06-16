@@ -7,6 +7,7 @@ import { MarkdownEditor } from './markdown-editor.js'
 import { SecretsSettings } from './secrets-settings.js'
 import { DeploySettings } from './deploy-settings.js'
 import { NextStepsSettings } from './next-steps-settings.js'
+import { ThisMachineSettings } from './this-machine-settings.js'
 
 type SettingsTab = 'overview' | 'tickets' | 'context' | 'next-steps' | 'secrets' | 'deploy'
 
@@ -355,6 +356,8 @@ export function ProjectSettings() {
                 {project?.slug ? ` (${project.slug})` : ''}. Set <code>DIALOCUS_PROJECTS_ROOT</code> to override the root on this device.
               </span>
             </div>
+
+            <ThisMachineSettings projectId={params.projectId} />
 
             <div className="flex gap-4">
               <div className="flex-1">

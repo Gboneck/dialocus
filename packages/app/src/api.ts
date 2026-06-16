@@ -189,6 +189,26 @@ export const proposalsApi = {
     fetchJSON<void>(`${BASE}/projects/${id}/proposals/${proposalId}`, { method: 'DELETE' }),
 }
 
+// "This machine" git setup (T-071) — clone the project's code onto this host from
+// its stored owner/repo, or pull the latest into an existing checkout. The status
+// fields mirror git-ops.ts; `githubRepo` is null when no remote is on record.
+export type GitStatus = {
+  exists: boolean
+  isRepo: boolean
+  branch?: string
+  dirty?: boolean
+  ahead?: number
+  behind?: number
+  githubRepo: string | null
+  resolvedDirectory: string
+}
+
+export const gitApi = {
+  status: (id: string) => fetchJSON<GitStatus>(`${BASE}/projects/${id}/git-status`),
+  clone: (id: string) => fetchJSON<GitStatus>(`${BASE}/projects/${id}/clone`, { method: 'POST' }),
+  pull: (id: string) => fetchJSON<GitStatus>(`${BASE}/projects/${id}/pull`, { method: 'POST' }),
+}
+
 // Deploy — dialocus only triggers + observes; GitHub Actions does the deploy.
 export const deployApi = {
   scaffold: (id: string) =>

@@ -25,6 +25,10 @@ UI. T-059 sequences these into a resumable run; T-060 is the wizard.
   both the create and exists branches, so `git push` authenticates via the global
   `gh auth git-credential` helper as the gh-authed owner — not whatever SSH identity
   the host has (T-064). Scoped to this repo's `origin`; never touches global config.
+  It also returns the resolved `ownerRepo` (`owner/repo`) so the bootstrap step can
+  persist it on the project as the portable clone identity (T-071). **Clone/pull of
+  an existing repo lives in `../git-ops.ts`, not here** — this module is creation
+  only.
 
 The HTTP surface is `routes/provisioning.ts` (registered in `index.ts`). Routes
 are thin — parse body, call a primitive, return its result.

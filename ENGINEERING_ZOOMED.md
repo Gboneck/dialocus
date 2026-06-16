@@ -80,7 +80,28 @@ The keystone for multi-device use. A project record no longer stores a host-spec
 
 **Frontend:** Project Settings shows the directory as a **read-only resolved path** (`project.resolvedDirectory`) with a hint that it's derived per-machine from projects root + slug; the directory-edit input and its save path are gone. Global Settings' projectsRoot hint notes the `DIALOCUS_PROJECTS_ROOT` override.
 
-**Non-goals (this ticket):** no git clone/pull (next ticket — a project whose dir doesn't yet exist on this host just fails its fs ops as before), no secrets changes, no slug renaming/dir moving, no two-backends-on-one-Atlas concurrency guard.
+**Non-goals (this ticket):** no git clone/pull (delivered next in T-071), no secrets changes, no slug renaming/dir moving, no two-backends-on-one-Atlas concurrency guard.
+
+### Git Setup — "This machine" clone / pull (T-071)
+
+The second multi-device piece: given the per-machine path from T-070, actually **make the code present on this host**. A second device pointed at the shared Atlas DB has the project record but no checkout — so it clones from a stored remote; an existing checkout can pull.
+
+**Portable repo identity.** Cloning on a fresh machine can't depend on `gh api user` (it resolves *this* host's login, not the repo's owner), so the project record stores `githubRepo` as the canonical **`owner/repo`** (e.g. `nealfwilliams/dialocus`). It's persisted two ways:
+- **Bootstrap.** `provisioning/github.ts`'s `resolveHttpsRemote` now returns `{ url, ownerRepo }` (was just the URL); `ensureRepo`/`pinOriginToHttps` thread `ownerRepo` up through both the create and exists branches. The `createGithubRepo` step calls a new effect `setProjectGithubRepo({ projectId, githubRepo })` after the repo is ensured.
+- **Backfill.** `backfillProjectGithubRepos()` runs at startup in `index.ts` **after** `backfillProjectSlugs()` (it relies on slug-based `resolveProjectDir`). For each record missing `githubRepo` it reads `origin` from the host's checkout (`readOriginOwnerRepo` → `git -C <dir> remote get-url origin`, parsed by `parseOwnerRepo` which accepts both `https://github.com/o/r(.git)` and `git@github.com:o/r(.git)`). A record with no checkout here, or whose origin isn't a GitHub remote, is left unset and logged (`WARN: project <id> (<name>) has no githubRepo and no GitHub origin at <dir>; record it from the machine that has the checkout`) — it can be filled from the machine that does have it.
+
+**`packages/api/src/git-ops.ts`** is the only module that runs clone/pull (creation stays in `provisioning/github.ts`). Same never-throws `run` helper as the provisioning primitives, returning `{ ok, error }` with git's stderr:
+- **`cloneProject({ ownerRepo, dir })`** — `git clone https://github.com/<ownerRepo>.git <dir>`. HTTPS only (the `gh` credential helper authenticates, matching T-064; never SSH). Creates the projects root (`dirname(dir)`) if missing; refuses (returns `{ ok: false }`) if `dir` is non-empty (`isDirNonEmpty`).
+- **`pullProject({ dir })`** — `git -C <dir> pull --ff-only`. **Non-destructive by contract:** a diverged or dirty tree makes the pull *fail*, returning git's stderr; never force, never stash/discard.
+- **`getProjectGitStatus({ dir })`** — `{ exists, isRepo, branch?, dirty?, ahead?, behind? }`. Each sub-check tolerates absence (missing dir → `{ exists: false, isRepo: false }`; not a work tree → `isRepo: false`; no upstream → ahead/behind left undefined). Ahead/behind come from `git rev-list --left-right --count @{upstream}...HEAD` (left = behind, right = ahead).
+
+**`routes/git.ts`** (registered in `index.ts`): `GET /api/projects/:id/git-status` (status + `{ githubRepo, resolvedDirectory }`), `POST /clone` (400 if `githubRepo` unset, 409 if dir non-empty, 500 with git's stderr on clone failure), `POST /pull` (400 if not a repo here, 409 with git's stderr on a non-ff/dirty tree). Clone/pull are guarded by an in-memory busy `Set<projectId>` (single-user, same pattern as proposals/bootstrap) returning 409 if an op is already running; the lock is released in a `finally`.
+
+**Frontend.** `this-machine-settings.tsx` renders in the Project Settings overview tab beside the read-only resolved directory, driven by `gitApi.status` (TanStack Query, key `['gitStatus', projectId]`). Absent checkout → Clone (outline; explanation instead of a dead button when `githubRepo` is null); present → branch + dirty/ahead/behind summary and a ghost Pull latest. A successful clone/pull invalidates both `['gitStatus', …]` and `['project', …]` so the rest of Settings becomes usable. Git's error is shown verbatim (it's the actionable message).
+
+**Precondition (documented, not enforced):** clone/pull rely on `gh` being authenticated on this host (same as bootstrap's push path). An auth failure surfaces as git's stderr — acceptable for v1.
+
+**Non-goals:** no branch switching / conflict resolution / force / stash (pull is `--ff-only`, surfaces conflicts for manual handling), no automatic clone-on-open (explicit action), no new GitHub auth mechanism, no cross-machine concurrency/ownership guard, no secrets changes.
 
 ### Sync System (CLAUDE.md Assembly)
 
@@ -118,6 +139,7 @@ projects collection
 ├── id: UUID (app-level primary key, all queries use this)
 ├── name: string
 ├── slug: string (machine-independent identity; folder name under projectsRoot)
+├── githubRepo?: string (portable owner/repo remote identity for cloning — T-071)
 ├── directory?: string (LEGACY/vestigial — no longer read for cwd; kept for old records)
 ├── createdAt / updatedAt: ISO datetime strings
 ```

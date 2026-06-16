@@ -328,7 +328,7 @@ test('listAtlasClusters scopes to the project and maps cluster names', async () 
 test('ensureRepo skips create but still normalizes origin to HTTPS when the repo is viewable', async () => {
   const { run, calls } = fakeRun(() => ok())
   const result = await ensureRepo({ name: 'me/app', directory: '/tmp/app', visibility: 'private', run })
-  assert.deepEqual(result, { ok: true, created: false })
+  assert.deepEqual(result, { ok: true, created: false, ownerRepo: 'me/app' })
   assert.ok(!calls.some((c) => c.args.includes('create')))
   // origin is pinned to the HTTPS URL even on the exists branch (resume case).
   const setUrl = calls.find((c) => c.cmd === 'git' && c.args.includes('set-url'))
@@ -343,7 +343,7 @@ test('ensureRepo (create branch, bare name) wires origin to the authed owner ove
     return ok()
   })
   const result = await ensureRepo({ name: 'lexome-kids', directory: '/tmp/app', visibility: 'private', run })
-  assert.deepEqual(result, { ok: true, created: true })
+  assert.deepEqual(result, { ok: true, created: true, ownerRepo: 'nealfwilliams/lexome-kids' })
   const setUrl = calls.find((c) => c.cmd === 'git' && c.args.includes('set-url'))
   assert.ok(setUrl?.args.includes('https://github.com/nealfwilliams/lexome-kids.git'))
   assert.ok(!calls.some((c) => c.args.some((a) => a.startsWith('git@github.com:'))))
@@ -358,7 +358,7 @@ test('ensureRepo falls back to `remote add` when origin does not exist yet', asy
     return ok()
   })
   const result = await ensureRepo({ name: 'me/app', directory: '/tmp/app', visibility: 'private', run })
-  assert.deepEqual(result, { ok: true, created: true })
+  assert.deepEqual(result, { ok: true, created: true, ownerRepo: 'me/app' })
   assert.ok(seen.some((c) => c.includes('remote add origin https://github.com/me/app.git')))
 })
 

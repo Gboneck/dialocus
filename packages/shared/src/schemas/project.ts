@@ -14,6 +14,11 @@ export const ProjectSchema = z.object({
   // Response-only: the per-machine resolved working directory, attached by the
   // project read endpoints. Never stored in Mongo.
   resolvedDirectory: z.string().optional(),
+  // The canonical GitHub remote identity as `<owner>/<repo>` (e.g.
+  // `nealfwilliams/dialocus`). Stored — not derived from `gh api user` — so a
+  // fresh machine with no checkout still knows what to clone (T-071). Persisted by
+  // bootstrap on repo creation and backfilled from `.git/config` for old records.
+  githubRepo: z.string().optional(),
   fePort: z.number().optional(),
   bePort: z.number().optional(),
   // Deploy config (non-secret) — the manifest params plus how to dispatch the

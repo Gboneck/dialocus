@@ -11,11 +11,19 @@ import type { RunFn, ProvisionResult } from './cli.js'
 
 export type RepoVisibility = 'private' | 'public'
 
-// Resolve the HTTPS clone URL for `name` ("owner/repo" or bare). The repo name
-// is the last path segment; for a bare name the owner is the gh-authed login
-// (`gh api user`), so it matches the account `gh repo create` used. Returns
-// undefined if the owner can't be resolved.
-async function resolveHttpsRemote({ name, run }: { name: string; run: RunFn }): Promise<string | undefined> {
+// Resolve the HTTPS clone URL + the portable `owner/repo` identity for `name`
+// ("owner/repo" or bare). The repo name is the last path segment; for a bare name
+// the owner is the gh-authed login (`gh api user`), so it matches the account `gh
+// repo create` used. The resolved `ownerRepo` is what bootstrap persists on the
+// project so a fresh machine can clone it (T-071). Returns undefined if the owner
+// can't be resolved.
+async function resolveHttpsRemote({
+  name,
+  run,
+}: {
+  name: string
+  run: RunFn
+}): Promise<{ url: string; ownerRepo: string } | undefined> {
   const segments = name.split('/').filter(Boolean)
   const repo = segments[segments.length - 1]
   let owner = segments.length > 1 ? segments[segments.length - 2] : undefined
@@ -24,7 +32,8 @@ async function resolveHttpsRemote({ name, run }: { name: string; run: RunFn }): 
     if (login.code !== 0) return undefined
     owner = login.stdout.trim() || undefined
   }
-  return owner ? `https://github.com/${owner}/${repo}.git` : undefined
+  if (!owner) return undefined
+  return { url: `https://github.com/${owner}/${repo}.git`, ownerRepo: `${owner}/${repo}` }
 }
 
 // Pin `origin` to the HTTPS URL so `git push` authenticates via the global
@@ -40,13 +49,13 @@ async function pinOriginToHttps({
   name: string
   directory: string
   run: RunFn
-}): Promise<ProvisionResult> {
-  const url = await resolveHttpsRemote({ name, run })
-  if (!url) return { ok: false, error: 'could not resolve the gh-authed owner for the HTTPS remote' }
-  const setUrl = await run({ cmd: 'git', args: ['remote', 'set-url', 'origin', url], cwd: directory })
-  if (setUrl.code === 0) return { ok: true }
-  const add = await run({ cmd: 'git', args: ['remote', 'add', 'origin', url], cwd: directory })
-  return add.code === 0 ? { ok: true } : { ok: false, error: cliError(add) }
+}): Promise<ProvisionResult & { ownerRepo?: string }> {
+  const remote = await resolveHttpsRemote({ name, run })
+  if (!remote) return { ok: false, error: 'could not resolve the gh-authed owner for the HTTPS remote' }
+  const setUrl = await run({ cmd: 'git', args: ['remote', 'set-url', 'origin', remote.url], cwd: directory })
+  if (setUrl.code === 0) return { ok: true, ownerRepo: remote.ownerRepo }
+  const add = await run({ cmd: 'git', args: ['remote', 'add', 'origin', remote.url], cwd: directory })
+  return add.code === 0 ? { ok: true, ownerRepo: remote.ownerRepo } : { ok: false, error: cliError(add) }
 }
 
 // Ensure the repo exists, created from the local directory with `origin` wired
@@ -63,11 +72,13 @@ export async function ensureRepo({
   directory: string
   visibility: RepoVisibility
   run?: RunFn
-}): Promise<ProvisionResult & { created: boolean }> {
+}): Promise<ProvisionResult & { created: boolean; ownerRepo?: string }> {
   const view = await run({ cmd: 'gh', args: ['repo', 'view', name], cwd: directory })
   if (view.code === 0) {
     const pinned = await pinOriginToHttps({ name, directory, run })
-    return pinned.ok ? { ok: true, created: false } : { ok: false, created: false, error: pinned.error }
+    return pinned.ok
+      ? { ok: true, created: false, ownerRepo: pinned.ownerRepo }
+      : { ok: false, created: false, error: pinned.error }
   }
 
   const create = await run({
@@ -77,7 +88,9 @@ export async function ensureRepo({
   })
   if (create.code !== 0) return { ok: false, created: false, error: cliError(create) }
   const pinned = await pinOriginToHttps({ name, directory, run })
-  return pinned.ok ? { ok: true, created: true } : { ok: false, created: true, error: pinned.error }
+  return pinned.ok
+    ? { ok: true, created: true, ownerRepo: pinned.ownerRepo }
+    : { ok: false, created: true, error: pinned.error }
 }
 
 /**

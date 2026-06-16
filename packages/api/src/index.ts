@@ -16,9 +16,10 @@ import { registerDeployRoutes } from './routes/deploy.js'
 import { registerProvisioningRoutes } from './routes/provisioning.js'
 import { registerBootstrapRoutes } from './routes/bootstrap.js'
 import { registerProposalRoutes } from './routes/proposals.js'
+import { registerGitRoutes } from './routes/git.js'
 import { registerWsRoutes } from './ws.js'
 import { stopAllChatProcesses } from './claude-runner.js'
-import { backfillProjectSlugs } from './project-paths.js'
+import { backfillProjectSlugs, backfillProjectGithubRepos } from './project-paths.js'
 
 const port = parseInt(process.env.PORT ?? '3061', 10)
 
@@ -31,9 +32,11 @@ async function start() {
   await connectDb()
   await connectRedis()
 
-  // One-time backfill: give pre-T-070 project records a `slug` so per-machine
-  // directory resolution works. Runs once per startup; no-op when all have slugs.
+  // One-time backfills (run once per startup; no-op when nothing is missing).
+  // Slugs first (per-machine directory resolution), then the GitHub repo identity
+  // recovered from each host's checkout — the latter relies on slug resolution.
   await backfillProjectSlugs()
+  await backfillProjectGithubRepos()
 
   app.get('/api/health', async () => ({ status: 'ok' }))
 
@@ -48,6 +51,7 @@ async function start() {
   registerProvisioningRoutes({ app })
   registerBootstrapRoutes({ app })
   registerProposalRoutes({ app })
+  registerGitRoutes({ app })
   registerWsRoutes({ app })
 
   await app.listen({ port, host: '0.0.0.0' })

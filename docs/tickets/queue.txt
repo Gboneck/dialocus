@@ -67,6 +67,6 @@
 ✅ T-067-run-tickets-any-filename.md
 ✅ T-068-mobile-chat-drawer-ux.md
 ✅ T-069-project-next-steps-proposals.md
-T-070-per-machine-project-paths.md
+✅ T-070-per-machine-project-paths.md
 T-071-clone-project-on-this-machine.md
 T-072-secrets-encrypted-in-db.md

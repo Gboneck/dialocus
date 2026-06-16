@@ -6,6 +6,7 @@ import { getConfig } from './routes/global-config.js'
 // `<projectsRoot>/<slug>` convention has exactly one implementation, and
 // `derive.ts` stays dependency-free and unit-testable.
 import { slug, expandHome } from './bootstrap/derive.js'
+import { readOriginOwnerRepo } from './git-ops.js'
 
 export { slug, expandHome }
 
@@ -73,5 +74,34 @@ export async function backfillProjectSlugs(): Promise<void> {
         `WARN: project ${project.id} (${project.name}) directory ${directory} does not match resolved ${resolved}; reconcile by moving the directory or setting DIALOCUS_PROJECTS_ROOT`,
       )
     }
+  }
+}
+
+// One-time backfill for the portable repo identity (T-071). Pre-T-071 records have
+// no `githubRepo`; recover it from the host's checkout `.git/config` so cloning to
+// a second machine works. Runs after the slug backfill (it relies on slug-based
+// `resolveProjectDir`). A record whose dir is absent on this host, or whose origin
+// isn't a GitHub remote, is left unset and logged — it can be filled from the
+// machine that does have the checkout.
+export async function backfillProjectGithubRepos(): Promise<void> {
+  const col = getDb().collection('projects')
+  const missing = await col.find({ githubRepo: { $exists: false } }).toArray()
+  if (missing.length === 0) return
+
+  for (const project of missing) {
+    let dir: string
+    try {
+      dir = await resolveProjectDir({ project })
+    } catch {
+      continue // no resolvable dir (handled/warned by the slug backfill)
+    }
+    const ownerRepo = await readOriginOwnerRepo({ dir })
+    if (!ownerRepo) {
+      console.warn(
+        `WARN: project ${project.id} (${project.name}) has no githubRepo and no GitHub origin at ${dir}; record it from the machine that has the checkout`,
+      )
+      continue
+    }
+    await col.updateOne({ id: project.id }, { $set: { githubRepo: ownerRepo } })
   }
 }

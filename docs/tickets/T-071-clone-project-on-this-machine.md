@@ -95,4 +95,26 @@ Expected updates: ENGINEERING(_ZOOMED).md — new `git-ops.ts` module + `routes/
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Backend**
+- `packages/shared/src/schemas/project.ts` — added optional `githubRepo` (`owner/repo`) to `ProjectSchema`, the portable canonical remote identity used for cloning.
+- `packages/api/src/git-ops.ts` (new) — the only module that runs clone/pull: `cloneProject` (HTTPS, refuses non-empty target, creates projects root), `pullProject` (`git pull --ff-only`, non-destructive), `getProjectGitStatus` (exists/isRepo/branch/dirty/ahead/behind), plus helpers `parseOwnerRepo`, `isDirNonEmpty`, `readOriginOwnerRepo`.
+- `packages/api/src/routes/git.ts` (new, registered in `index.ts`) — `GET /git-status`, `POST /clone` (400 unset repo / 409 non-empty / 500 git error), `POST /pull` (400 not-a-repo / 409 non-ff or dirty). In-memory busy `Set` guard (409 if in progress).
+- `packages/api/src/provisioning/github.ts` — `resolveHttpsRemote` now returns `{ url, ownerRepo }`; `pinOriginToHttps`/`ensureRepo` thread `ownerRepo` up through both branches.
+- `packages/api/src/bootstrap/steps.ts` — `createGithubRepo` persists `githubRepo` via the new effect after the repo is ensured.
+- `packages/api/src/bootstrap/effects.ts` — added `setProjectGithubRepo` effect (Mongo `$set`).
+- `packages/api/src/routes/deploy.ts` — added `githubRepo?` to the `ProjectDoc` type.
+- `packages/api/src/project-paths.ts` — added `backfillProjectGithubRepos()` (startup migration recovering `githubRepo` from each checkout's `origin`); imports `readOriginOwnerRepo` from git-ops.
+- `packages/api/src/index.ts` — register git routes; run `backfillProjectGithubRepos()` after the slug backfill.
+
+**Frontend**
+- `packages/app/src/api.ts` — added `gitApi` (`status`/`clone`/`pull`) + `GitStatus` type.
+- `packages/app/src/components/this-machine-settings.tsx` (new) — the "This machine" panel (Clone when absent, branch summary + Pull when present, surfaces git's error).
+- `packages/app/src/components/project-settings.tsx` — render `<ThisMachineSettings>` in the overview tab beside the resolved directory.
+
+**Tests**
+- `packages/api/src/provisioning/provisioning.test.ts` — updated 3 `ensureRepo` assertions to expect the new `ownerRepo` field.
+- `packages/api/src/bootstrap/bootstrap.test.ts` — added `setProjectGithubRepo` to the fake effects.
+
+**Docs** — PRODUCT.md (multi-device "This machine" clone/pull + `gh` precondition), PRODUCT_ZOOMED.md (clone/pull preconditions, failure surfaces, `githubRepo` persistence/backfill), ENGINEERING.md (new Git Setup subsystem bullet + `githubRepo` in data model), ENGINEERING_ZOOMED.md (full Git Setup subsystem section + Project schema), provisioning/CLAUDE.md (ensureRepo returns ownerRepo; clone/pull lives in git-ops).
+
+**Verification:** `tsc --noEmit` clean for all 3 packages; all 54 api tests pass.

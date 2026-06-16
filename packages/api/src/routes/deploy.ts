@@ -20,6 +20,7 @@ export type ProjectDoc = {
   id: string
   slug: string
   directory?: string
+  githubRepo?: string
   gcpProject?: string
   region?: string
   apiServiceName?: string

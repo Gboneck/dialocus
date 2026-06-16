@@ -44,6 +44,9 @@ export interface BootstrapEffects {
   // --- projects collection ---
   findProject(projectId: string): Promise<ProjectDoc | null>
   insertProject(project: Record<string, unknown>): Promise<void>
+  // Record the portable `owner/repo` identity once the repo exists, so a fresh
+  // machine can clone it without `gh api user` (T-071).
+  setProjectGithubRepo(args: { projectId: string; githubRepo: string }): Promise<void>
 
   // --- provisioning primitives (T-058). `run` is omitted at the call site; the
   // default impl binds the signal-aware run. ---
@@ -139,6 +142,9 @@ export function buildBootstrapEffects({ signal }: { signal?: AbortSignal } = {})
     },
     async insertProject(project) {
       await getDb().collection('projects').insertOne(project)
+    },
+    async setProjectGithubRepo({ projectId, githubRepo }) {
+      await getDb().collection('projects').updateOne({ id: projectId }, { $set: { githubRepo } })
     },
 
     ensureGcpProject: (a) => ensureGcpProject({ ...a, run }),

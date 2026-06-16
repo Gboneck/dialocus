@@ -248,13 +248,17 @@ export const STEP_DEFS: StepDef[] = [
   {
     key: 'createGithubRepo',
     label: 'Create GitHub repo + initial commit',
-    handler: async ({ params, effects }) => {
+    handler: async ({ projectId, params, effects }) => {
       const repo = await effects.ensureRepo({
         name: params.githubRepo,
         directory: params.directory,
         visibility: params.githubVisibility,
       })
       if (!repo.ok) return { status: 'failed', error: repo.error ?? 'GitHub repo creation failed' }
+
+      // Persist the resolved `owner/repo` so other machines can clone (T-071). The
+      // owner came from `gh api user` here; storing it means clone never needs it.
+      if (repo.ownerRepo) await effects.setProjectGithubRepo({ projectId, githubRepo: repo.ownerRepo })
 
       const push = await effects.pushInitialCommit({ directory: params.directory, ref: 'main' })
       if (!push.ok) return { status: 'failed', error: describePushError(push.error) }

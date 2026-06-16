@@ -71,6 +71,7 @@ function fakeEffects(overrides: Partial<BootstrapEffects> = {}): BootstrapEffect
     writeSecretsStore: async ({ store: s }) => { store = s },
     findProject: async () => project,
     insertProject: async (p) => { log.push('insertProject'); project = p as ProjectDoc },
+    setProjectGithubRepo: async ({ githubRepo }) => { if (project) project.githubRepo = githubRepo },
     ensureGcpProject: async () => { log.push('ensureGcpProject'); return { ok: true, created: true } },
     createServiceAccountKey: async () => ({ ok: true, key: 'FAKE_KEY' }),
     ensureFirebaseProject: async () => ({ ok: true, added: true }),
