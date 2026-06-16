@@ -95,7 +95,16 @@ Verify at a phone-portrait viewport (~390px wide) unless noted:
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+Made the core chat loop usable at phone-portrait (~390px) with Tailwind's `md` (768px) as the divide; desktop (`md`+) is visually unchanged.
+
+- **`store.ts`** — added transient `isSidebarOpen` + `openSidebar`/`closeSidebar`/`toggleSidebar` to the app Zustand store; **excluded from `partialize`** so the drawer never persists.
+- **`app.tsx`** — responsive shell. The sidebar is the original static `w-64` column at `md`+; below `md` it's a `fixed` off-canvas drawer (`-translate-x-full` ↔ `translate-x-0`, `transition-transform`) with a `md:hidden` tap-to-close scrim. A `md:hidden` top bar (hamburger + Dialocus + Settings) replaces the in-sidebar header on mobile (header is `hidden md:flex`). Auto-close on navigation is wired once via `useRouterState` pathname subscription + effect → `closeSidebar()`. `<Outlet/>` wrapped in `flex-1 min-h-0` so route components fill below the top bar.
+- **`project-sidebar.tsx`** — per-project `+`/delete and per-thread delete are `flex md:hidden md:group-hover:flex` (always visible on touch, hover-gated on desktop) with `w-9 h-9 md:w-5 md:h-5` tap targets.
+- **`composer.tsx`** — textarea height responsive via `min-h-[4.5rem] md:min-h-[9rem]` (`rows={3}` fallback, since `rows` isn't responsive) + `min-w-0`; stop/attach/compress buttons `w-11 h-11 md:w-8 md:h-8`. Drag/drop/paste handlers untouched.
+- **`message-feed.tsx`** — bubble cap `max-w-[85%] sm:max-w-[75%]`; feed top padding `pt-12 md:py-4` so the absolute mode indicator clears a right-aligned first message on the full-width mobile feed.
+- **`message-panel.tsx`** — no change; the mode indicator is positioned relative to the chat area (below the top bar), verified not to collide (the feed's mobile top padding handles first-message overlap).
+
+**Docs:** PRODUCT.md + PRODUCT_ZOOMED.md note mobile chat support (drawer below `md`, config screens stay desktop-shaped). ENGINEERING.md + ENGINEERING_ZOOMED.md document the responsive shell pattern (drawer state in Zustand, auto-close on route change, the breakpoint conventions and tap-target sizes).
 
 ---
 

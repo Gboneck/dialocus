@@ -142,7 +142,7 @@ Manually triggered (not automatic). Assembles documentation from template + proj
 - Global config: CLAUDE.md template, standards, tools
 - Filesystem sync (manual trigger)
 - Thread compression (summarize + fork)
-- Dark theme Slack-like UI, sidebar navigation
+- Dark theme Slack-like UI, sidebar navigation — responsive: at `md`+ the sidebar is a static column; below `md` it collapses to an off-canvas drawer toggled by a hamburger in a mobile top bar, so the chat loop (pick thread → read → reply) works at phone-portrait width. Config screens (Project Settings tabs, Secrets, Deploy, wizard) stay desktop-shaped (follow-up tickets).
 - Standardized deployment blueprint — `DEPLOYMENT.md` standard (synced like other standards) + canonical `templates/deploy/` artifacts (`deploy.yml`, `firebase.json`, `deploy-manifest.json`) defining the shared stack: Vite→Firebase Hosting, Fastify→Cloud Run, Firebase Functions worker, MongoDB Atlas. Deploys run in GitHub Actions (auth via `GCP_SA_KEY`), triggered on `push: main` or `workflow_dispatch`; dialocus never deploys directly. The `deploy-manifest.json` secrets/params contract is the seam T-053 (secrets store) and T-054 (deploy dashboard) build on.
 - Per-project secrets store (Secrets tab) — local out-of-repo source of truth for env/secrets, environment-aware (shared vs per-environment values), with per-env `.env` write, import-back-from-`.env`, GitHub Actions push, and name-level reconcile against GitHub (push/reconcile pinned to prod; see Secrets Store below)
 - Per-project deploy dashboard (Deploy tab) — scaffold the canonical deploy files, trigger a deploy via `workflow_dispatch`, and track deploy state/history (see Deploy Dashboard below)

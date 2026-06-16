@@ -121,11 +121,12 @@ function ProjectItem({ project, selectedThreadId, onDeleteRequest }: ProjectItem
         >
           {project.name}
         </Link>
-        <div className="hidden group-hover:flex gap-1">
+        {/* Always visible on touch (below `md`); hover-gated on desktop. */}
+        <div className="flex md:hidden md:group-hover:flex gap-1">
           <Link
             to="/projects/$projectId/threads/new"
             params={{ projectId: project.id }}
-            className="flex items-center justify-center w-5 h-5 rounded text-gray-400 hover:text-white hover:bg-gray-600"
+            className="flex items-center justify-center w-9 h-9 md:w-5 md:h-5 rounded text-gray-400 hover:text-white hover:bg-gray-600"
             title="New thread"
             onClick={(e) => e.stopPropagation()}
           >
@@ -136,7 +137,7 @@ function ProjectItem({ project, selectedThreadId, onDeleteRequest }: ProjectItem
               e.stopPropagation()
               onDeleteRequest()
             }}
-            className="flex items-center justify-center w-5 h-5 rounded text-gray-400 hover:text-red-400 hover:bg-gray-600"
+            className="flex items-center justify-center w-9 h-9 md:w-5 md:h-5 rounded text-gray-400 hover:text-red-400 hover:bg-gray-600"
             title="Delete project"
           >
             <X size={13} />
@@ -176,7 +177,7 @@ function ProjectItem({ project, selectedThreadId, onDeleteRequest }: ProjectItem
                 e.stopPropagation()
                 deleteThreadMutation.mutate(thread.id)
               }}
-              className="hidden group-hover:flex items-center justify-center w-5 h-5 rounded text-gray-500 hover:text-red-400 hover:bg-gray-600"
+              className="flex md:hidden md:group-hover:flex items-center justify-center w-9 h-9 md:w-5 md:h-5 rounded text-gray-500 hover:text-red-400 hover:bg-gray-600"
               title="Delete thread"
             >
               <X size={13} />

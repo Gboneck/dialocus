@@ -153,14 +153,15 @@ export function Composer({ threadId, onSend, onStop, onCompress, disabled, isStr
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           placeholder="Type a message..."
-          className="flex-1 bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-400 resize-none focus:outline-none focus:border-blue-500"
-          rows={6}
+          // `rows` isn't responsive, so drive height with min-h: ~3 rows on mobile, 6 on `md`+.
+          className="flex-1 min-w-0 bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-400 resize-none focus:outline-none focus:border-blue-500 min-h-[4.5rem] md:min-h-[9rem]"
+          rows={3}
         />
         <div className="flex flex-col gap-1 flex-shrink-0">
           {isStreaming && onStop && (
             <button
               onClick={onStop}
-              className="bg-gray-600 hover:bg-gray-500 text-white rounded-full w-8 h-8 flex items-center justify-center"
+              className="bg-gray-600 hover:bg-gray-500 text-white rounded-full w-11 h-11 md:w-8 md:h-8 flex items-center justify-center"
               title="Stop response"
             >
               ■
@@ -169,7 +170,7 @@ export function Composer({ threadId, onSend, onStop, onCompress, disabled, isStr
           <button
             onClick={() => fileInputRef.current?.click()}
             disabled={isStreaming}
-            className="text-gray-400 hover:text-white disabled:text-gray-600 disabled:cursor-not-allowed rounded w-8 h-8 flex items-center justify-center"
+            className="text-gray-400 hover:text-white disabled:text-gray-600 disabled:cursor-not-allowed rounded w-11 h-11 md:w-8 md:h-8 flex items-center justify-center"
             title="Attach file"
           >
             <Paperclip className="w-4 h-4" />
@@ -178,7 +179,7 @@ export function Composer({ threadId, onSend, onStop, onCompress, disabled, isStr
             <button
               onClick={onCompress}
               disabled={!canCompress || isCompressing || isStreaming}
-              className="text-gray-400 hover:text-white disabled:text-gray-600 disabled:cursor-not-allowed rounded w-8 h-8 flex items-center justify-center"
+              className="text-gray-400 hover:text-white disabled:text-gray-600 disabled:cursor-not-allowed rounded w-11 h-11 md:w-8 md:h-8 flex items-center justify-center"
               title={isCompressing ? 'Compressing...' : 'Compress thread'}
             >
               {isCompressing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Layers className="w-4 h-4" />}

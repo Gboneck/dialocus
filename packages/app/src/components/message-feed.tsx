@@ -17,8 +17,10 @@ export function MessageFeed({ messages, streamingContent, isStreaming, streamErr
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, streamingContent])
 
+  // Extra top padding on mobile clears the absolute mode indicator, which on a full-width
+  // feed (no desktop side gutter) would otherwise overlap a right-aligned first message.
   return (
-    <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+    <div className="flex-1 overflow-y-auto px-4 pt-12 pb-4 md:py-4 space-y-4">
       {messages
         .filter((m) => m.role === 'user' || m.content)
         .map((message, i) => (
@@ -83,7 +85,7 @@ function MessageBubble({ message }: { message: Message }) {
         {isUser ? 'U' : 'AI'}
       </div>
       <div
-        className={`max-w-[75%] rounded-lg px-4 py-3 text-sm ${
+        className={`max-w-[85%] sm:max-w-[75%] rounded-lg px-4 py-3 text-sm ${
           isUser ? 'bg-blue-600' : 'bg-gray-800'
         }`}
       >
