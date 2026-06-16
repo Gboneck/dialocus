@@ -223,6 +223,7 @@ pnpm dev          # Starts API (:3061) + frontend (:3060) in parallel
 ```
 MONGODB_URI=mongodb://localhost:27017
 MONGODB_DB=dialocus_v2
+DIALOCUS_SECRETS_KEY=<passphrase>   # unlocks the encrypted secrets store; SAME value on every machine. Unset = Secrets tab locked, rest of app runs.
 ```
 
 No migrations needed — MongoDB creates collections on first write.
@@ -481,13 +482,15 @@ DeployManifestSchema = z.object({
 
 ## Secrets Store
 
-Per-project env/secrets, kept in a local file outside every repo. `secrets-store.ts` owns the path; `routes/secrets.ts` owns the HTTP surface and the `gh` mechanics.
+Per-project env/secrets, kept **encrypted at rest in the shared Mongo collection `project_secrets`** (one doc per project), portable across machines (T-072). `secrets-store.ts` owns the collection + the encrypt/decrypt translation; `secrets-crypto.ts` owns the crypto; `routes/secrets.ts` owns the HTTP surface and the `gh` mechanics.
 
-**File path & shape.** `~/.dialocus/projects/<projectId>.json` (resolve `~` via `os.homedir()`; the dir is `mkdir -p`'d on first write):
+**Encryption (`secrets-crypto.ts`).** Key material is the passphrase `process.env.DIALOCUS_SECRETS_KEY` — the **same secret on every machine** (it decrypts ciphertext in the shared DB), supplied per host like `MONGODB_URI`. A 32-byte key is derived once via `scryptSync(passphrase, KDF_SALT, 32)` and cached per passphrase (`KDF_SALT = 'dialocus-secrets-v1'` is a fixed, non-secret domain-separation constant). `encryptValue(plaintext)` → AES-256-GCM with a **random 12-byte IV per call**, returning the self-describing string `iv:authTag:ciphertext` (three base64 segments). `decryptValue(packed)` is the inverse and **throws** on a wrong key or tampering (GCM auth-tag mismatch). `isSecretsKeyConfigured()` / `assertSecretsAvailable()` gate the feature; `SecretsLockedError` is thrown when the key is unset. **Never log the passphrase, the derived key, or any plaintext value.** No rotation tooling yet — rotating `DIALOCUS_SECRETS_KEY` would need a re-encrypt pass (follow-up).
+
+**Document shape.** `project_secrets` doc `{ projectId, environments, shared, byEnvironment, meta }`. **Value strings are ciphertext; key names, `environments`, and `meta` are plaintext.** `readSecretsStore` loads the doc and decrypts values into the plaintext in-memory `SecretsStore` the rest of the code already uses; `writeSecretsStore` encrypts before an `updateOne(..., { upsert: true })`. The in-memory shape (what `resolveEnvironment`/`keyScope`/`describeStoreKeys` operate on) is unchanged:
 ```jsonc
 {
   "environments": ["local", "prod"],         // ordered; local + prod always present, both permanent
-  "shared": { "ANTHROPIC_API_KEY": "sk-..." }, // keys with ONE value across every environment
+  "shared": { "ANTHROPIC_API_KEY": "sk-..." }, // keys with ONE value across every environment (plaintext in memory, ciphertext in Mongo)
   "byEnvironment": {                           // keys whose value DIFFERS per environment
     "local": { "MONGO_URI": "mongodb://localhost/app" },
     "prod":  { "MONGO_URI": "mongodb+srv://atlas/app" }
@@ -495,11 +498,14 @@ Per-project env/secrets, kept in a local file outside every repo. `secrets-store
   "meta": { "lastPushedAt": "2026-06-06T...", "lastReconciledAt": "2026-06-06T..." }
 }
 ```
+**Locked feature.** With `DIALOCUS_SECRETS_KEY` unset, `readSecretsStore`/`writeSecretsStore` call `assertSecretsAvailable()` → throw `SecretsLockedError`; `routes/secrets.ts` guards every handler with `locked(reply)` → `400 { error: 'Secrets locked: set DIALOCUS_SECRETS_KEY' }`, and the frontend Secrets tab shows an inline "locked" panel instead of a generic failure. The rest of the app is unaffected. During a **bootstrap run** the same lock surfaces as a normal step failure (`provisionGcp`/`provisionMongo`/`collectManualSecrets` write through the store, so `readSecretsStore` throws) — the run halts with the actionable message and is resumable once the env var is set.
 **The layer invariant:** a key lives in `shared` OR in `byEnvironment` (under one or more environments) — **never both**. The "varies per environment" toggle (`POST /secrets/scope`) moves a key between the layers. `PUT /secrets` defends the invariant (400 if a `set` would land a key in both).
 
 **`resolveEnvironment({ store, env })`** = `{ ...shared, ...(byEnvironment[env] ?? {}) }` — the materialized key/value set for one environment. This is what `write-env`, `push-github`, and `reconcile` operate on. The store holds *all* environments at once; a `.env` file holds *one* env's resolved set — that's the "write either env without losing the other" guarantee.
 
-**Legacy migration.** `readSecretsStore` accepts a pre-T-056 flat `{ env, meta }` file (detected by `'env' in parsed && !('environments' in parsed)`) and normalizes it in memory to `{ environments: ['local','prod'], shared: <legacy env>, byEnvironment: { local: {}, prod: {} }, meta }` — legacy keys had one value, so they become `shared`. The normalized shape is persisted on the next write. A missing file reads as a fresh `{ environments: ['local','prod'], shared: {}, byEnvironment: { local: {}, prod: {} }, meta: {} }`. A corrupt (non-legacy, non-valid) file still throws via `SecretsStoreSchema.parse` rather than silently dropping secrets. **Values never go to Mongo and are never logged.** Module helpers `resolveEnvironment`, `keyScope`, and `describeStoreKeys` keep the route handlers thin and the invariant in one place.
+**Empty state.** A project with no `project_secrets` doc reads as a fresh `{ environments: ['local','prod'], shared: {}, byEnvironment: { local: {}, prod: {} }, meta: {} }`. A corrupt doc throws via the document schema's `parse` rather than silently dropping secrets. Module helpers `resolveEnvironment`, `keyScope`, and `describeStoreKeys` keep the route handlers thin and the invariant in one place.
+
+**One-time file → DB migration (`secrets-migrate.ts`).** `migrateLocalSecretsToDb()` runs once at startup (after the slug/githubRepo backfills, in `index.ts`). For each `~/.dialocus/projects/*.json` on this host with **no** existing `project_secrets` doc: it reads + normalizes the file (including the pre-T-056 flat `{ env, meta }` shape → `shared`), then `writeSecretsStore` encrypts it into Mongo and logs `INFO: migrated secrets for project <id> to encrypted DB (local file retained as backup)`. It is **idempotent** (an existing doc is never overwritten from a stale file), **non-destructive** (the local file is left as a backup), and **skips with a WARN** when `DIALOCUS_SECRETS_KEY` is unset (can't encrypt) — never failing startup. A single corrupt file is logged and skipped so it can't block boot.
 
 **Routes** (`/api/projects/:id/secrets`):
 - `GET /secrets` → `{ environments, keys: [{ name, scope: 'shared'|'perEnv', setIn? }], meta, required, optional, missingRequired }` — **keys + scope only, never values**. `setIn` (perEnv only) = envs holding a non-empty value. `required`/`optional` come from the deploy manifest; `missingRequired` = required names not in `resolve('prod')` (required is a deploy/prod concept).
@@ -516,7 +522,7 @@ Per-project env/secrets, kept in a local file outside every repo. `secrets-store
 
 **Manifest resolution.** `readDeployManifest()` tries `<projectDir>/.dialocus/deploy-manifest.json` first, then falls back to dialocus's `templates/deploy/deploy-manifest.json`, validating with `DeployManifestSchema`.
 
-**Why name-level reconcile.** `gh secret list` returns names + timestamps only — GitHub never exposes values. So reconcile can only diff names; the local file is the sole source of truth for values (`gh` is assumed installed + authenticated on the host, same prerequisite as the `claude` CLI).
+**Why name-level reconcile.** `gh secret list` returns names + timestamps only — GitHub never exposes values. So reconcile can only diff names; the encrypted `project_secrets` doc is the sole source of truth for values (`gh` is assumed installed + authenticated on the host, same prerequisite as the `claude` CLI).
 
 ## Deploy Dashboard
 

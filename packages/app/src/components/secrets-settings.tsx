@@ -22,11 +22,16 @@ export function SecretsSettings({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient()
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['secrets', projectId] })
 
-  const { data: secrets } = useQuery({
+  const { data: secrets, error } = useQuery({
     queryKey: ['secrets', projectId],
     queryFn: () => secretsApi.list(projectId),
     refetchOnWindowFocus: false, // don't wipe in-progress edits on focus
+    retry: false, // a locked machine is a deterministic state — don't hammer it
   })
+
+  // When this host has no DIALOCUS_SECRETS_KEY, the API locks every secrets
+  // endpoint (400). Show the operator what to do instead of a generic failure.
+  const isLocked = error instanceof Error && error.message.startsWith('Secrets locked')
 
   // The active environment governs which value per-env rows show, and the
   // Write/Import targets. Defaults to 'local' (the dev environment).
@@ -183,6 +188,18 @@ export function SecretsSettings({ projectId }: { projectId: string }) {
     envMutation.mutate(
       { remove: [env] },
       { onSuccess: () => { invalidate(); if (activeEnv === env) switchEnv('prod') } },
+    )
+  }
+
+  if (isLocked) {
+    return (
+      <div className="rounded border border-yellow-600/50 bg-yellow-500/10 p-4">
+        <p className="text-sm font-medium text-yellow-300">Secrets are locked on this machine</p>
+        <p className="text-xs text-yellow-200/70 mt-1">
+          Set <code className="font-mono text-yellow-200">DIALOCUS_SECRETS_KEY</code> and restart the server to
+          read and manage secrets here.
+        </p>
+      </div>
     )
   }
 

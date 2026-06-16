@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyReply } from 'fastify'
 import { spawn } from 'child_process'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
@@ -16,6 +16,16 @@ import {
   keyScope,
 } from '../secrets-store.js'
 import type { SecretsStore } from '../secrets-store.js'
+import { isSecretsKeyConfigured } from '../secrets-crypto.js'
+
+// Every secrets endpoint needs the encryption key to read/write values (T-072).
+// When it's unset the feature is locked: reply 400 with an actionable message
+// instead of letting the store throw a 500. Returns true once it has replied.
+function locked(reply: FastifyReply): boolean {
+  if (isSecretsKeyConfigured()) return false
+  reply.code(400).send({ error: 'Secrets locked: set DIALOCUS_SECRETS_KEY' })
+  return true
+}
 
 // Walk up from this file to the dialocus repo root (holds templates/deploy/).
 function dialocusRoot(): string {
@@ -135,6 +145,7 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
   // required/optional names. Never returns values; `missingRequired` is a DEPLOY
   // (prod) concept, so it's measured against resolve('prod').
   app.get('/api/projects/:id/secrets', async (req, reply) => {
+    if (locked(reply)) return
     const { id } = req.params as { id: string }
     const dir = await getProjectDir(id)
     if (!dir) return reply.code(404).send({ error: 'Project not found' })
@@ -158,6 +169,7 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
   // Reveal a single value for an environment. Shared keys ignore `env`; per-env
   // keys return the active environment's value (empty if unset there).
   app.get('/api/projects/:id/secrets/:key', async (req, reply) => {
+    if (locked(reply)) return
     const { id, key } = req.params as { id: string; key: string }
     const { env } = z.object({ env: z.string().default('local') }).parse(req.query ?? {})
     const dir = await getProjectDir(id)
@@ -174,6 +186,7 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
   // A patch — not a full replace — keeps the masked editor honest: it only knows
   // the values the user revealed or typed, so it can't safely resend the rest.
   app.put('/api/projects/:id/secrets', async (req, reply) => {
+    if (locked(reply)) return
     const { id } = req.params as { id: string }
     const dir = await getProjectDir(id)
     if (!dir) return reply.code(404).send({ error: 'Project not found' })
@@ -214,6 +227,7 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
   // Move a key between layers, value-preserving and server-side — so the client
   // never has to reveal a value just to fork it across environments.
   app.post('/api/projects/:id/secrets/scope', async (req, reply) => {
+    if (locked(reply)) return
     const { id } = req.params as { id: string }
     const dir = await getProjectDir(id)
     if (!dir) return reply.code(404).send({ error: 'Project not found' })
@@ -255,6 +269,7 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
   // Manage the environment list. `local` and `prod` are permanent. Removing an
   // env drops its per-env values; shared keys are untouched.
   app.post('/api/projects/:id/secrets/environments', async (req, reply) => {
+    if (locked(reply)) return
     const { id } = req.params as { id: string }
     const dir = await getProjectDir(id)
     if (!dir) return reply.code(404).send({ error: 'Project not found' })
@@ -290,6 +305,7 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
   // .env is gitignored. The store keeps every environment's layers intact, so
   // writing `local` then `prod` each materializes that env without losing the other.
   app.post('/api/projects/:id/secrets/write-env', async (req, reply) => {
+    if (locked(reply)) return
     const { id } = req.params as { id: string }
     const dir = await getProjectDir(id)
     if (!dir) return reply.code(404).send({ error: 'Project not found' })
@@ -311,6 +327,7 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
   // Preview (apply falsy) returns the diff with NO writes and NO values; apply
   // merges per the import target rule (existing scope wins; new keys → per-env).
   app.post('/api/projects/:id/secrets/import-env', async (req, reply) => {
+    if (locked(reply)) return
     const { id } = req.params as { id: string }
     const dir = await getProjectDir(id)
     if (!dir) return reply.code(404).send({ error: 'Project not found' })
@@ -366,6 +383,7 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
 
   // Push prod's resolved values to GitHub Actions. Optional `keys` selects a subset.
   app.post('/api/projects/:id/secrets/push-github', async (req, reply) => {
+    if (locked(reply)) return
     const { id } = req.params as { id: string }
     const dir = await getProjectDir(id)
     if (!dir) return reply.code(404).send({ error: 'Project not found' })
@@ -378,6 +396,7 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
 
   // Diff GitHub's secret NAMES against prod's resolved keys and the manifest.
   app.get('/api/projects/:id/secrets/reconcile', async (req, reply) => {
+    if (locked(reply)) return
     const { id } = req.params as { id: string }
     const dir = await getProjectDir(id)
     if (!dir) return reply.code(404).send({ error: 'Project not found' })

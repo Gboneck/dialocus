@@ -120,9 +120,11 @@ export type SecretsReconcile = {
   missingRequired: string[]
 }
 
-// Secrets — values live in a local out-of-repo file, never in Mongo. The list
-// endpoint returns keys + scope only; reveal fetches a single value on demand.
-// Push and reconcile always target prod (the deploy environment).
+// Secrets — values live encrypted at rest in Mongo (`project_secrets`), portable
+// across machines (T-072); the host needs DIALOCUS_SECRETS_KEY to unlock them or
+// every endpoint returns a 400 "Secrets locked". The list endpoint returns keys +
+// scope only; reveal fetches a single (decrypted) value on demand. Push and
+// reconcile always target prod (the deploy environment).
 export const secretsApi = {
   list: (id: string) =>
     fetchJSON<SecretsList>(`${BASE}/projects/${id}/secrets`),

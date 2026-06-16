@@ -1,16 +1,22 @@
-import { test, after } from 'node:test'
+import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { rm } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { connectDb, closeDb, getDb } from '../db.js'
 import { writeSecretsStore } from '../secrets-store.js'
 import { pushSecretsToGithub } from './secrets.js'
 
-// Real on-disk store (STANDARDS: don't mock the store). Unique project ids so a
-// run never collides with a real project; cleaned up after.
+// Real Mongo + real encryption (STANDARDS: don't mock the store). The encrypted
+// store needs DIALOCUS_SECRETS_KEY (T-072) and a DB connection; a unique project
+// id keeps the run off any real project, cleaned up after.
 const PROJECT = 'test-push-github'
-const storePath = join(homedir(), '.dialocus', 'projects', `${PROJECT}.json`)
-after(() => rm(storePath, { force: true }))
+before(async () => {
+  process.env.DIALOCUS_SECRETS_KEY = 'test-passphrase'
+  process.env.MONGODB_DB = 'dialocus_test_secrets'
+  await connectDb()
+})
+after(async () => {
+  await getDb().collection('project_secrets').deleteMany({ projectId: PROJECT })
+  await closeDb()
+})
 
 // A fake gh runner that records each invocation and returns success.
 function fakeGh() {

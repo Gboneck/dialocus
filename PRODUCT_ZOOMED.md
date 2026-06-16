@@ -150,7 +150,7 @@ Manually triggered (not automatic). Assembles documentation from template + proj
 - Thread compression (summarize + fork)
 - Dark theme Slack-like UI, sidebar navigation — responsive: at `md`+ the sidebar is a static column; below `md` it collapses to an off-canvas drawer toggled by a hamburger in a mobile top bar, so the chat loop (pick thread → read → reply) works at phone-portrait width. Config screens (Project Settings tabs, Secrets, Deploy, wizard) stay desktop-shaped (follow-up tickets).
 - Standardized deployment blueprint — `DEPLOYMENT.md` standard (synced like other standards) + canonical `templates/deploy/` artifacts (`deploy.yml`, `firebase.json`, `deploy-manifest.json`) defining the shared stack: Vite→Firebase Hosting, Fastify→Cloud Run, Firebase Functions worker, MongoDB Atlas. Deploys run in GitHub Actions (auth via `GCP_SA_KEY`), triggered on `push: main` or `workflow_dispatch`; dialocus never deploys directly. The `deploy-manifest.json` secrets/params contract is the seam T-053 (secrets store) and T-054 (deploy dashboard) build on.
-- Per-project secrets store (Secrets tab) — local out-of-repo source of truth for env/secrets, environment-aware (shared vs per-environment values), with per-env `.env` write, import-back-from-`.env`, GitHub Actions push, and name-level reconcile against GitHub (push/reconcile pinned to prod; see Secrets Store below)
+- Per-project secrets store (Secrets tab) — source of truth for env/secrets, stored encrypted at rest in the shared DB so they're portable across machines (unlocked per host by `DIALOCUS_SECRETS_KEY`), environment-aware (shared vs per-environment values), with per-env `.env` write, import-back-from-`.env`, GitHub Actions push, and name-level reconcile against GitHub (push/reconcile pinned to prod; see Secrets Store below)
 - Per-project deploy dashboard (Deploy tab) — scaffold the canonical deploy files, trigger a deploy via `workflow_dispatch`, and track deploy state/history (see Deploy Dashboard below)
 
 ## run-tickets.sh Distribution Model
@@ -167,10 +167,12 @@ Manually triggered (not automatic). Assembles documentation from template + proj
 
 Each project's secrets get one durable home so agents stop setting values into GitHub and forgetting them.
 
-**Values live in exactly one place — a local file outside every repo** (`~/.dialocus/projects/<projectId>.json`). Hard rules:
-- **Never in Mongo.** Mongo holds project metadata, never secret values.
+**Values live in the shared DB, encrypted at rest** (collection `project_secrets`, one doc per project) so they're portable across machines (T-072). Hard rules:
+- **Encrypted, not plaintext, in Mongo.** Every secret **value** is AES-256-GCM ciphertext; key **names** and the environment/scope structure are plaintext. The encryption key is a passphrase from the per-host env var `DIALOCUS_SECRETS_KEY` (the *same* secret on every machine — it decrypts the shared ciphertext). A DB compromise alone never exposes plaintext.
+- **Locked without the key.** A host with no `DIALOCUS_SECRETS_KEY` can't read/write secrets: the Secrets tab shows a "locked" message and the rest of the app works normally. Set the env var and restart to unlock.
+- **Local files are a migration source + backup, not the source of truth.** The legacy per-machine `~/.dialocus/projects/<projectId>.json` files are migrated into the encrypted DB once at startup and **retained as backup**; they're no longer read for live values.
 - **Never committed.** Writing a project's `.env` also appends `.env` to its `.gitignore` if missing.
-- **GitHub is write-only for values.** `gh secret set` pushes values up, but `gh secret list` returns secret **names + updated timestamps only — never values**. So GitHub can never be the source of truth; the local file is.
+- **GitHub is write-only for values.** `gh secret set` pushes values up, but `gh secret list` returns secret **names + updated timestamps only — never values**. So GitHub can never be the source of truth; the encrypted DB is.
 
 **Environments (local/prod + custom).** A project has a `local` and a `prod` environment by default and can add more (e.g. `staging`); `local` and `prod` are permanent. Most keys hold the **same value everywhere** (shared — e.g. `ANTHROPIC_API_KEY`); some **differ per environment** (per-env — e.g. `MONGO_URI`: localhost vs Atlas). The Secrets tab has an active-environment selector that governs which value per-env rows show, the **Write .env** target, and the **Import** target. A "varies per environment" toggle on each row moves a key between the two layers: turning it on seeds every environment from the shared value; turning it off collapses back to a single value (the active environment's), **discarding the other environments' values** for that key (the UI warns first).
 

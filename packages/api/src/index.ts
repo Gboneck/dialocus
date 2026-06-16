@@ -20,6 +20,7 @@ import { registerGitRoutes } from './routes/git.js'
 import { registerWsRoutes } from './ws.js'
 import { stopAllChatProcesses } from './claude-runner.js'
 import { backfillProjectSlugs, backfillProjectGithubRepos } from './project-paths.js'
+import { migrateLocalSecretsToDb } from './secrets-migrate.js'
 
 const port = parseInt(process.env.PORT ?? '3061', 10)
 
@@ -37,6 +38,10 @@ async function start() {
   // recovered from each host's checkout — the latter relies on slug resolution.
   await backfillProjectSlugs()
   await backfillProjectGithubRepos()
+
+  // Move any per-machine local secrets files into the encrypted shared DB (T-072).
+  // Idempotent; skips with a WARN when DIALOCUS_SECRETS_KEY is unset.
+  await migrateLocalSecretsToDb()
 
   app.get('/api/health', async () => ({ status: 'ok' }))
 

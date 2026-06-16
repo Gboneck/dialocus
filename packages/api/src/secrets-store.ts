@@ -1,16 +1,22 @@
-import { homedir } from 'node:os'
-import { readFile, writeFile, mkdir } from 'node:fs/promises'
-import { join, dirname } from 'node:path'
 import { z } from 'zod'
+import { getDb } from './db.js'
+import { assertSecretsAvailable, encryptValue, decryptValue } from './secrets-crypto.js'
 
 /**
  * Per-project secrets store — the ONLY place secret VALUES live.
  *
- * Values are kept in a local JSON file outside every repo
- * (`~/.dialocus/projects/<projectId>.json`), never committed and never written
- * to Mongo. GitHub Actions is write-only for values (`gh secret list` returns
- * names only), so this file is the source of truth. Nothing else should touch
- * the secrets path — read/write go through here.
+ * Values are kept in the shared MongoDB collection `project_secrets`, one document
+ * per project, **encrypted at rest** (AES-256-GCM, key from `DIALOCUS_SECRETS_KEY`
+ * via scrypt — see secrets-crypto.ts). This makes secrets portable across machines
+ * (T-072): a second host pointed at the same Atlas reads the same secrets once it
+ * has the same key. Key NAMES and the `environments`/scope structure stay plaintext
+ * (names aren't the sensitive part and the UI lists them without values); every
+ * value string is ciphertext. The legacy `~/.dialocus/projects/<id>.json` files are
+ * now a one-time migration source + backup (see secrets-migrate.ts), not the source
+ * of truth. Nothing else should touch the collection — read/write go through here.
+ *
+ * The feature is LOCKED when `DIALOCUS_SECRETS_KEY` is unset: read/write throw
+ * `SecretsLockedError` (callers map it to a 400) and the rest of the app runs.
  *
  * A project has several **environments** (`local`, `prod`, and any custom ones
  * like `staging`). Most keys hold ONE value everywhere (`shared`); some DIFFER
@@ -25,17 +31,12 @@ const SecretsMetaSchema = z.object({
   lastReconciledAt: z.string().optional(),
 })
 
+// The in-memory store the rest of the code works on — values are PLAINTEXT here.
+// On disk (Mongo) the same shape holds ciphertext values; read/write translate.
 const SecretsStoreSchema = z.object({
   environments: z.array(z.string()),
   shared: z.record(z.string()),
   byEnvironment: z.record(z.record(z.string())),
-  meta: SecretsMetaSchema,
-})
-
-// The pre-T-056 flat shape: one value per key, no environments. Still on disk
-// for projects created before this change — normalized on read (see below).
-const LegacySecretsStoreSchema = z.object({
-  env: z.record(z.string()),
   meta: SecretsMetaSchema,
 })
 
@@ -50,6 +51,7 @@ export type SecretKeyInfo = {
 }
 
 const DEFAULT_ENVIRONMENTS = ['local', 'prod']
+const COLLECTION = 'project_secrets'
 
 function freshStore(): SecretsStore {
   return {
@@ -60,37 +62,50 @@ function freshStore(): SecretsStore {
   }
 }
 
-function storePath({ projectId }: { projectId: string }): string {
-  return join(homedir(), '.dialocus', 'projects', `${projectId}.json`)
+// The persisted (encrypted) document shape: same structure, value strings are the
+// `encryptValue(...)` ciphertext. Validated on read to catch a corrupt doc rather
+// than silently dropping a project's secrets.
+const EncryptedStoreDocSchema = z.object({
+  projectId: z.string(),
+  environments: z.array(z.string()),
+  shared: z.record(z.string()),
+  byEnvironment: z.record(z.record(z.string())),
+  meta: SecretsMetaSchema,
+})
+
+// Encrypt every value of a plaintext store into the persisted document shape.
+function encryptStore(store: SecretsStore): { environments: string[]; shared: Record<string, string>; byEnvironment: Record<string, Record<string, string>>; meta: SecretsStore['meta'] } {
+  const shared: Record<string, string> = {}
+  for (const [key, value] of Object.entries(store.shared)) shared[key] = encryptValue(value)
+
+  const byEnvironment: Record<string, Record<string, string>> = {}
+  for (const [env, values] of Object.entries(store.byEnvironment)) {
+    byEnvironment[env] = {}
+    for (const [key, value] of Object.entries(values)) byEnvironment[env][key] = encryptValue(value)
+  }
+  return { environments: store.environments, shared, byEnvironment, meta: store.meta }
+}
+
+// Decrypt a persisted document back into the plaintext in-memory store the rest of
+// the code expects. A wrong key (or tampering) throws here on the first value.
+function decryptStore(doc: z.infer<typeof EncryptedStoreDocSchema>): SecretsStore {
+  const shared: Record<string, string> = {}
+  for (const [key, value] of Object.entries(doc.shared)) shared[key] = decryptValue(value)
+
+  const byEnvironment: Record<string, Record<string, string>> = {}
+  for (const [env, values] of Object.entries(doc.byEnvironment)) {
+    byEnvironment[env] = {}
+    for (const [key, value] of Object.entries(values)) byEnvironment[env][key] = decryptValue(value)
+  }
+  return { environments: doc.environments, shared, byEnvironment, meta: doc.meta }
 }
 
 export async function readSecretsStore({ projectId }: { projectId: string }): Promise<SecretsStore> {
-  let raw: string
-  try {
-    raw = await readFile(storePath({ projectId }), 'utf-8')
-  } catch {
-    // No store yet — a project with no secrets is the normal first state.
-    return freshStore()
-  }
-
-  const parsed = JSON.parse(raw)
-
-  // Legacy flat store: its single-value keys had one value across the board, so
-  // they become `shared`. Normalized in memory; persisted in the new shape on
-  // the next write.
-  if (parsed && typeof parsed === 'object' && 'env' in parsed && !('environments' in parsed)) {
-    const legacy = LegacySecretsStoreSchema.parse(parsed)
-    return {
-      environments: [...DEFAULT_ENVIRONMENTS],
-      shared: legacy.env,
-      byEnvironment: { local: {}, prod: {} },
-      meta: legacy.meta,
-    }
-  }
-
-  // A parse failure here means the file is corrupt (neither legacy nor valid);
-  // surface it rather than silently dropping a project's secrets.
-  return SecretsStoreSchema.parse(parsed)
+  assertSecretsAvailable()
+  const doc = await getDb().collection(COLLECTION).findOne({ projectId })
+  // No document yet — a project with no secrets is the normal first state.
+  if (!doc) return freshStore()
+  return decryptStore(EncryptedStoreDocSchema.parse(doc))
 }
 
 export async function writeSecretsStore({
@@ -100,9 +115,10 @@ export async function writeSecretsStore({
   projectId: string
   store: SecretsStore
 }): Promise<void> {
-  const path = storePath({ projectId })
-  await mkdir(dirname(path), { recursive: true })
-  await writeFile(path, `${JSON.stringify(store, null, 2)}\n`, 'utf-8')
+  assertSecretsAvailable()
+  await getDb()
+    .collection(COLLECTION)
+    .updateOne({ projectId }, { $set: { projectId, ...encryptStore(store) } }, { upsert: true })
 }
 
 // The materialized key/value set for one environment: shared keys overlaid with

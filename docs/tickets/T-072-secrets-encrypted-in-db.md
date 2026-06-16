@@ -92,4 +92,24 @@ Expected updates: this **changes a documented invariant** — PRODUCT.md and ENG
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+Secret VALUES moved from per-machine local files into the shared Mongo collection `project_secrets`, **encrypted at rest** (AES-256-GCM), making them portable across machines.
+
+**New modules**
+- `packages/api/src/secrets-crypto.ts` — the crypto. Key material is the passphrase `DIALOCUS_SECRETS_KEY` (same on every machine), 32-byte key via `scryptSync(passphrase, 'dialocus-secrets-v1', 32)` cached per passphrase. `encryptValue` → AES-256-GCM, random 12-byte IV per call, returns `iv:authTag:ciphertext` (base64 segments); `decryptValue` is the inverse and throws on wrong-key/tamper. `isSecretsKeyConfigured()`, `assertSecretsAvailable()`, and `SecretsLockedError` gate the locked feature.
+- `packages/api/src/secrets-migrate.ts` — `migrateLocalSecretsToDb()` startup migration: for each `~/.dialocus/projects/*.json` with no `project_secrets` doc, normalize (incl. legacy flat shape) → encrypt → write. Idempotent, non-destructive (local file retained as backup), skips with a WARN when the key is unset, never fails startup.
+
+**Rewritten internals (interface preserved)**
+- `packages/api/src/secrets-store.ts` — now Mongo-backed + encrypted. Same public signatures (`readSecretsStore`, `writeSecretsStore`, `resolveEnvironment`, `keyScope`, `describeStoreKeys`, `SecretsStore`, `SecretKeyInfo`). Read decrypts the doc into the plaintext in-memory store; write encrypts then upserts. Values ciphertext; names/`environments`/`meta` plaintext. No-doc → fresh empty store. Read/write `assertSecretsAvailable()` first.
+
+**Wiring + error surfaces**
+- `packages/api/src/index.ts` — calls `migrateLocalSecretsToDb()` at startup after the slug/githubRepo backfills.
+- `packages/api/src/routes/secrets.ts` — `locked(reply)` guard at the top of all 9 handlers → `400 { error: 'Secrets locked: set DIALOCUS_SECRETS_KEY' }`. Bootstrap steps that write secrets surface the lock as a normal step failure (the store throws) — no silent skip.
+- `packages/app/src/components/secrets-settings.tsx` — when the list query errors with "Secrets locked", renders an inline "Secrets are locked on this machine — set `DIALOCUS_SECRETS_KEY` and restart the server" panel (with `retry: false`).
+- `packages/app/src/api.ts` — updated the secrets comment (encrypted in Mongo, locked without the key).
+
+**Tests**
+- `packages/api/src/routes/secrets.test.ts` — updated to the new backend: sets `DIALOCUS_SECRETS_KEY`, connects to a test DB, cleans up the `project_secrets` doc. All 54 api tests pass.
+
+**Docs** — PRODUCT.md, PRODUCT_ZOOMED.md, ENGINEERING.md, ENGINEERING_ZOOMED.md updated: secrets now live encrypted in `project_secrets` (was "never in Mongo"); documented the crypto format, the locked-feature degradation, the bootstrap-step-failure-when-locked behavior, the file→DB migration, and added `DIALOCUS_SECRETS_KEY` to the env-var list. No secrets-store `CLAUDE.md` exists, so none updated.
+
+**Non-goals (unchanged):** no web-UI unlock prompt, no key-rotation tooling (rotating the key needs a re-encrypt pass — follow-up), no deletion of legacy local files.
