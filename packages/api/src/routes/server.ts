@@ -8,6 +8,9 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getDb } from '../db.js'
 import { resolveProjectDir } from '../project-paths.js'
+import { readSecretsStore, resolveEnvironment } from '../secrets-store.js'
+import type { SecretsStore } from '../secrets-store.js'
+import { SecretsLockedError } from '../secrets-crypto.js'
 
 // Walk up from this file to find the dialocus repo root (contains scripts/run-tickets.sh)
 function dialocusRoot(): string {
@@ -31,6 +34,45 @@ const devServerLogPaths = new Map<string, string>()
 
 export function getDevServerLogPath(projectId: string): string | null {
   return devServerLogPaths.get(projectId) ?? null
+}
+
+// A project's dev server runs in `local` because that's where T-076 capture lands
+// values and where a dev process expects to talk to its local DB/services.
+const LAUNCH_ENV = 'local'
+
+// The environment a project's dev server is spawned with: the API's own process env
+// with the project's resolved `local` secrets (shared + per-env `local`) layered on
+// top, so project secrets win on key collisions while PATH/HOME/etc still pass
+// through. No `.env` file is written — this is the whole "DB gets read, env vars get
+// passed in" model that makes T-076-captured values usable on any host. Vite exposes
+// any injected `VITE_*` keys to the frontend because they're present in the dev
+// process's `process.env`.
+//
+// Secrets locked on this host (no key) must NOT block launch: `readSecretsStore`
+// throws `SecretsLockedError`, which we catch and fall back to the plain process env.
+// An empty/absent store resolves to `{}`, which naturally degrades to the same.
+// `readStore` is injectable only so the locked path is unit-testable on a host that
+// has a real key (mirrors `gh = runGh` in routes/secrets.ts).
+export async function resolveLaunchEnv({
+  projectId,
+  readStore = readSecretsStore,
+}: {
+  projectId: string
+  readStore?: (args: { projectId: string }) => Promise<SecretsStore>
+}): Promise<NodeJS.ProcessEnv> {
+  try {
+    const store = await readStore({ projectId })
+    const resolved = resolveEnvironment({ store, env: LAUNCH_ENV })
+    // Names/counts only — never log secret values.
+    console.log(`INFO: dev-server ${projectId} injected ${Object.keys(resolved).length} project secrets`)
+    return { ...process.env, ...resolved }
+  } catch (err) {
+    if (err instanceof SecretsLockedError) {
+      console.log(`INFO: dev-server ${projectId} secrets locked; launched with process env only`)
+      return { ...process.env }
+    }
+    throw err
+  }
 }
 
 export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
@@ -71,7 +113,7 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
       cwd: dir,
       stdio: ['ignore', fd, fd],
       detached: true,
-      env: { ...process.env },
+      env: await resolveLaunchEnv({ projectId: id }),
     })
 
     // Parent closes its copy of the fd; child holds it open
@@ -277,6 +319,9 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
 
     const args = mode === 'all' ? ['scripts/run-tickets.sh', '--all'] : ['scripts/run-tickets.sh']
     try {
+      // Deliberately NOT injected with project secrets (unlike the dev server above):
+      // coding/QA agents get a bigger blast radius from runtime secrets (e.g. a prod
+      // Mongo URI in an agent's env), so the runner inherits only the API's own env.
       const child = spawn('bash', args, {
         cwd: dir,
         stdio: 'ignore',

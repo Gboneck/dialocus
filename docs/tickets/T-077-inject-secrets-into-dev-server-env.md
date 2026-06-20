@@ -106,4 +106,24 @@ ticket-runner exclusion rationale.
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+Added `resolveLaunchEnv({ projectId })` to `packages/api/src/routes/server.ts` and
+swapped the dev-server `spawn`'s `env: { ...process.env }` for
+`env: await resolveLaunchEnv({ projectId: id })`. The helper reads the project's
+secrets store, resolves the `local` environment (`resolveEnvironment({ store, env:
+'local' })`), and returns `{ ...process.env, ...resolved }` so project secrets win on
+key collisions while non-secret keys (PATH/HOME/…) pass through. A `SecretsLockedError`
+is caught and degrades to `{ ...process.env }`; an empty/absent store resolves to `{}`
+and degrades the same way. Both paths log a greppable, values-redacted `INFO:` line
+(`injected N project secrets` / `secrets locked; launched with process env only`). The
+store reader is an injectable parameter (`readStore = readSecretsStore`) purely for
+unit-testing the locked path on a host that has a real key — mirrors `gh = runGh` in
+`routes/secrets.ts`. The ticket-runner spawn was left as-is with a one-line comment
+documenting the deliberate exclusion (agents get a bigger blast radius from runtime
+secrets). No `.env` file is written.
+
+**Files changed:** `packages/api/src/routes/server.ts` (helper + spawn env + runner
+comment), `packages/api/src/routes/server.test.ts` (3 `resolveLaunchEnv` tests — merge
+precedence over real Mongo, absent-store degrade, locked-store fallback), PRODUCT.md,
+PRODUCT_ZOOMED.md, ENGINEERING.md, ENGINEERING_ZOOMED.md.
+
+`tsc --noEmit` clean; 84/84 api tests pass.

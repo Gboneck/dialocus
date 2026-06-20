@@ -249,6 +249,16 @@ App is running. Combined dev server logs (frontend and backend output interleave
 ```
 This fires on every message while the server is running (not just the first turn), since the log path is looked up fresh from `devServerLogPaths` in the chat route on each request.
 
+### Secrets injection at launch (T-077)
+
+The dev server is spawned with `env: await resolveLaunchEnv({ projectId: id })` (exported from `server.ts`) instead of the bare `{ ...process.env }`. `resolveLaunchEnv` reads the project's secrets store and resolves the **`local`** environment (`resolveEnvironment({ store, env: 'local' })` — shared overlaid with `byEnvironment.local`, the set T-076 capture lands values in), then returns `{ ...process.env, ...resolved }`. **Merge precedence:** project secrets are spread last, so on a key collision the project value wins over the API's own env, while non-secret keys the child needs (`PATH`, `HOME`, …) still pass through. No `.env` file is ever written — the values reach the process purely through its environment.
+
+**Vite `VITE_*` behavior:** Vite exposes `VITE_`-prefixed keys present in the dev server process's `process.env`, so any injected `VITE_*` secret reaches the frontend at runtime — no extra wiring.
+
+**Locked / empty fallback (never blocks launch):** a locked host (no key) makes `readSecretsStore` throw `SecretsLockedError`; `resolveLaunchEnv` catches it and returns `{ ...process.env }`. A project with no secrets doc yields a fresh store → `resolveEnvironment` → `{}`, which naturally degrades to the same merge. Both paths log a greppable, **values-never-logged** `INFO:` line (`injected N project secrets` / `secrets locked; launched with process env only`). `readStore` is an injectable parameter (default `readSecretsStore`) only so the locked path is unit-testable on a host that has a real key — mirrors `gh = runGh` in `routes/secrets.ts`.
+
+**Ticket-runner exclusion (deliberate):** the ticket runner (`POST /tickets/run` → `spawn('bash', ['scripts/run-tickets.sh'], …)`) is intentionally **not** given the project's runtime secrets — a coding/QA agent with, say, the prod `MONGO_URI` in its env is a larger blast radius than a dev server. It inherits only the API's own env; a one-line comment at the spawn marks this as a choice, not an oversight.
+
 ## File Attachments
 
 **Storage path:** `<projectDir>/.dialocus/uploads/<threadId>/<uuid>-<originalFilename>`
