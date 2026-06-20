@@ -20,6 +20,7 @@ import type { SecretsStore } from '../secrets-store.js'
 import { isSecretsKeyConfigured, secretsKeySource } from '../secrets-crypto.js'
 import { readKeyFile, writeKeyFile } from '../secrets-key-file.js'
 import { migrateLocalSecretsToDb } from '../secrets-migrate.js'
+import { parseDotEnv } from '../dotenv-parse.js'
 
 // A freshly generated key is 32 random bytes (AES-256 worth of entropy), base64
 // for a copy-pasteable string. Pasted keys must clear a sane floor so a typo or
@@ -98,20 +99,6 @@ function runGh({
 // prod is the deploy target — required-but-missing, push, and reconcile are all
 // computed against the prod environment's resolved set.
 const DEPLOY_ENV = 'prod'
-
-// A .env file is `KEY=value` lines; blanks and `#` comments are ignored and the
-// split is on the FIRST `=` so values may themselves contain `=`.
-function parseDotEnv(content: string): Record<string, string> {
-  const parsed: Record<string, string> = {}
-  for (const line of content.split('\n')) {
-    const trimmed = line.trim()
-    if (!trimmed || trimmed.startsWith('#')) continue
-    const eq = trimmed.indexOf('=')
-    if (eq === -1) continue
-    parsed[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1)
-  }
-  return parsed
-}
 
 // Push prod's resolved secret values to GitHub Actions via `gh secret set`
 // (values via stdin, never argv). Optional `keys` selects a subset. Exported so

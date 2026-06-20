@@ -73,3 +73,6 @@
 ✅ T-073-voice-input-transcription.md
 ✅ T-074-secrets-key-from-ui.md
 ✅ T-075-guard-completed-tickets-in-prompt.md
+T-076-capture-local-env-into-secrets-db.md
+T-077-inject-secrets-into-dev-server-env.md
+T-078-set-up-this-machine-clone-install.md
