@@ -6,6 +6,7 @@ import { MessageFeed } from './message-feed.js'
 import { Composer } from './composer.js'
 import { useState, useCallback, useEffect } from 'react'
 import { useThreadChat } from '../hooks/useThreadChat.js'
+import { useTurnNotification } from '../hooks/use-turn-notification.js'
 
 export function MessagePanel() {
   const params = useParams({ strict: false }) as { projectId: string; threadId: string }
@@ -82,15 +83,27 @@ export function MessagePanel() {
     queryClient.invalidateQueries({ queryKey: ['thread', params.threadId] })
   }, [queryClient, params.threadId])
 
+  const { ensurePermission, notifyIfBackgrounded } = useTurnNotification()
+
   const onError = useCallback((error: string) => {
     setStreamError(error)
-  }, [])
+    notifyIfBackgrounded({
+      title: 'Dialocus',
+      body: `"${thread?.title ?? 'Thread'}" — finished with an error`,
+      tag: params.threadId,
+    })
+  }, [notifyIfBackgrounded, thread?.title, params.threadId])
 
   const onDone = useCallback(() => {
     setStreamingContent('')
     setToolActivity(null)
     queryClient.invalidateQueries({ queryKey: ['thread', params.threadId] })
-  }, [queryClient, params.threadId])
+    notifyIfBackgrounded({
+      title: 'Dialocus',
+      body: `"${thread?.title ?? 'Thread'}" — response ready`,
+      tag: params.threadId,
+    })
+  }, [queryClient, params.threadId, notifyIfBackgrounded, thread?.title])
 
   const { sendMessage, stopTurn, status: chatStatus } = useThreadChat(params.threadId, {
     onChunk,
@@ -117,6 +130,8 @@ export function MessagePanel() {
   }
 
   const handleSend = (content: string, attachments: Attachment[]) => {
+    // This is a genuine user gesture — request notification permission once.
+    ensurePermission()
     setStreamingContent('')
     setStreamError(null)
     setToolActivity(null)

@@ -115,4 +115,19 @@ nuance warrants the long form (why `requestPermission` is on send, not mount).
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+- **New hook `packages/app/src/hooks/use-turn-notification.ts`** — encapsulates all
+  Notifications-API logic. `ensurePermission()` calls `Notification.requestPermission()`
+  only when `Notification.permission === 'default'` (never re-prompts granted/denied).
+  `notifyIfBackgrounded({ title, body, tag })` constructs `new Notification(...)` with
+  `icon: '/pwa-192x192.png'` and the click-to-focus handler, but no-ops unless
+  permission is `granted` **and** `document.hidden`. Feature-detected: every method is a
+  safe no-op when `'Notification'` isn't in `window`. Holds no render state, so no refs.
+- **`packages/app/src/components/message-panel.tsx`** — calls `ensurePermission()` from
+  `handleSend` (the user gesture), and `notifyIfBackgrounded(...)` from `onDone`
+  (`"<title>" — response ready`) and `onError` (`"<title>" — finished with an error`),
+  both tagged with `params.threadId`. Title falls back to `'Thread'` when unset.
+- **Docs:** PRODUCT.md "What's Built", a new "Turn-Complete Notifications" section in
+  PRODUCT_ZOOMED.md, and an ENGINEERING.md bullet. ENGINEERING_ZOOMED.md left untouched
+  (the gesture-timing nuance is captured in PRODUCT_ZOOMED).
+
+`tsc --noEmit` and `pnpm --filter @dialocus/app build` both clean.

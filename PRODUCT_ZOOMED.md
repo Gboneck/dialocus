@@ -278,6 +278,19 @@ A mic button in the composer dictates a message instead of typing it. The behavi
 
 ---
 
+## Turn-Complete Notifications
+
+When a turn finishes while the tab/PWA is backgrounded, an OS notification fires so the user can send a message and walk away (the phone-on-the-desk workflow). The behavior contract:
+
+- **Backgrounded-only:** the notification fires only when `document.hidden` is true. With the tab focused the on-screen status dot already shows completion, so a notification would be redundant noise.
+- **Permission requested once, on a user gesture:** `Notification.requestPermission()` is called from the send handler (a genuine gesture — mount-time requests are unreliable/blocked) and **only** when permission is still `default`. A `granted` or `denied` user is never re-prompted (the browser remembers a denial; nagging is a bug).
+- **`tag = threadId` dedupe:** the notification is tagged with the threadId, so a second completed turn in the same thread replaces the earlier notification rather than stacking.
+- **Click focuses the app:** clicking the notification calls `window.focus()` and closes it.
+- **Feature-detected:** if the browser lacks the Notification API (older/embedded webviews) every path is a safe no-op.
+- **Explicit non-goal — no closed-app delivery:** this is a foreground `new Notification()` from the running page, **not** the Push API. It does not require VAPID keys, a service-worker push handler, or any backend change, and does **not** notify when the app is fully closed (the on-device server is required to do anything anyway).
+
+---
+
 ## What's Not Built
 
 - Context library (attachments, search, per-message context)
