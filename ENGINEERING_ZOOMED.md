@@ -269,6 +269,18 @@ The user has attached the following file(s). Use the Read tool to read them befo
 
 **Frontend upload flow:** Composer handles three input methods — paperclip button (file input), drag-and-drop on the outer container, clipboard paste (images only). Each accepted file is immediately uploaded via `chatApi.upload(threadId, file)`. Pending chips are rendered above the textarea while uploading (with a Loader2 spinner). On send, resolved attachments are passed to `onSend` and cleared.
 
+## Voice Input / Transcription
+
+The app's **first direct third-party AI API call** — every other AI interaction spawns the `claude` CLI. `POST /api/transcribe` (`routes/transcribe.ts`) is stateless: no threadId, no DB, no disk; audio streams browser → route → OpenAI and is discarded.
+
+**Multipart → `FormData`/`Blob` forwarding (Node globals):** the route receives the clip via the same `@fastify/multipart` `req.file()` pattern as the upload route, reads it with `data.toBuffer()`, then re-packages it for OpenAI using the *global* `FormData`/`Blob`/`fetch` (Node 22) — no `openai` SDK, no new dependency. The buffer is wrapped as `new Blob([new Uint8Array(buf)], { type: data.mimetype })` (the `Uint8Array` hop satisfies the `BlobPart` type — a raw Node `Buffer` isn't assignable) with a filename derived from the mime type (`audio.webm`/`audio.mp4`), since OpenAI infers the format from the extension.
+
+**Locked when unset:** `OPENAI_API_KEY` is read at request time and checked **before** `req.file()`, so an unset key short-circuits to a 400 without touching the body (mirrors the Secrets lock). A non-2xx from OpenAI is logged server-side and returned to the client as a generic `502 { error: 'Transcription failed' }` — the raw OpenAI body never leaks.
+
+**Model constant:** `TRANSCRIBE_MODEL = 'gpt-4o-mini-transcribe'` lives in one named const at the top of `transcribe.ts` (swap to `gpt-4o-transcribe` for accuracy), next to a `// REVISIT:` note pointing at OpenAI's streaming GPT-Realtime-Whisper as the future live-dictation upgrade path. The 25 MB cap (`MAX_AUDIO_BYTES`) is enforced before forwarding.
+
+**Frontend (`use-voice-recorder` hook):** owns the imperative media lifecycle. The `MediaRecorder`, the `MediaStream`, and the chunk buffer are **refs, not state** — they're imperative browser objects whose identity must survive re-renders and must not trigger one when they change mid-recording (per FRONTEND.md, each ref is commented with why). Only the ephemeral `status` (`idle`/`recording`/`transcribing`) and `error` are React state. `stop()` waits for the recorder's `onstop` to flush the final chunk, stops the stream tracks (so the OS mic indicator turns off), POSTs via `chatApi.transcribe`, and resolves with the text. **Secure-context detection:** before `getUserMedia`, the hook checks `navigator.mediaDevices?.getUserMedia` — undefined over plain-HTTP Tailscale — and sets a clear error instead of throwing. The composer's mic button toggles start/stop, appends the resolved transcript, and refocuses the textarea.
+
 ## Summarization Utility
 
 `summarizeMessages(messages, cwd)` is a one-shot, non-streaming Claude call. It formats messages as `User:/Assistant:` text blocks, spawns `claude` CLI with `--model sonnet`, `-p <prompt>`, `--output-format stream-json`, `--verbose`, `--permission-mode bypassPermissions`, `--allowedTools Read`. It collects the full text output using the same event parsing pattern as `handleStreamEvent` (extracting text from `assistant` events with non-partial content blocks). Returns the collected text string. Throws on empty output or spawn error.

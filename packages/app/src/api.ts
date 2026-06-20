@@ -255,6 +255,19 @@ export const chatApi = {
     }
     return res.json()
   },
+  // Stateless: send the recorded clip, get its transcript back. No threadId —
+  // transcription never touches the thread (see routes/transcribe.ts).
+  transcribe: async (blob: Blob, mimeType: string): Promise<string> => {
+    const form = new FormData()
+    form.append('audio', blob, mimeType.includes('mp4') ? 'audio.mp4' : 'audio.webm')
+    const res = await fetch(`${BASE}/transcribe`, { method: 'POST', body: form })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }))
+      throw new Error(err.error ?? `HTTP ${res.status}`)
+    }
+    const { text } = await res.json()
+    return text
+  },
 }
 
 // Global Config

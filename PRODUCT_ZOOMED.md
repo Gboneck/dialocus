@@ -258,6 +258,19 @@ An opt-in, per-project engine (`nextStepsEnabled` on the project) that turns a p
 
 ---
 
+## Voice Input (Composer Dictation)
+
+A mic button in the composer dictates a message instead of typing it. The behavior contract:
+
+- **Manual start/stop:** tap to start recording, tap again to stop and transcribe. No silence/VAD auto-stop (a possible later enhancement).
+- **Append, never replace:** the transcript is appended to whatever is already in the textarea (space-joined if non-empty); the textarea keeps focus for editing.
+- **Never auto-sends:** dictation only populates the textarea — the user still presses Enter/Send. Because of this it's allowed even while a Claude response is streaming (unlike the attach button).
+- **Audio is never persisted:** the clip streams browser → `/api/transcribe` → OpenAI and is never written to disk or Mongo. No threadId is involved — transcription is stateless.
+- **Self-locks without the key:** when `OPENAI_API_KEY` is unset the route returns a 400 "Transcription not configured" and the button surfaces it as an inline error; the rest of the app is unaffected.
+- **Secure-context limitation:** `getUserMedia` only works in a secure context. It works on `localhost`/HTTPS but **not** over a plain-HTTP Tailscale IP, where the browser leaves `navigator.mediaDevices` undefined — the hook detects this and shows "Microphone needs HTTPS or localhost" rather than crashing.
+
+---
+
 ## What's Not Built
 
 - Context library (attachments, search, per-message context)

@@ -1,7 +1,8 @@
 import { useState, useRef, useCallback } from 'react'
-import { Layers, Loader2, Paperclip, X } from 'lucide-react'
+import { Layers, Loader2, Mic, Paperclip, Square, X } from 'lucide-react'
 import type { Attachment } from '@dialocus/shared'
 import { chatApi } from '../api.js'
+import { useVoiceRecorder } from '../hooks/use-voice-recorder.js'
 
 function shortId(): string {
   return Math.random().toString(36).slice(2, 9)
@@ -34,6 +35,7 @@ export function Composer({ threadId, onSend, onStop, onCompress, disabled, isStr
   const [isDragging, setIsDragging] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const recorder = useVoiceRecorder()
 
   const isUploading = pendingAttachments.some((a) => a.uploading)
   const canSend = !disabled && !isUploading
@@ -71,6 +73,21 @@ export function Composer({ threadId, onSend, onStop, onCompress, disabled, isStr
     setText('')
     setPendingAttachments([])
   }, [text, canSend, pendingAttachments, onSend])
+
+  // Toggle dictation: tap to record, tap again to stop + transcribe. The
+  // transcript is appended (never replaces) to whatever's already typed, and the
+  // textarea keeps focus so the user can edit before sending. Never auto-sends.
+  const handleMicClick = useCallback(async () => {
+    if (recorder.status === 'recording') {
+      const transcript = await recorder.stop()
+      if (transcript) {
+        setText((prev) => (prev ? `${prev} ${transcript}` : transcript))
+      }
+      textareaRef.current?.focus()
+    } else {
+      await recorder.start()
+    }
+  }, [recorder])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -137,6 +154,9 @@ export function Composer({ threadId, onSend, onStop, onCompress, disabled, isStr
           ))}
         </div>
       )}
+      {recorder.error && (
+        <p className="text-xs text-red-400">{recorder.error}</p>
+      )}
       <div className="flex items-end gap-2">
         <input
           ref={fileInputRef}
@@ -167,6 +187,26 @@ export function Composer({ threadId, onSend, onStop, onCompress, disabled, isStr
               ■
             </button>
           )}
+          <button
+            onClick={handleMicClick}
+            disabled={recorder.status === 'transcribing'}
+            className={`hover:text-white disabled:cursor-not-allowed rounded w-11 h-11 md:w-8 md:h-8 flex items-center justify-center ${
+              recorder.status === 'recording' ? 'text-red-500' : 'text-gray-400'
+            }`}
+            title={
+              recorder.status === 'recording'
+                ? 'Stop recording'
+                : recorder.status === 'transcribing'
+                ? 'Transcribing...'
+                : 'Dictate message'
+            }
+          >
+            {recorder.status === 'transcribing'
+              ? <Loader2 className="w-4 h-4 animate-spin" />
+              : recorder.status === 'recording'
+              ? <Square className="w-4 h-4 animate-pulse" />
+              : <Mic className="w-4 h-4" />}
+          </button>
           <button
             onClick={() => fileInputRef.current?.click()}
             disabled={isStreaming}
