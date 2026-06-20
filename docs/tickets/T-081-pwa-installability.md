@@ -113,4 +113,38 @@ proxied backend, and must run under Vite dev."
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+Made Dialocus installable as a PWA on the on-device `localhost` setup.
+
+- **`packages/app/vite.config.ts`** — added `VitePWA(...)` to `plugins`:
+  `registerType: 'autoUpdate'`, `devOptions: { enabled: true, type: 'module' }`
+  (required — the app is served by the Vite dev server, not a prod build), the
+  manifest (`Dialocus` / standalone / `start_url: '/'` / dark `#111827` theme +
+  background / three icons incl. a `maskable` entry), and the critical
+  `workbox.navigateFallbackDenylist: [/^\/api/, /^\/events/, /^\/ws/]` with no
+  runtime caching added for those paths, so the proxied backend (REST + SSE) is
+  never served from cache. WebSockets aren't SW-interceptable; SSE/`/api` GETs are,
+  and the denylist keeps them live.
+- **`packages/app/index.html`** — added `<meta name="theme-color" #111827>`, the
+  iOS `apple-mobile-web-app-capable` / `apple-mobile-web-app-status-bar-style`
+  (`black-translucent`) metas, and `<link rel="apple-touch-icon">`. The manifest
+  `<link>` is injected by the plugin (verified in `dist/index.html`).
+- **`packages/app/public/`** (new dir) — `icon.svg` source (rounded-square `#111827`
+  field, single green `#22c55e` "D" monogram drawn as a font-independent vector
+  path) plus the committed rasters generated from it: `pwa-192x192.png`,
+  `pwa-512x512.png`, `maskable-512x512.png` (mark scaled to the centre ~78%
+  safe-zone, full-bleed background), and `apple-touch-icon.png` (180×180). PNGs were
+  generated one-shot via `sharp` in a temp dir — **no** image-processing package was
+  added to the app's deps/devDeps.
+- **`packages/app/package.json`** — added `vite-plugin-pwa` as a `devDependency`
+  (build/dev tooling only, no runtime bundle dependency).
+- **Docs** — `PRODUCT.md` "What's Built" notes the installable PWA + the deliberate
+  no-offline / no-push scope; `ENGINEERING.md` adds a PWA subsystem bullet (plugin,
+  `devOptions.enabled` rationale, backend denylist, icon location). The `*_ZOOMED`
+  files were left as-is (the ticket marked them optional; the main docs capture the
+  sharp edges).
+
+Verified: `pnpm --filter @dialocus/app typecheck` and `build` are clean; the build
+emits `dist/sw.js` (precaches the front-end assets, `denylist:[/^\/api/,/^\/events/,
+/^\/ws/]` present in the SW), `dist/manifest.webmanifest`, and all icons into
+`dist/`. Runtime install / standalone-launch / streaming-with-SW-active checks are
+the QA agent's `## QA Flows`.

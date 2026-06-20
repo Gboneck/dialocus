@@ -78,6 +78,6 @@
 ✅ T-078-set-up-this-machine-clone-install.md
 ✅ T-079-onboard-lexome-faith.md
 ✅ T-080-correct-tailscale-access-model-docs.md
-T-081-pwa-installability.md
+✅ T-081-pwa-installability.md
 T-082-turn-complete-notification.md
 T-083-disallow-askuserquestion-in-headless-claude.md
