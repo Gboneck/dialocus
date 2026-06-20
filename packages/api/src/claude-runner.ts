@@ -24,6 +24,8 @@ When work is identified:
 
 const DEV_FLOW_REMINDER = `[Remember: ALWAYS conduct a dialogue with the user before writing a ticket. The only time to skip dialogue is if explicitly instructed by the user. You spec, you don't implement. Save tickets to docs/tickets/. Never edit a ticket marked ✅ done — new work = new ticket.]`
 
+const NON_INTERACTIVE_NOTE = `[This turn runs non-interactively: there is no channel to answer a mid-turn tool prompt, so do not attempt to call any tool that asks the user a question — such a call cannot be answered and will stall the turn. Asking the user questions is encouraged when you genuinely need a decision (especially before writing a ticket), but ask them as plain text in your reply. The user's next message is their answer, and the conversation continues normally.]`
+
 function formatMessagesAsText(messages: Message[]): string {
   return messages.map((m) => {
     const prefix = m.role === 'user' ? 'User' : 'Assistant'
@@ -52,7 +54,7 @@ function buildClaudeArgs({ message, mode, sessionId, priorMessages, devServerLog
     ? `App is running. Combined dev server logs (frontend and backend output interleaved) are available at ${devServerLogPath}. The file may be large — grep or tail is recommended.\n\n`
     : ''
 
-  const fullPrompt = DEV_FLOW_PREAMBLE + '\n\n' + userPrompt + '\n\n' + attachmentsNote + devServerNote + DEV_FLOW_REMINDER
+  const fullPrompt = DEV_FLOW_PREAMBLE + '\n\n' + userPrompt + '\n\n' + attachmentsNote + devServerNote + DEV_FLOW_REMINDER + '\n\n' + NON_INTERACTIVE_NOTE
 
   const args: string[] = [
     '--model', 'claude-opus-4-8',
@@ -78,6 +80,7 @@ When writing tickets, use docs/tickets/TEMPLATE.md as the base. The ## Doc Chang
 
   args.push('--permission-mode', 'bypassPermissions')
   args.push('--allowedTools', 'Read,Edit,Write,Bash,Glob,Grep')
+  args.push('--disallowedTools', 'AskUserQuestion')
 
   return args
 }
@@ -336,6 +339,7 @@ ${formatted}
     '--verbose',
     '--permission-mode', 'bypassPermissions',
     '--allowedTools', 'Read',
+    '--disallowedTools', 'AskUserQuestion',
   ]
 
   return new Promise<string>((resolve, reject) => {
@@ -505,6 +509,7 @@ Output ONLY a JSON array (no prose, no markdown, no code fences) of exactly ${de
     '--verbose',
     '--permission-mode', 'bypassPermissions',
     '--allowedTools', 'Read,Glob,Grep,Bash',
+    '--disallowedTools', 'AskUserQuestion',
   ]
 
   const text = await collectAssistantText({ args, cwd, label: 'generateProposals' })
@@ -550,6 +555,7 @@ When the ticket file is written and queue.txt is updated, briefly confirm you ar
     '--verbose',
     '--permission-mode', 'bypassPermissions',
     '--allowedTools', 'Read,Edit,Write,Bash,Glob,Grep',
+    '--disallowedTools', 'AskUserQuestion',
   ]
 
   await collectAssistantText({ args, cwd, label: 'draftTicketFromProposal' })

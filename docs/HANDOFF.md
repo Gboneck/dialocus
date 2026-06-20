@@ -2,6 +2,14 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-083: Disallow AskUserQuestion in all headless Claude invocations
+**Date:** 2026-06-20
+**Built:** Every `claude` process we spawn runs headless, so the built-in `AskUserQuestion` tool is unanswerable — a call to it stalls the turn. `--allowedTools` does NOT prevent this (it's a permission allowlist, not the tool roster; `bypassPermissions` makes built-ins runnable). Fix: every spawn now passes `--disallowedTools AskUserQuestion`. Eight spawn sites total — the four arg builders in `claude-runner.ts` (`buildClaudeArgs`, `summarizeMessages`, `generateProposals`, `draftTicketFromProposal`) and the four `claude` invocations in `run-tickets.sh` (coding, coding retry, QA, handoff recovery). The chat agent additionally gets a new `NON_INTERACTIVE_NOTE` appended to its prompt telling it to surface clarifying questions as plain text instead of via a tool call.
+**Files changed:** `packages/api/src/claude-runner.ts` (new `NON_INTERACTIVE_NOTE` const + appended to `fullPrompt`; `--disallowedTools` at four arg builders), `scripts/run-tickets.sh` (four invocations); docs `ENGINEERING.md` (new bullet), `ENGINEERING_ZOOMED.md` (chat-flow step 3 + new "Non-Interactive Constraint" subsection), `PRODUCT_ZOOMED.md` (Thread Modes note); ticket `## Changes`, `docs/tickets/queue.txt` (✅), this entry.
+**Patterns/decisions:** Change is purely additive — `--allowedTools` lists were left exactly as-is. The prompt note goes only on the chat agent (shared `fullPrompt`, so both tech-lead and product-design modes get it) — the three one-shot utilities and the ticket-runner agents have no human in the loop, so disabling the tool is the whole fix for them. PRODUCT.md was intentionally skipped (reliability fix, not a new workflow).
+**Gotchas:** `run-tickets.sh` is the canonical script copied into managed projects at runtime; this ticket edits only dialocus's copy. Syncing the change to other projects is out of scope (historically its own `sync-run-tickets-*` ticket). `--disallowedTools` works with both `--print` and `--output-format stream-json`. `tsc --noEmit` passes clean. The QA flow (underspecified request → clarifying questions as a normal turn, no hang) is the QA agent's job, not verified here.
+---
+
 ## T-082: Notify when a turn finishes while the tab is backgrounded
 **Date:** 2026-06-20
 **Built:** Dialocus now raises an OS notification when Claude's turn finishes while the tab/PWA is backgrounded, so Neal can send a message and walk away (the phone-on-the-desk workflow). Implemented at the **backgrounded-tab** tier only — a foreground `new Notification()` fired from the running page; no Push API, no VAPID, no service-worker push handler, no backend change. New hook `use-turn-notification.ts` owns all Notifications-API logic; `message-panel.tsx` requests permission once on the first send and fires the notification from the chat's `onDone`/`onError`.

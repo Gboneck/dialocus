@@ -20,6 +20,7 @@ The core loop: **User sends a message → API stores it → spawns `claude` CLI 
    - `--resume <sessionId>` continues an existing Claude session (if the thread has one)
    - Mode determines tool access (see Modes below)
    - `--append-system-prompt` injects a mode-specific instruction
+   - `--disallowedTools AskUserQuestion` is always set (see Non-Interactive Constraint below)
 
 4. **Stream parsing.** Claude CLI emits JSON events on stdout. The API parses them line by line:
    - `content_block_delta` → extract `delta.text`, forward as `assistant-chunk` SSE event (this is the primary streaming source)
@@ -51,6 +52,14 @@ Thread mode is set at creation time and determines Claude's capabilities:
 | `product-design` | (default) | Read, Glob, Grep, Bash | "You have read-only access. Produce specs and analysis — do not write code." |
 
 Engineer mode gives Claude full write access. Product-design mode restricts to read-only tools — useful for spec writing and analysis without risk of code changes.
+
+### Non-Interactive Constraint (T-083)
+
+Every `claude` process the system spawns runs headless (`-p`/`--print`, single prompt, no streaming-input channel), so the built-in `AskUserQuestion` tool is **unanswerable** — if an agent calls it, the turn stalls or resolves to nothing instead of producing usable output. `--allowedTools` does NOT prevent this: it is a permission allowlist (what runs without prompting), not the tool roster, and `bypassPermissions` makes built-in tools runnable. The only reliable fix is to explicitly disallow the tool.
+
+So **every** spawn passes `--disallowedTools AskUserQuestion` — the four arg builders in `claude-runner.ts` (`buildClaudeArgs`, `summarizeMessages`, `generateProposals`, `draftTicketFromProposal`) and all four `claude` invocations in `run-tickets.sh` (coding, coding retry, QA, handoff recovery). This is purely additive — the `--allowedTools` lists are untouched.
+
+The chat agent (and only the chat agent) additionally gets `NON_INTERACTIVE_NOTE` appended to `fullPrompt` (alongside `DEV_FLOW_REMINDER`, so it applies in both tech-lead and product-design modes): it tells the agent this turn is non-interactive, that it must not call a tool that asks the user a question, but that asking clarifying questions **as plain text** is welcome (the user's next chat message is the answer; the session continues via `--resume`). The one-shot utilities (`summarizeMessages`, `generateProposals`, `draftTicketFromProposal`) and the ticket-runner agents get no such note — they have no human in the loop, so disabling the tool is the whole fix.
 
 ---
 

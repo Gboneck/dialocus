@@ -112,4 +112,33 @@ flags, say so and skip.
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Code:**
+- `packages/api/src/claude-runner.ts` — added `--disallowedTools AskUserQuestion`
+  to all four arg builders (`buildClaudeArgs`, `summarizeMessages`,
+  `generateProposals`, `draftTicketFromProposal`), placed adjacent to the existing
+  `--allowedTools`/`--permission-mode` flags. `--allowedTools` lists are untouched.
+  Added a module-level `NON_INTERACTIVE_NOTE` constant appended to the chat agent's
+  `fullPrompt` (alongside `DEV_FLOW_REMINDER`, so it applies in both tech-lead and
+  product-design modes). The note tells the agent the turn is non-interactive,
+  it must not call any tool that asks the user a question, but clarifying questions
+  as plain text are welcome (the user's next message is the answer). The note is NOT
+  added to the three one-shot utilities — disabling the tool is sufficient for them.
+- `scripts/run-tickets.sh` — added `--disallowedTools AskUserQuestion` to all four
+  `claude` invocations (coding agent, coding retry, QA agent, handoff recovery),
+  next to each line's `--permission-mode bypassPermissions`. No prompt-note changes
+  (no human in the loop). Per the ticket, syncing this to managed projects is out of
+  scope (a future sync-run-tickets-* ticket).
+
+**Docs:**
+- `ENGINEERING.md` — added a "Non-interactive agents (T-083)" bullet under Key
+  Subsystems (the docs do describe agent invocation, so the constraint was added).
+- `ENGINEERING_ZOOMED.md` — added the flag to the chat-flow spawn list (step 3) and
+  a new "Non-Interactive Constraint (T-083)" subsection after the Modes table
+  explaining why `--allowedTools` doesn't block built-ins, that all eight spawn
+  sites disallow the tool, and that only the chat agent gets the prompt note.
+- `PRODUCT_ZOOMED.md` — added a note under Thread Modes that clarifying questions
+  arrive as plain chat (never an interactive prompt), so the dialogue-first
+  workflow doesn't stall on ambiguity.
+- `PRODUCT.md` — intentionally skipped: this is a behavior-reliability fix, not a
+  new product workflow/feature; the user-visible behavior (agent asks questions in
+  chat) was already the intended behavior, now made reliable.

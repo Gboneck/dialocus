@@ -20,6 +20,8 @@ Each thread locks into a mode at creation. Mode determines what Claude can do:
 
 Mode cannot be changed after thread creation. This is intentional — it's a safety boundary.
 
+**Clarifying questions are plain chat, never an interactive prompt (T-083).** Every chat turn runs headless, so the agent has no channel to ask a mid-turn interactive question — the built-in `AskUserQuestion` tool is disabled on every spawn precisely because a call to it would stall the turn with no way to answer. The dialogue-first workflow still works as intended: when the agent needs a decision (especially before writing a ticket), it asks in its normal streamed reply, and the user's next message is the answer. A deliberately underspecified request gets clarifying questions back as a normal message, not a hung turn.
+
 ---
 
 ## Session Lifecycle
