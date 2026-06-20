@@ -1,10 +1,11 @@
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { spawn } from 'child_process'
+import { randomBytes } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
-import { DeployManifestSchema } from '@dialocus/shared'
+import { DeployManifestSchema, SetSecretsKeySchema } from '@dialocus/shared'
 import type { DeployManifest } from '@dialocus/shared'
 import { getDb } from '../db.js'
 import { resolveProjectDir } from '../project-paths.js'
@@ -16,14 +17,22 @@ import {
   keyScope,
 } from '../secrets-store.js'
 import type { SecretsStore } from '../secrets-store.js'
-import { isSecretsKeyConfigured } from '../secrets-crypto.js'
+import { isSecretsKeyConfigured, secretsKeySource } from '../secrets-crypto.js'
+import { readKeyFile, writeKeyFile } from '../secrets-key-file.js'
+import { migrateLocalSecretsToDb } from '../secrets-migrate.js'
+
+// A freshly generated key is 32 random bytes (AES-256 worth of entropy), base64
+// for a copy-pasteable string. Pasted keys must clear a sane floor so a typo or
+// empty paste can't silently "configure" an unrecoverable store.
+const GENERATED_KEY_BYTES = 32
+const MIN_KEY_LENGTH = 16
 
 // Every secrets endpoint needs the encryption key to read/write values (T-072).
 // When it's unset the feature is locked: reply 400 with an actionable message
 // instead of letting the store throw a 500. Returns true once it has replied.
 function locked(reply: FastifyReply): boolean {
   if (isSecretsKeyConfigured()) return false
-  reply.code(400).send({ error: 'Secrets locked: set DIALOCUS_SECRETS_KEY' })
+  reply.code(400).send({ error: 'Secrets locked: no encryption key set on this machine' })
   return true
 }
 
@@ -141,6 +150,68 @@ export async function pushSecretsToGithub({
 }
 
 export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
+  // ── Host-level encryption KEY management (T-074) ──────────────────────────
+  // These configure the AES master key that unlocks every project's secrets.
+  // They're host-scoped, not project-scoped, but colocated here (same concept).
+  // The `locked()` guard does NOT apply — their whole job is to inspect/set the
+  // key. Acknowledged tradeoff: the key is set/revealed through a no-auth endpoint
+  // and lands in cleartext on disk — acceptable for this single-user, local,
+  // Tailscale-only app, matching the existing `.env` posture.
+
+  // Whether this host can decrypt secrets and where the key comes from. Never
+  // returns the value. Global Settings reads this instead of inferring lock state
+  // from a 400 on the per-project list call.
+  app.get('/api/secrets/key-status', async () => {
+    return { configured: isSecretsKeyConfigured(), source: secretsKeySource() }
+  })
+
+  // Reveal the active key so it can be copied to another machine — same risk class
+  // as the per-secret reveal endpoints.
+  app.get('/api/secrets/key', async (req, reply) => {
+    const source = secretsKeySource()
+    if (source === null) return reply.code(400).send({ error: 'Secrets locked: no encryption key set on this machine' })
+    const key = source === 'env' ? process.env.DIALOCUS_SECRETS_KEY! : readKeyFile()!
+    return { key, source }
+  })
+
+  // Set the key from the UI: generate one (first-time setup) or paste an existing
+  // one (unlock a second machine with the first's key). Additive only — refuses
+  // when a key is already active (rotation would orphan all existing ciphertext;
+  // change it by deleting the file yourself). On success, migrate any legacy local
+  // secrets into the encrypted DB immediately so they're usable without a restart.
+  app.post('/api/secrets/key', async (req, reply) => {
+    if (process.env.DIALOCUS_SECRETS_KEY) {
+      return reply.code(409).send({
+        error: 'The encryption key is managed by DIALOCUS_SECRETS_KEY on this host — unset the env var to manage it from the UI',
+      })
+    }
+    if (readKeyFile()) {
+      return reply.code(409).send({
+        error: 'An encryption key is already set on this machine. Rotation is out of scope — delete ~/.dialocus/secrets-key manually to change it.',
+      })
+    }
+
+    const { generate, key: pasted } = SetSecretsKeySchema.parse(req.body ?? {})
+    let key: string
+    if (generate) {
+      key = randomBytes(GENERATED_KEY_BYTES).toString('base64')
+    } else if (pasted !== undefined) {
+      const trimmed = pasted.trim()
+      if (trimmed.length < MIN_KEY_LENGTH) {
+        return reply.code(400).send({ error: `Key must be at least ${MIN_KEY_LENGTH} characters` })
+      }
+      key = trimmed
+    } else {
+      return reply.code(400).send({ error: 'Provide { generate: true } or a key to set' })
+    }
+
+    writeKeyFile({ key })
+    // The feature is now unlocked — pull legacy ~/.dialocus/projects/*.json secrets
+    // into the encrypted DB now that we can encrypt (mirrors the startup migration).
+    await migrateLocalSecretsToDb()
+    return { source: 'file', key }
+  })
+
   // Structure only — environments, every key with its scope, and the manifest's
   // required/optional names. Never returns values; `missingRequired` is a DEPLOY
   // (prod) concept, so it's measured against resolve('prod').

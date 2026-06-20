@@ -6,6 +6,7 @@ import type {
   Deployment,
   BootstrapParams, BootstrapRun, ManualSecrets, BootstrapStepKey,
   Proposal,
+  SecretsKeyStatus, SecretsKeyValue, SetSecretsKeyInput,
 } from '@dialocus/shared'
 
 const BASE = '/api'
@@ -164,6 +165,19 @@ export const secretsApi = {
     }),
   reconcile: (id: string) =>
     fetchJSON<SecretsReconcile>(`${BASE}/projects/${id}/secrets/reconcile`),
+}
+
+// Host-level secrets ENCRYPTION KEY (T-074) — the AES master key that unlocks
+// every project's secrets, set from Global Settings. Distinct from the per-project
+// `secretsApi` above (which manages secret values). Key source is the
+// `DIALOCUS_SECRETS_KEY` env var or a per-host `~/.dialocus/secrets-key` file (env
+// wins); `set` is additive (409 if a key is already active) and runs the local→DB
+// migration; `reveal` returns the key so it can be copied to another machine.
+export const secretsKeyApi = {
+  status: () => fetchJSON<SecretsKeyStatus>(`${BASE}/secrets/key-status`),
+  reveal: () => fetchJSON<SecretsKeyValue>(`${BASE}/secrets/key`),
+  set: (input: SetSecretsKeyInput) =>
+    fetchJSON<SecretsKeyValue>(`${BASE}/secrets/key`, { method: 'POST', body: JSON.stringify(input) }),
 }
 
 // Next Steps proposals — agent-generated suggestions stored as markdown files in

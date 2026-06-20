@@ -1,11 +1,16 @@
 import { randomBytes, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto'
+import { readKeyFile } from './secrets-key-file.js'
 
 /**
  * Symmetric encryption for secret VALUES at rest in Mongo (T-072).
  *
- * The key material is a passphrase from `DIALOCUS_SECRETS_KEY` — the SAME secret
- * on every machine, because it decrypts ciphertext that lives in the shared DB.
- * Supplied per host like `MONGODB_URI`; there is no web unlock screen.
+ * The key material is a passphrase that is the SAME secret on every machine,
+ * because it decrypts ciphertext that lives in the shared DB. It comes from one of
+ * two sources, env winning (T-074): `DIALOCUS_SECRETS_KEY` if set, otherwise the
+ * per-host `~/.dialocus/secrets-key` file (settable from the UI — see
+ * secrets-key-file.ts and the `/api/secrets/key*` endpoints). An env-configured
+ * host behaves exactly as it did before; the file just gives a fresh machine a way
+ * to be unlocked without editing a shell.
  *
  * Format: AES-256-GCM with a random 12-byte IV per call. `encryptValue` returns a
  * self-describing `iv:authTag:ciphertext` string (three base64 segments) so a value
@@ -26,13 +31,15 @@ const IV_BYTES = 12 // GCM standard nonce length
 // to a clean 400 "Secrets locked" rather than a 500/stacktrace.
 export class SecretsLockedError extends Error {
   constructor() {
-    super('Secrets locked: DIALOCUS_SECRETS_KEY not set')
+    super('Secrets locked: no encryption key set on this machine')
     this.name = 'SecretsLockedError'
   }
 }
 
 // Cache the derived key per passphrase so scrypt (deliberately slow) runs once,
-// not on every value. Keyed by the passphrase so a changed env var re-derives.
+// not on every value. Keyed by the passphrase string, so a key newly set through
+// the UI derives correctly on the next call with no extra cache work — the new
+// passphrase simply misses this cache once and re-derives.
 let cached: { passphrase: string; key: Buffer } | null = null
 
 function deriveKey(passphrase: string): Buffer {
@@ -43,13 +50,23 @@ function deriveKey(passphrase: string): Buffer {
 }
 
 function passphrase(): string {
-  const value = process.env.DIALOCUS_SECRETS_KEY
-  if (!value) throw new SecretsLockedError()
-  return value
+  const fromEnv = process.env.DIALOCUS_SECRETS_KEY
+  if (fromEnv) return fromEnv
+  const fromFile = readKeyFile()
+  if (fromFile) return fromFile
+  throw new SecretsLockedError()
+}
+
+// Where the active key comes from, env winning — `null` when the feature is locked.
+// Powers the key-status endpoint and the set/reveal precedence checks.
+export function secretsKeySource(): 'env' | 'file' | null {
+  if (process.env.DIALOCUS_SECRETS_KEY) return 'env'
+  if (readKeyFile()) return 'file'
+  return null
 }
 
 export function isSecretsKeyConfigured(): boolean {
-  return Boolean(process.env.DIALOCUS_SECRETS_KEY)
+  return secretsKeySource() !== null
 }
 
 // Fail cleanly before doing any work when the feature is locked. The secrets store

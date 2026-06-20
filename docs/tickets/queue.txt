@@ -70,5 +70,5 @@
 ✅ T-070-per-machine-project-paths.md
 ✅ T-071-clone-project-on-this-machine.md
 ✅ T-072-secrets-encrypted-in-db.md
-T-073-voice-input-transcription.md
+✅ T-073-voice-input-transcription.md
 T-074-secrets-key-from-ui.md

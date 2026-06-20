@@ -158,4 +158,20 @@ why the derived-key cache still works after a runtime set, the 409 guards (activ
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Backend**
+- **`packages/api/src/secrets-key-file.ts`** (new) — the only module touching `~/.dialocus/secrets-key`. `keyFilePath()`, `readKeyFile()` (sync, in-process cached including the absent-file `null` case), `invalidateKeyFileCache()`, `writeKeyFile({ key })` (`mkdir -p`, mode `0600`, then invalidate).
+- **`packages/api/src/secrets-crypto.ts`** — `passphrase()` is now env-or-file (env wins); added `secretsKeySource(): 'env' | 'file' | null`; `isSecretsKeyConfigured()` derives from it. Updated the header comment (no longer "no web unlock screen") and added the note that the per-passphrase derived-key cache works unchanged after a runtime set. `SecretsLockedError` message is now source-agnostic.
+- **`packages/api/src/routes/secrets.ts`** — three host-level endpoints (not behind `locked()`): `GET /api/secrets/key-status` → `{ configured, source }`; `POST /api/secrets/key` (generate `randomBytes(32).base64` or paste; `409` when env-managed or a file key already exists; `400` for `< 16` chars; on success `writeKeyFile` + `await migrateLocalSecretsToDb()` + return `{ source: 'file', key }`); `GET /api/secrets/key` reveal. The `locked()` 400 message is updated to match.
+- **`packages/shared/src/schemas/secrets-key.ts`** (new, exported from `index.ts`) — `SecretsKeyStatus`, `SetSecretsKeyInput`, `SecretsKeyValue`, `SecretsKeySource` Zod schemas/types.
+- **`packages/api/src/routes/secrets-key.test.ts`** (new) — 8 tests over the key file (round-trip, `0600`), `secretsKeySource` precedence, and all three endpoints (status, generate, paste, 409 guards, too-short, reveal). Real Fastify + Mongo, isolated `$HOME` per test.
+
+**Frontend**
+- **`packages/app/src/api.ts`** — new `secretsKeyApi` (`status`/`reveal`/`set`) using the shared types.
+- **`packages/app/src/components/global-settings.tsx`** — new `SecretsEncryptionSection` with three states (env-managed / file-enabled / not-configured-setup), generate + paste controls, reveal, copyable key block with the save-it warning, and invalidation of `secrets-key-status` + per-project `secrets` queries so the lock clears live.
+- **`packages/app/src/components/secrets-settings.tsx`** — the per-project locked panel now points to **Global Settings → Secrets Encryption** via a router `Link` instead of "set the env var and restart."
+
+**Docs** — PRODUCT.md (Secrets paragraph), PRODUCT_ZOOMED.md (Secrets Store contract + the responsive bullet), ENGINEERING.md (Secrets Store subsystem bullet), ENGINEERING_ZOOMED.md (env-var doc, Encryption + new Key file paragraph, Locked feature) all updated for the env-or-file key source.
+
+**Decisions / notes**
+- Set-key validation lives in the route (not the Zod schema) so error messages are clean — the schema is a loose `{ generate?, key? }` shape and the route enforces exactly-one-path + the `≥ 16` floor.
+- No frontend test (the app package still has zero frontend test infra — same constraint noted in T-073). Backend is fully covered; the section's UI flow is in ## QA Flows for the QA agent.

@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { configApi } from '../api.js'
-import type { Tool } from '@dialocus/shared'
+import { configApi, secretsKeyApi } from '../api.js'
+import type { Tool, SetSecretsKeyInput } from '@dialocus/shared'
 
 export function GlobalSettings() {
   return (
@@ -17,6 +17,7 @@ export function GlobalSettings() {
         placeholder="Instructions for creating TEST_SETUP.md in each project..."
       />
       <BootstrapSettingsSection />
+      <SecretsEncryptionSection />
       <ToolsSection />
       <SyncAllSection />
     </div>
@@ -110,6 +111,158 @@ function BootstrapSettingsSection() {
         </button>
         {feedback && <span className="text-sm text-green-400">{feedback}</span>}
       </div>
+    </section>
+  )
+}
+
+// The host's secrets ENCRYPTION KEY (T-074) — the AES master key that unlocks
+// every project's secrets. Three states from key-status: managed by the env var,
+// enabled via the per-host file, or not configured (the setup control).
+function SecretsEncryptionSection() {
+  const queryClient = useQueryClient()
+  const [pastedKey, setPastedKey] = useState('')
+  // The key to display, held in local state only — the server returns it on set or
+  // on demand (reveal); we never cache it. `justSet` gates the save-it warning so
+  // it shows right after creating a key, not on a later reveal.
+  const [shownKey, setShownKey] = useState<string | null>(null)
+  const [justSet, setJustSet] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  const { data: status, isLoading } = useQuery({
+    queryKey: ['secrets-key-status'],
+    queryFn: secretsKeyApi.status,
+  })
+
+  // A newly configured key clears the per-project secrets lock live (FRONTEND.md
+  // feedback rule): invalidate this status and every project's secrets query.
+  function onConfigured() {
+    queryClient.invalidateQueries({ queryKey: ['secrets-key-status'] })
+    queryClient.invalidateQueries({ queryKey: ['secrets'] })
+  }
+
+  const setMutation = useMutation({
+    mutationFn: (input: SetSecretsKeyInput) => secretsKeyApi.set(input),
+    onSuccess: (data) => {
+      setShownKey(data.key)
+      setJustSet(true)
+      setPastedKey('')
+      onConfigured()
+    },
+  })
+
+  const revealMutation = useMutation({
+    mutationFn: secretsKeyApi.reveal,
+    onSuccess: (data) => {
+      setShownKey(data.key)
+      setJustSet(false)
+    },
+  })
+
+  async function copyKey() {
+    if (!shownKey) return
+    await navigator.clipboard.writeText(shownKey)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 1500)
+  }
+
+  const inputClass =
+    'w-full bg-gray-700 border border-gray-600 rounded px-2 py-1.5 text-sm text-white font-mono placeholder-gray-400 focus:outline-none focus:border-blue-500'
+
+  return (
+    <section>
+      <h2 className="text-base font-medium text-white mt-10 mb-1">Secrets Encryption</h2>
+      <p className="text-sm text-gray-400 mb-4">
+        The key that encrypts every project&apos;s secrets in the shared database. The same key is
+        required on every machine that shares this database — generate one here, or paste an existing
+        key to unlock a second machine.
+      </p>
+
+      {isLoading && <p className="text-sm text-gray-500">Loading...</p>}
+
+      {/* Managed by the environment — no set control, reveal still allowed. */}
+      {status?.source === 'env' && (
+        <p className="text-sm text-gray-300">
+          Managed by <code className="font-mono text-gray-200">DIALOCUS_SECRETS_KEY</code> on this host.
+        </p>
+      )}
+
+      {/* Enabled via the per-host file — reveal to copy; no re-set (no rotation). */}
+      {status?.source === 'file' && (
+        <p className="text-sm text-gray-300">Secrets encryption is enabled on this machine.</p>
+      )}
+
+      {/* Not configured — the setup control. Exactly one primary button (Generate). */}
+      {status && status.source === null && (
+        <div className="space-y-4 max-w-md">
+          <button
+            onClick={() => setMutation.mutate({ generate: true })}
+            disabled={setMutation.isPending}
+            className="text-sm bg-blue-600 text-white rounded px-4 py-1.5 hover:bg-blue-500 disabled:opacity-50"
+          >
+            {setMutation.isPending ? 'Setting...' : 'Generate a key'}
+          </button>
+
+          <div className="flex items-center gap-2 text-xs text-gray-500">
+            <span className="h-px flex-1 bg-gray-700" />
+            or paste an existing key
+            <span className="h-px flex-1 bg-gray-700" />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={pastedKey}
+              onChange={(e) => setPastedKey(e.target.value)}
+              placeholder="Paste a key from another machine"
+              className={inputClass}
+            />
+            <button
+              onClick={() => setMutation.mutate({ key: pastedKey })}
+              disabled={setMutation.isPending || pastedKey.trim().length === 0}
+              className="shrink-0 text-sm border border-gray-600 text-gray-300 rounded px-4 py-1.5 hover:bg-gray-700/50 disabled:opacity-50"
+            >
+              Use this key
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Reveal control — available whenever a key is configured. */}
+      {status && status.source !== null && !shownKey && (
+        <button
+          onClick={() => revealMutation.mutate()}
+          disabled={revealMutation.isPending}
+          className="mt-3 text-sm border border-gray-600 text-gray-300 rounded px-4 py-1.5 hover:bg-gray-700/50 disabled:opacity-50"
+        >
+          {revealMutation.isPending ? 'Revealing...' : 'Reveal key'}
+        </button>
+      )}
+
+      {/* The key, shown once for copying — after a successful set or on reveal. */}
+      {shownKey && (
+        <div className="mt-4 max-w-md space-y-2">
+          <div className="flex items-center gap-2">
+            <code className="flex-1 min-w-0 break-all bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm font-mono text-white">
+              {shownKey}
+            </code>
+            <button
+              onClick={copyKey}
+              className="shrink-0 text-sm border border-gray-600 text-gray-300 rounded px-3 py-2 hover:bg-gray-700/50"
+            >
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+          {justSet && (
+            <p className="text-xs text-yellow-300">
+              Save this key. The identical key is required on every machine that shares this database.
+              If you lose it, the encrypted secrets cannot be recovered.
+            </p>
+          )}
+        </div>
+      )}
+
+      {setMutation.isError && <p className="text-sm text-red-400 mt-3">{(setMutation.error as Error).message}</p>}
+      {revealMutation.isError && <p className="text-sm text-red-400 mt-3">{(revealMutation.error as Error).message}</p>}
     </section>
   )
 }

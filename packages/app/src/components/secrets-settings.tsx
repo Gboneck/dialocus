@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { secretsApi } from '../api.js'
 import type { SecretsReconcile, SecretsImportPreview, SecretsPatch } from '../api.js'
 
@@ -196,8 +197,11 @@ export function SecretsSettings({ projectId }: { projectId: string }) {
       <div className="rounded border border-yellow-600/50 bg-yellow-500/10 p-4">
         <p className="text-sm font-medium text-yellow-300">Secrets are locked on this machine</p>
         <p className="text-xs text-yellow-200/70 mt-1">
-          Set <code className="font-mono text-yellow-200">DIALOCUS_SECRETS_KEY</code> and restart the server to
-          read and manage secrets here.
+          The encryption key isn&apos;t set on this machine. Set it in{' '}
+          <Link to="/settings" className="underline hover:text-yellow-100">
+            Global Settings → Secrets Encryption
+          </Link>{' '}
+          to read and manage secrets here.
         </p>
       </div>
     )
