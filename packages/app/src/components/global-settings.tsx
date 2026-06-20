@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { configApi, secretsKeyApi } from '../api.js'
 import type { Tool, SetSecretsKeyInput } from '@dialocus/shared'
+import { SetUpThisMachineSection } from './setup-machine-section.js'
 
 export function GlobalSettings() {
   return (
@@ -17,6 +18,7 @@ export function GlobalSettings() {
         placeholder="Instructions for creating TEST_SETUP.md in each project..."
       />
       <BootstrapSettingsSection />
+      <SetUpThisMachineSection />
       <SecretsEncryptionSection />
       <ToolsSection />
       <SyncAllSection />

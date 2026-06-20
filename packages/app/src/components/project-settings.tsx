@@ -8,6 +8,7 @@ import { SecretsSettings } from './secrets-settings.js'
 import { DeploySettings } from './deploy-settings.js'
 import { NextStepsSettings } from './next-steps-settings.js'
 import { ThisMachineSettings } from './this-machine-settings.js'
+import { PullLatestButton } from './pull-latest-button.js'
 
 type SettingsTab = 'overview' | 'tickets' | 'context' | 'next-steps' | 'secrets' | 'deploy'
 
@@ -264,7 +265,10 @@ export function ProjectSettings() {
   return (
     <div className="flex flex-col h-full">
       <div className="px-6 pt-6">
-        <h2 className="text-lg font-semibold text-white">Project Settings</h2>
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold text-white">Project Settings</h2>
+          <PullLatestButton projectId={params.projectId} />
+        </div>
 
         <div className="flex items-center gap-1 mt-4">
           <button

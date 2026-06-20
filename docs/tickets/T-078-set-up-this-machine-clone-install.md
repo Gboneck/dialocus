@@ -158,4 +158,20 @@ detection, per-location result aggregation, busy-guard), the fan-out orchestrati
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Backend**
+- `packages/api/src/deps-ops.ts` (new) — `installDeps({ dir })` install primitive (sibling of `git-ops.ts`, reuses the `run` helper). Pure, unit-tested helpers: `detectPackageManager` (lockfile → pnpm/yarn/npm), `parseWorkspaceGlobs` (pnpm-workspace.yaml + root `package.json workspaces`), `isCoveredByWorkspace` (glob match). Root install + out-of-workspace subpackage installs; structured `{ ok, locations[] }` (per-location ok/error, never throws).
+- `packages/api/src/deps-ops.test.ts` (new) — 16 tests: PM detection, workspace-glob parsing/coverage, install aggregation (root ok + subpackage fail → partial-failure; covered subpackage not re-installed) against a temp-dir fixture with injected `run`.
+- `packages/api/src/routes/git.ts` — `POST /:id/setup` (clone-if-absent → install) and `POST /:id/install` (existing checkout), sharing the clone/pull `gitBusy` Set so installs can't race a clone.
+
+**Frontend**
+- `packages/app/src/api.ts` — `gitApi.setup`/`gitApi.install` + `SetupResult`/`InstallDepsResult`/`InstallLocationResult` types.
+- `packages/app/src/components/this-machine-settings.tsx` — "Set up on this machine" (clone+install) when absent; "Pull latest" + "Install dependencies" when present; per-location install-result display.
+- `packages/app/src/components/setup-machine.ts` (new) — Zustand store + `useSetUpThisMachine` hook fanning out `gitApi.setup` over all projects with a remote (server data via React Query, per-project progress via Zustand, non-blocking per-project failures).
+- `packages/app/src/components/setup-machine-section.tsx` (new) — global "Set up this machine" button in Global Settings (confirm dialog + per-project progress list).
+- `packages/app/src/components/pull-latest-button.tsx` (new) — dashboard-header "Pull latest" (renders only when a repo is present).
+- `packages/app/src/components/global-settings.tsx` — mounts `SetUpThisMachineSection`.
+- `packages/app/src/components/project-settings.tsx` — `PullLatestButton` in the header.
+
+**Docs** — PRODUCT.md, PRODUCT_ZOOMED.md, ENGINEERING.md, ENGINEERING_ZOOMED.md.
+
+`tsc --noEmit` clean across shared/api/app; api tests 100/100 (was 84, +16).

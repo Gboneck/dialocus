@@ -1,12 +1,15 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { gitApi } from '../api.js'
+import type { InstallDepsResult } from '../api.js'
 
 /**
- * "This machine" — the multi-device setup panel (T-071). When the project's
- * resolved directory is absent on this host it offers Clone (from the stored
- * owner/repo); when present it shows branch + dirty/ahead/behind and offers a
- * non-destructive `--ff-only` Pull. Git's own error message is surfaced verbatim
- * because it's the actionable thing (diverged tree, auth, …).
+ * "This machine" — the multi-device setup panel (T-071, extended T-078). When the
+ * project's resolved directory is absent on this host it offers "Set up on this
+ * machine" = clone (from the stored owner/repo) then install dependencies; when
+ * present it shows branch + dirty/ahead/behind and offers a non-destructive
+ * `--ff-only` Pull plus a re-runnable "Install dependencies". Git's own error and
+ * each install location's stderr are surfaced verbatim because they're the
+ * actionable thing (diverged tree, auth, a subpackage that failed to install).
  */
 export function ThisMachineSettings({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient()
@@ -16,7 +19,7 @@ export function ThisMachineSettings({ projectId }: { projectId: string }) {
     queryFn: () => gitApi.status(projectId),
   })
 
-  // A successful clone/pull changes what the rest of Settings can do (docs,
+  // A successful setup/install/pull changes what the rest of Settings can do (docs,
   // tickets, server all read the now-present directory), so invalidate the project
   // query too — not just our own status.
   const onLocalChange = () => {
@@ -24,8 +27,13 @@ export function ThisMachineSettings({ projectId }: { projectId: string }) {
     queryClient.invalidateQueries({ queryKey: ['project', projectId] })
   }
 
-  const cloneMutation = useMutation({
-    mutationFn: () => gitApi.clone(projectId),
+  const setupMutation = useMutation({
+    mutationFn: () => gitApi.setup(projectId),
+    onSuccess: onLocalChange,
+  })
+
+  const installMutation = useMutation({
+    mutationFn: () => gitApi.install(projectId),
     onSuccess: onLocalChange,
   })
 
@@ -48,25 +56,27 @@ export function ThisMachineSettings({ projectId }: { projectId: string }) {
           machine but is not a git repository.
         </p>
       ) : !status.exists ? (
-        // No checkout on this host → offer to clone from the stored remote.
+        // No checkout on this host → offer to set it up (clone + install).
         <div className="space-y-2">
           <p className="text-sm text-gray-400">This project has no checkout on this machine.</p>
           {status.githubRepo ? (
             <>
               <p className="text-xs text-gray-500">
                 Clone <span className="font-mono text-gray-400">{status.githubRepo}</span> into{' '}
-                <span className="font-mono text-gray-400">{status.resolvedDirectory}</span>.
+                <span className="font-mono text-gray-400">{status.resolvedDirectory}</span> and install its
+                dependencies.
               </p>
               <button
-                onClick={() => cloneMutation.mutate()}
-                disabled={cloneMutation.isPending}
+                onClick={() => setupMutation.mutate()}
+                disabled={setupMutation.isPending}
                 className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
               >
-                {cloneMutation.isPending ? 'Cloning…' : 'Clone'}
+                {setupMutation.isPending ? 'Setting up…' : 'Set up on this machine'}
               </button>
-              {cloneMutation.isError && (
-                <p className="text-sm text-red-400 whitespace-pre-wrap">{(cloneMutation.error as Error).message}</p>
+              {setupMutation.isError && (
+                <p className="text-sm text-red-400 whitespace-pre-wrap">{(setupMutation.error as Error).message}</p>
               )}
+              {setupMutation.isSuccess && <InstallResults install={setupMutation.data.install} />}
             </>
           ) : (
             <p className="text-xs text-gray-500">
@@ -75,7 +85,8 @@ export function ThisMachineSettings({ projectId }: { projectId: string }) {
           )}
         </div>
       ) : (
-        // Checkout present → show state + offer a non-destructive pull.
+        // Checkout present → show state + offer a non-destructive pull and a
+        // re-runnable dependency install.
         <div className="space-y-2">
           <p className="text-sm text-gray-400">
             On branch <span className="font-mono text-gray-200">{status.branch ?? 'unknown'}</span>
@@ -84,19 +95,56 @@ export function ThisMachineSettings({ projectId }: { projectId: string }) {
             {status.ahead ? <span className="text-blue-400"> · {status.ahead} ahead</span> : null}
             {!status.dirty && !status.behind && !status.ahead && <span className="text-green-400"> · up to date</span>}
           </p>
-          <button
-            onClick={() => pullMutation.mutate()}
-            disabled={pullMutation.isPending}
-            className="px-3 py-1.5 text-sm text-gray-300 rounded hover:bg-gray-700 hover:text-white disabled:opacity-50 transition-colors"
-          >
-            {pullMutation.isPending ? 'Pulling…' : 'Pull latest'}
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => pullMutation.mutate()}
+              disabled={pullMutation.isPending}
+              className="px-3 py-1.5 text-sm text-gray-300 rounded hover:bg-gray-700 hover:text-white disabled:opacity-50 transition-colors"
+            >
+              {pullMutation.isPending ? 'Pulling…' : 'Pull latest'}
+            </button>
+            <button
+              onClick={() => installMutation.mutate()}
+              disabled={installMutation.isPending}
+              className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
+            >
+              {installMutation.isPending ? 'Installing…' : 'Install dependencies'}
+            </button>
+          </div>
           {pullMutation.isSuccess && <p className="text-sm text-green-400">Pulled latest</p>}
           {pullMutation.isError && (
             <p className="text-sm text-red-400 whitespace-pre-wrap">{(pullMutation.error as Error).message}</p>
           )}
+          {installMutation.isError && (
+            <p className="text-sm text-red-400 whitespace-pre-wrap">{(installMutation.error as Error).message}</p>
+          )}
+          {installMutation.isSuccess && <InstallResults install={installMutation.data.install} />}
         </div>
       )}
+    </div>
+  )
+}
+
+// Per-location install outcome — a row per install (repo root + any out-of-workspace
+// subpackage) so a partial success (root ok, one subpackage failed) is visible, with
+// the package manager's stderr surfaced verbatim on failure.
+function InstallResults({ install }: { install: InstallDepsResult }) {
+  return (
+    <div className="space-y-1 pt-1">
+      <p className={`text-sm ${install.ok ? 'text-green-400' : 'text-yellow-400'}`}>
+        {install.ok ? 'Dependencies installed' : 'Dependencies installed with errors'}
+      </p>
+      {install.locations.map((location) => (
+        <div key={location.dir} className="text-xs">
+          <span className={location.ok ? 'text-gray-400' : 'text-red-400'}>
+            {location.ok ? '✓' : '✕'} {location.relDir || 'repo root'}{' '}
+            <span className="text-gray-600">({location.packageManager})</span>
+          </span>
+          {!location.ok && location.error && (
+            <pre className="text-red-400 whitespace-pre-wrap mt-0.5">{location.error}</pre>
+          )}
+        </div>
+      ))}
     </div>
   )
 }

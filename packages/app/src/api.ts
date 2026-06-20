@@ -219,10 +219,31 @@ export type GitStatus = {
   resolvedDirectory: string
 }
 
+// Dependency install results (T-078). One location per install attempt; `relDir`
+// is '' for the repo root, else the subpackage path. `error` carries the package
+// manager's stderr on failure so partial success (root ok, one subpackage failed)
+// is visible rather than one opaque boolean.
+export type InstallLocationResult = {
+  relDir: string
+  dir: string
+  packageManager: 'pnpm' | 'yarn' | 'npm'
+  ok: boolean
+  error?: string
+}
+export type InstallDepsResult = { ok: boolean; locations: InstallLocationResult[] }
+
+// "Set up on this machine" result (T-078): the resulting git status plus whether a
+// clone happened (`cloned: false` = was already present) and the install outcome.
+export type SetupResult = GitStatus & { cloned: boolean; install: InstallDepsResult }
+
 export const gitApi = {
   status: (id: string) => fetchJSON<GitStatus>(`${BASE}/projects/${id}/git-status`),
   clone: (id: string) => fetchJSON<GitStatus>(`${BASE}/projects/${id}/clone`, { method: 'POST' }),
   pull: (id: string) => fetchJSON<GitStatus>(`${BASE}/projects/${id}/pull`, { method: 'POST' }),
+  // Clone-if-absent then install dependencies — the one-action machine setup.
+  setup: (id: string) => fetchJSON<SetupResult>(`${BASE}/projects/${id}/setup`, { method: 'POST' }),
+  // Re-runnable dependency install into an existing checkout.
+  install: (id: string) => fetchJSON<SetupResult>(`${BASE}/projects/${id}/install`, { method: 'POST' }),
 }
 
 // Deploy — dialocus only triggers + observes; GitHub Actions does the deploy.
