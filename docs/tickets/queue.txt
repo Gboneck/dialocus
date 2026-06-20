@@ -71,4 +71,5 @@
 ✅ T-071-clone-project-on-this-machine.md
 ✅ T-072-secrets-encrypted-in-db.md
 ✅ T-073-voice-input-transcription.md
-T-074-secrets-key-from-ui.md
+✅ T-074-secrets-key-from-ui.md
+✅ T-075-guard-completed-tickets-in-prompt.md
