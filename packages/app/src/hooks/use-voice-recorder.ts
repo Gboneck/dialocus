@@ -31,9 +31,9 @@ export function useVoiceRecorder(): UseVoiceRecorderResult {
 
   const start = useCallback(async () => {
     setError(null)
-    // getUserMedia only exists in a secure context (localhost or HTTPS). Over a
-    // plain-HTTP Tailscale IP, navigator.mediaDevices is undefined — detect that
-    // and surface a clear message instead of crashing.
+    // getUserMedia only exists in a secure context (localhost or HTTPS). On a
+    // non-secure origin (plain HTTP that isn't localhost), navigator.mediaDevices
+    // is undefined — detect that and surface a clear message instead of crashing.
     if (!navigator.mediaDevices?.getUserMedia) {
       setError('Microphone needs HTTPS or localhost')
       return

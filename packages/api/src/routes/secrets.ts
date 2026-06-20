@@ -143,7 +143,7 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
   // The `locked()` guard does NOT apply — their whole job is to inspect/set the
   // key. Acknowledged tradeoff: the key is set/revealed through a no-auth endpoint
   // and lands in cleartext on disk — acceptable for this single-user, local,
-  // Tailscale-only app, matching the existing `.env` posture.
+  // on-device app, matching the existing `.env` posture.
 
   // Whether this host can decrypt secrets and where the key comes from. Never
   // returns the value. Global Settings reads this instead of inferring lock state
