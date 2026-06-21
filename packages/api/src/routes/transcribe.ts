@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { resolveSelfSecret } from '../self-secrets.js'
 
 // The transcription model. Swap to `gpt-4o-transcribe` for higher accuracy at
 // double the price; `gpt-4o-mini-transcribe` is OpenAI's recommended default and
@@ -29,7 +30,7 @@ function filenameForMime(mimetype: string): string {
 // time so the feature locks/unlocks without a restart.
 export function registerTranscribeRoutes({ app }: { app: FastifyInstance }): void {
   app.post('/api/transcribe', async (req, reply) => {
-    const key = process.env.OPENAI_API_KEY
+    const key = await resolveSelfSecret({ key: 'OPENAI_API_KEY' })
     if (!key) {
       return reply.code(400).send({ error: 'Transcription not configured — set OPENAI_API_KEY' })
     }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import Fastify, { type FastifyInstance } from 'fastify'
 import multipart from '@fastify/multipart'
 import { registerTranscribeRoutes } from './transcribe.js'
+import { connectDb, closeDb } from '../db.js'
 
 // Real Fastify instance (mirror existing route tests) with multipart registered,
 // exactly as index.ts wires it. The OpenAI call is the only thing mocked — we
@@ -10,7 +11,13 @@ import { registerTranscribeRoutes } from './transcribe.js'
 let app: FastifyInstance
 const realFetch = globalThis.fetch
 
+// The route now resolves the key via resolveSelfSecret, whose default self-project
+// lookup hits Mongo. A throwaway empty test DB holds no `dialocus`-slug project, so
+// the lookup returns null and resolution falls through to process.env — exactly the
+// pre-self-secrets behavior these cases assert.
 before(async () => {
+  process.env.MONGODB_DB = 'dialocus_test_transcribe'
+  await connectDb()
   app = Fastify()
   await app.register(multipart)
   registerTranscribeRoutes({ app })
@@ -18,6 +25,7 @@ before(async () => {
 })
 after(async () => {
   await app.close()
+  await closeDb()
 })
 afterEach(() => {
   globalThis.fetch = realFetch
