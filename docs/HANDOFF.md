@@ -2,6 +2,14 @@
 
 *Agent handoff context — most recent entries at top.*
 
+## T-084: Mobile composer — move action buttons below input, enlarge, add Send
+**Date:** 2026-06-20
+**Built:** On mobile (`< md`) the composer's action buttons now sit in a full-width row *below* the textarea instead of a cramped vertical column on its right. Each is a tall (`h-14`) equal-width (`flex-1`) thumb target with an icon stacked over a short text label (Send / Dictate ("Stop" while recording) / Attach / Compress / Stop). A new mobile-only primary **Send** button (filled blue, leftmost) calls the existing `handleSend` — the explicit equivalent of desktop's Enter-to-send, since soft keyboards make Enter unreliable. Desktop (`md`+) is unchanged: the buttons revert to the original 32px icon-only column on the right, no Send button, Enter still sends.
+**Files changed:** `packages/app/src/components/composer.tsx` (import `Send`; new `BUTTON_BASE`/`ICON_SIZE`/`LABEL_CLASS` consts; responsive containers + buttons + new Send button), `ENGINEERING_ZOOMED.md` (dropped stale composer-button-size clause from the T-068 bullet, added a T-084 bullet), ticket `## Changes`, `docs/tickets/queue.txt` (✅), this entry.
+**Patterns/decisions:** Pure Tailwind responsive change — no new state, props, or API. The three shared class-string consts keep all five buttons consistent across both layouts; the mobile/desktop split is entirely `md:` variants. Send disabled gating reuses `!canSend || text.trim() === ''` (so it also covers the uploading case `canSend` already handles). Button DOM order is Send, Stop, Mic, Attach, Compress — Send is `md:hidden` so the desktop column order (Stop, Mic, Attach, Compress) is identical to before.
+**Gotchas:** Stop keeps its desktop `■` glyph via a `hidden md:block` span while showing a `md:hidden` `Square` icon + "Stop" label on mobile (so desktop stays pixel-identical). Labels are `text-[10px]` to fit all 5 buttons at 375px without overflow. `handleKeyDown`/Enter-to-send was deliberately left untouched. `tsc --noEmit` passes clean in `packages/app`.
+---
+
 ## T-083: Disallow AskUserQuestion in all headless Claude invocations
 **Date:** 2026-06-20
 **Built:** Every `claude` process we spawn runs headless, so the built-in `AskUserQuestion` tool is unanswerable — a call to it stalls the turn. `--allowedTools` does NOT prevent this (it's a permission allowlist, not the tool roster; `bypassPermissions` makes built-ins runnable). Fix: every spawn now passes `--disallowedTools AskUserQuestion`. Eight spawn sites total — the four arg builders in `claude-runner.ts` (`buildClaudeArgs`, `summarizeMessages`, `generateProposals`, `draftTicketFromProposal`) and the four `claude` invocations in `run-tickets.sh` (coding, coding retry, QA, handoff recovery). The chat agent additionally gets a new `NON_INTERACTIVE_NOTE` appended to its prompt telling it to surface clarifying questions as plain text instead of via a tool call.

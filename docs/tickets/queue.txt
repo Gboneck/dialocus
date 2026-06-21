@@ -81,3 +81,4 @@
 ✅ T-081-pwa-installability.md
 ✅ T-082-turn-complete-notification.md
 ✅ T-083-disallow-askuserquestion-in-headless-claude.md
+✅ T-084-mobile-composer-button-row.md

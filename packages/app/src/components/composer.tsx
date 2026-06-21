@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback } from 'react'
-import { Layers, Loader2, Mic, Paperclip, Square, X } from 'lucide-react'
+import { Layers, Loader2, Mic, Paperclip, Send, Square, X } from 'lucide-react'
 import type { Attachment } from '@dialocus/shared'
 import { chatApi } from '../api.js'
 import { useVoiceRecorder } from '../hooks/use-voice-recorder.js'
@@ -10,6 +10,15 @@ function shortId(): string {
 
 const ACCEPTED_MIME_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf']
 const ACCEPT_ATTR = 'image/*,.pdf'
+
+// Composer action buttons are responsive: on mobile they're tall, equal-width thumb
+// targets in a row (icon stacked over a text label); on `md`+ they collapse to the
+// original compact 32px icon-only column. These shared class strings keep all five
+// buttons (Send, Stop, Dictate, Attach, Compress) consistent across both layouts.
+const BUTTON_BASE =
+  'flex-1 md:flex-none h-14 md:w-8 md:h-8 flex flex-col items-center justify-center gap-0.5 rounded-lg md:rounded'
+const ICON_SIZE = 'w-5 h-5 md:w-4 md:h-4'
+const LABEL_CLASS = 'text-[10px] leading-none md:hidden'
 
 interface PendingAttachment {
   id: string
@@ -157,7 +166,7 @@ export function Composer({ threadId, onSend, onStop, onCompress, disabled, isStr
       {recorder.error && (
         <p className="text-xs text-red-400">{recorder.error}</p>
       )}
-      <div className="flex items-end gap-2">
+      <div className="flex flex-col gap-2 md:flex-row md:items-end">
         <input
           ref={fileInputRef}
           type="file"
@@ -177,20 +186,34 @@ export function Composer({ threadId, onSend, onStop, onCompress, disabled, isStr
           className="flex-1 min-w-0 bg-gray-700 border border-gray-600 rounded-lg px-3 py-2 text-sm text-white placeholder-gray-400 resize-none focus:outline-none focus:border-blue-500 min-h-[4.5rem] md:min-h-[9rem]"
           rows={3}
         />
-        <div className="flex flex-col gap-1 flex-shrink-0">
+        {/* Mobile: full-width row of large thumb targets below the input, each icon-over-label.
+            Desktop (md+): compact icon-only column to the right of the input. */}
+        <div className="flex flex-row w-full gap-2 md:flex-col md:w-auto md:gap-1 md:flex-shrink-0">
+          {/* Send is the mobile-only primary action (desktop keeps Enter-to-send). */}
+          <button
+            onClick={handleSend}
+            disabled={!canSend || text.trim() === ''}
+            className={`${BUTTON_BASE} md:hidden bg-blue-600 hover:bg-blue-700 text-white disabled:bg-gray-700 disabled:text-gray-500 disabled:cursor-not-allowed`}
+            title="Send message"
+          >
+            <Send className={ICON_SIZE} />
+            <span className={LABEL_CLASS}>Send</span>
+          </button>
           {isStreaming && onStop && (
             <button
               onClick={onStop}
-              className="bg-gray-600 hover:bg-gray-500 text-white rounded-full w-11 h-11 md:w-8 md:h-8 flex items-center justify-center"
+              className={`${BUTTON_BASE} bg-gray-600 hover:bg-gray-500 text-white rounded-lg md:rounded-full`}
               title="Stop response"
             >
-              ■
+              <Square className={`${ICON_SIZE} md:hidden`} />
+              <span className="hidden md:block leading-none">■</span>
+              <span className={LABEL_CLASS}>Stop</span>
             </button>
           )}
           <button
             onClick={handleMicClick}
             disabled={recorder.status === 'transcribing'}
-            className={`hover:text-white disabled:cursor-not-allowed rounded w-11 h-11 md:w-8 md:h-8 flex items-center justify-center ${
+            className={`${BUTTON_BASE} disabled:cursor-not-allowed hover:text-white ${
               recorder.status === 'recording' ? 'text-red-500' : 'text-gray-400'
             }`}
             title={
@@ -202,27 +225,30 @@ export function Composer({ threadId, onSend, onStop, onCompress, disabled, isStr
             }
           >
             {recorder.status === 'transcribing'
-              ? <Loader2 className="w-4 h-4 animate-spin" />
+              ? <Loader2 className={`${ICON_SIZE} animate-spin`} />
               : recorder.status === 'recording'
-              ? <Square className="w-4 h-4 animate-pulse" />
-              : <Mic className="w-4 h-4" />}
+              ? <Square className={`${ICON_SIZE} animate-pulse`} />
+              : <Mic className={ICON_SIZE} />}
+            <span className={LABEL_CLASS}>{recorder.status === 'recording' ? 'Stop' : 'Dictate'}</span>
           </button>
           <button
             onClick={() => fileInputRef.current?.click()}
             disabled={isStreaming}
-            className="text-gray-400 hover:text-white disabled:text-gray-600 disabled:cursor-not-allowed rounded w-11 h-11 md:w-8 md:h-8 flex items-center justify-center"
+            className={`${BUTTON_BASE} text-gray-400 hover:text-white disabled:text-gray-600 disabled:cursor-not-allowed`}
             title="Attach file"
           >
-            <Paperclip className="w-4 h-4" />
+            <Paperclip className={ICON_SIZE} />
+            <span className={LABEL_CLASS}>Attach</span>
           </button>
           {onCompress && (
             <button
               onClick={onCompress}
               disabled={!canCompress || isCompressing || isStreaming}
-              className="text-gray-400 hover:text-white disabled:text-gray-600 disabled:cursor-not-allowed rounded w-11 h-11 md:w-8 md:h-8 flex items-center justify-center"
+              className={`${BUTTON_BASE} text-gray-400 hover:text-white disabled:text-gray-600 disabled:cursor-not-allowed`}
               title={isCompressing ? 'Compressing...' : 'Compress thread'}
             >
-              {isCompressing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Layers className="w-4 h-4" />}
+              {isCompressing ? <Loader2 className={`${ICON_SIZE} animate-spin`} /> : <Layers className={ICON_SIZE} />}
+              <span className={LABEL_CLASS}>Compress</span>
             </button>
           )}
         </div>
