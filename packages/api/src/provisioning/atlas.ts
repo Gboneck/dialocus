@@ -134,6 +134,78 @@ export async function ensureAtlasDbUser({
   return { ok: true, created: true }
 }
 
+/**
+ * A stable, Atlas-valid DB username for ONE host. The host part is `os.hostname()`
+ * sanitized to lowercase alphanumerics + hyphens (collapsed, trimmed, bounded) so
+ * it's a legal username and re-runs on the same machine target the same user. The
+ * per-host uniqueness is the safety invariant `ensureHostAtlasDbUser` relies on to
+ * reset a password without disturbing any other machine. Pure.
+ */
+export function hostDbUsername({ hostname }: { hostname: string }): string {
+  const cleaned = hostname
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+  // Bound the host part, then re-trim in case the cut landed on a hyphen.
+  const bounded = cleaned.slice(0, 40).replace(/-+$/, '')
+  return `dialocus-host-${bounded || 'unknown'}`
+}
+
+/**
+ * Ensure THIS host's per-host Atlas DB user exists with `password`: create it if
+ * absent, else UPDATE its password (`atlas dbusers update`, password via stdin —
+ * never argv). The host needs the password to compose a working URI, and the
+ * existing `ensureAtlasDbUser` can't recover an existing user's password — so the
+ * host user is rotated instead. Resetting a password is destructive to anyone using
+ * the old one, so this is SAFE ONLY because `username` is host-unique
+ * (`hostDbUsername`); never call it on a shared user. Same scope/role as
+ * `ensureAtlasDbUser` (`readWriteAnyDatabase`, scoped to the cluster). Never-throws.
+ */
+export async function ensureHostAtlasDbUser({
+  atlasProjectId,
+  clusterName,
+  username,
+  password,
+  run = defaultRun,
+}: {
+  atlasProjectId: string
+  clusterName: string
+  username: string
+  password: string
+  run?: RunFn
+}): Promise<ProvisionResult & { created: boolean }> {
+  const list = await run({ cmd: 'atlas', args: ['dbusers', 'list', '--projectId', atlasProjectId, '--output', 'json'] })
+  if (list.code === 0 && dbUserExists({ stdout: list.stdout, username })) {
+    // Existing host user — rotate its password so the host can compose a URI.
+    const update = await run({
+      cmd: 'atlas',
+      args: [
+        'dbusers', 'update', username,
+        '--projectId', atlasProjectId,
+        '--role', 'readWriteAnyDatabase',
+        '--scope', `${clusterName}:CLUSTER`,
+      ],
+      input: `${password}\n`,
+    })
+    if (update.code !== 0) return { ok: false, created: false, error: cliError(update) }
+    return { ok: true, created: false }
+  }
+
+  const create = await run({
+    cmd: 'atlas',
+    args: [
+      'dbusers', 'create',
+      '--username', username,
+      '--projectId', atlasProjectId,
+      '--role', 'readWriteAnyDatabase',
+      '--scope', `${clusterName}:CLUSTER`,
+    ],
+    input: `${password}\n`,
+  })
+  if (create.code !== 0) return { ok: false, created: false, error: cliError(create) }
+  return { ok: true, created: true }
+}
+
 // Resolve the cluster's SRV host and assemble the full connection URI. Returned
 // to the caller to store as `MONGO_URI` (never written here).
 export async function composeMongoUri({

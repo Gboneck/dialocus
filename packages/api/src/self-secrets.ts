@@ -20,8 +20,10 @@ import { SecretsLockedError } from './secrets-crypto.js'
  */
 
 // Which project row represents this running app. Env-overridable so a rename or a
-// differently-named local project doesn't silently break self-resolution.
-const SELF_SLUG = process.env.DIALOCUS_SELF_SLUG ?? 'dialocus'
+// differently-named local project doesn't silently break self-resolution. Exported
+// so the host-bootstrap CLI (T-088) looks the self-project up by the SAME slug when
+// it verifies the encryption key against the store.
+export const SELF_SLUG = process.env.DIALOCUS_SELF_SLUG ?? 'dialocus'
 // Resolve the `local` layer, exactly like resolveLaunchEnv's LAUNCH_ENV.
 const SELF_ENV = 'local'
 

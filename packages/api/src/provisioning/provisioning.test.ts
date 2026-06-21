@@ -20,6 +20,8 @@ import {
   parseAtlasClusters,
   listAtlasProjects,
   listAtlasClusters,
+  hostDbUsername,
+  ensureHostAtlasDbUser,
 } from './atlas.js'
 import { ensureRepo, pushInitialCommit } from './github.js'
 
@@ -382,4 +384,63 @@ test('pushInitialCommit commits then pushes a fresh tree', async () => {
   assert.ok(seen.some((c) => c.includes('add -A')))
   assert.ok(seen.some((c) => c.includes('commit -m Initial commit')))
   assert.ok(seen.some((c) => c.includes('push -u origin main')))
+})
+
+// --- per-host atlas db user (T-088) ---
+
+test('hostDbUsername sanitizes the hostname to a stable, valid Atlas username', () => {
+  assert.equal(hostDbUsername({ hostname: 'Neal-MBP.local' }), 'dialocus-host-neal-mbp-local')
+  assert.equal(hostDbUsername({ hostname: 'localhost' }), 'dialocus-host-localhost')
+  // Uppercase, dots, and other punctuation collapse to single hyphens; ends trimmed.
+  assert.equal(hostDbUsername({ hostname: '__Android.16__' }), 'dialocus-host-android-16')
+  // All-invalid host degrades to a stable placeholder rather than a bare prefix.
+  assert.equal(hostDbUsername({ hostname: '!!!' }), 'dialocus-host-unknown')
+  // Length-bounded host part, with no trailing hyphen left by the cut.
+  const long = hostDbUsername({ hostname: 'a'.repeat(80) })
+  assert.ok(long.length <= `dialocus-host-${'a'.repeat(40)}`.length)
+  assert.ok(!long.endsWith('-'))
+  // Stable across runs — same hostname in, same username out.
+  assert.equal(hostDbUsername({ hostname: 'box-1' }), hostDbUsername({ hostname: 'box-1' }))
+})
+
+test('ensureHostAtlasDbUser creates the user when absent, password via stdin', async () => {
+  let createCall: RunArgs | undefined
+  const { run } = fakeRun((cmd, args) => {
+    if (cmd.includes('dbusers list')) return ok('[]') // absent
+    if (cmd.includes('dbusers create')) { createCall = args; return ok() }
+    return fail('unexpected call')
+  })
+  const result = await ensureHostAtlasDbUser({
+    atlasProjectId: 'a', clusterName: 'cl', username: 'dialocus-host-box', password: 'sup3r-secret', run,
+  })
+  assert.deepEqual(result, { ok: true, created: true })
+  assert.equal(createCall?.input, 'sup3r-secret\n')
+  assert.ok(!createCall?.args.includes('sup3r-secret'), 'password must not be in argv')
+})
+
+test('ensureHostAtlasDbUser updates the password when the host user already exists', async () => {
+  let updateCall: RunArgs | undefined
+  const { run } = fakeRun((cmd, args) => {
+    if (cmd.includes('dbusers list')) return ok(JSON.stringify([{ username: 'dialocus-host-box' }])) // present
+    if (cmd.includes('dbusers update')) { updateCall = args; return ok() }
+    return fail('must not create when the user exists')
+  })
+  const result = await ensureHostAtlasDbUser({
+    atlasProjectId: 'a', clusterName: 'cl', username: 'dialocus-host-box', password: 'rotated-pw', run,
+  })
+  assert.deepEqual(result, { ok: true, created: false })
+  assert.ok(updateCall?.args.includes('update'))
+  assert.equal(updateCall?.input, 'rotated-pw\n')
+  assert.ok(!updateCall?.args.includes('rotated-pw'), 'password must not be in argv')
+})
+
+test('ensureHostAtlasDbUser surfaces the CLI error on a non-zero exit', async () => {
+  const { run } = fakeRun((cmd) => {
+    if (cmd.includes('dbusers list')) return ok('[]')
+    return fail('atlas create denied', 1)
+  })
+  const result = await ensureHostAtlasDbUser({
+    atlasProjectId: 'a', clusterName: 'cl', username: 'dialocus-host-box', password: 'pw', run,
+  })
+  assert.deepEqual(result, { ok: false, created: false, error: 'atlas create denied' })
 })

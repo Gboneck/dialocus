@@ -7,7 +7,8 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --test \"src/**/*.test.ts\"",
-    "capture-env": "tsx src/scripts/capture-env.ts"
+    "capture-env": "tsx src/scripts/capture-env.ts",
+    "bootstrap-host": "tsx src/scripts/bootstrap-host.ts"
   },
   "dependencies": {
     "@dialocus/shared": "workspace:*",
