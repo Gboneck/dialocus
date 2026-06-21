@@ -24,7 +24,12 @@ async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...options, headers })
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: res.statusText }))
-    throw new Error(err.error ?? `HTTP ${res.status}`)
+    // Attach the HTTP status so callers can distinguish benign responses (e.g. a
+    // 409 "already in flight" or 400 "feature disabled") from real failures
+    // without matching on the human-readable message.
+    const error: Error & { status?: number } = new Error(err.error ?? `HTTP ${res.status}`)
+    error.status = res.status
+    throw error
   }
   if (res.status === 204) return undefined as T
   return res.json()

@@ -7,6 +7,7 @@ import { Composer } from './composer.js'
 import { useState, useCallback, useEffect } from 'react'
 import { useThreadChat } from '../hooks/useThreadChat.js'
 import { useTurnNotification } from '../hooks/use-turn-notification.js'
+import { useGenerateNextSteps } from '../hooks/use-generate-next-steps.js'
 
 export function MessagePanel() {
   const params = useParams({ strict: false }) as { projectId: string; threadId: string }
@@ -37,12 +38,17 @@ export function MessagePanel() {
 
   // When this thread discusses a Next Steps proposal, offer to draft a ticket
   // from the discussion. This is the single canonical Draft action.
+  const { generate: generateNextSteps } = useGenerateNextSteps(params.projectId)
   const draftTicketMutation = useMutation({
     mutationFn: () => proposalsApi.draftTicket(params.projectId, thread!.proposalId!),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['ticketQueue', params.projectId] })
       queryClient.invalidateQueries({ queryKey: ['proposals', params.projectId] })
       queryClient.invalidateQueries({ queryKey: ['thread', params.threadId] })
+      // Drafting removed a proposal → refill the freed slot (and announce it). This
+      // runs as a follow-on call so the banner's "Drafted T-NNN" state appears as
+      // soon as the ticket is written; the replacement step lands a few seconds later.
+      generateNextSteps()
     },
   })
 

@@ -7,5 +7,8 @@
     "types": [],
     "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
-  "include": ["src", "vite-env.d.ts"]
+  "include": ["src", "vite-env.d.ts"],
+  // Test files target the node:test runner (run via tsx), not the browser bundle —
+  // they pull in node: builtins this browser tsconfig deliberately excludes.
+  "exclude": ["src/**/*.test.ts"]
 }

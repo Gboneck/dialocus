@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import type { Proposal } from '@dialocus/shared'
 import { projectsApi, proposalsApi } from '../api.js'
+import { useGenerateNextSteps } from '../hooks/use-generate-next-steps.js'
 
 const MAX_PROPOSALS = 3
 
@@ -31,10 +32,9 @@ export function NextStepsSettings({ projectId }: { projectId: string }) {
   const proposals = proposalsData?.proposals ?? []
   const atCapacity = proposals.length >= MAX_PROPOSALS
 
-  const refillMutation = useMutation({
-    mutationFn: () => proposalsApi.refill(projectId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['proposals', projectId] }),
-  })
+  // Single owner of refill+notify. The manual button drives it directly; dismiss
+  // calls generate() to immediately regenerate the slot it just freed.
+  const { generate, isGenerating, error: generateError } = useGenerateNextSteps(projectId)
 
   const promoteMutation = useMutation({
     mutationFn: (proposalId: string) => proposalsApi.promote(projectId, proposalId),
@@ -50,7 +50,11 @@ export function NextStepsSettings({ projectId }: { projectId: string }) {
 
   const dismissMutation = useMutation({
     mutationFn: (proposalId: string) => proposalsApi.dismiss(projectId, proposalId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['proposals', projectId] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['proposals', projectId] })
+      // Dismiss freed a slot → refill back toward capacity (and announce it).
+      generate()
+    },
   })
 
   return (
@@ -77,19 +81,17 @@ export function NextStepsSettings({ projectId }: { projectId: string }) {
           <div className="space-y-1">
             <div className="flex items-center gap-3">
               <button
-                onClick={() => refillMutation.mutate()}
-                disabled={refillMutation.isPending || atCapacity}
+                onClick={() => generate()}
+                disabled={isGenerating || atCapacity}
                 className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
               >
-                {refillMutation.isPending ? 'Generating…' : 'Generate proposals'}
+                {isGenerating ? 'Generating…' : 'Generate proposals'}
               </button>
               {atCapacity && (
                 <span className="text-xs text-gray-500">At capacity ({MAX_PROPOSALS})</span>
               )}
             </div>
-            {refillMutation.isError && (
-              <p className="text-sm text-red-400">{(refillMutation.error as Error).message}</p>
-            )}
+            {generateError && <p className="text-sm text-red-400">{generateError.message}</p>}
           </div>
 
           {/* Proposals list — sections separated by whitespace, not cards */}
