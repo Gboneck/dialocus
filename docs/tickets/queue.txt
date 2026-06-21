@@ -84,3 +84,4 @@
 ✅ T-084-mobile-composer-button-row.md
 ✅ T-085-auto-refill-next-steps-and-notify.md
 ✅ T-086-self-secrets-from-dialocus-project.md
+✅ T-087-project-git-tooling.md

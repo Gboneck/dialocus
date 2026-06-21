@@ -5,16 +5,18 @@ import type { RunFn } from './provisioning/cli.js'
 
 /**
  * Clone / pull / status for making a project's code present on THIS machine
- * (T-071). The multi-device counterpart to per-machine path resolution (T-070):
+ * (T-071), plus the everyday commit / push / diff that ships local changes back
+ * (T-087). The multi-device counterpart to per-machine path resolution (T-070):
  * a second host pointed at the shared Atlas DB has the project record but no
  * checkout, so it clones from the stored `owner/repo`; an existing checkout can
- * pull the latest.
+ * pull the latest, view its uncommitted diff, and commit & push.
  *
- * Repo *creation* stays in `provisioning/github.ts`; this module only moves code
- * onto the host. Like the provisioning primitives, every operation runs through
- * the never-throws `run` helper and returns `{ ok, error }` carrying git's own
- * stderr — so the UI can show the actionable message (diverged tree, auth, …)
- * instead of a stack trace.
+ * Repo *creation* stays in `provisioning/github.ts`; this module moves code onto
+ * the host AND back off it (commit & push) — but never creates a repo. Like the
+ * provisioning primitives, every operation runs through the never-throws `run`
+ * helper and returns `{ ok, error }` carrying git's own stderr — so the UI can
+ * show the actionable message (diverged tree, auth, rejected push, …) instead of
+ * a stack trace.
  *
  * HTTPS only: clone/pull authenticate via the global `gh auth git-credential`
  * helper as the gh-authed owner, matching the push path pinned in T-064. We never
@@ -106,6 +108,71 @@ export async function pullProject({
 }): Promise<GitResult> {
   const result = await run({ cmd: 'git', args: ['-C', dir, 'pull', '--ff-only'] })
   return result.code === 0 ? { ok: true } : { ok: false, error: cliError(result) }
+}
+
+// The uncommitted working-tree diff for the Git tab's diff viewer (T-087).
+// `diff` is the unified diff of tracked changes (staged + unstaged) against the
+// last commit; `untracked` is the list of new files git isn't tracking yet.
+// NOTE: untracked file *content* is intentionally NOT included — we only list
+// their paths, keeping this op a pure read with no index mutation.
+export type ProjectDiff = { diff: string; untracked: string[] }
+
+// Read the uncommitted working-tree diff without touching the index. Tracked
+// changes come from `git diff HEAD`; on a fresh repo with no commits that exits
+// non-zero (no HEAD to diff against) — treated as an empty diff, not an error.
+// Untracked files are surfaced as a path list (see ProjectDiff's note).
+export async function getProjectDiff({
+  dir,
+  run = defaultRun,
+}: {
+  dir: string
+  run?: RunFn
+}): Promise<ProjectDiff> {
+  const tracked = await run({ cmd: 'git', args: ['-C', dir, 'diff', 'HEAD'] })
+  const diff = tracked.code === 0 ? tracked.stdout : ''
+
+  const others = await run({ cmd: 'git', args: ['-C', dir, 'ls-files', '--others', '--exclude-standard'] })
+  const untracked = others.code === 0
+    ? others.stdout.split('\n').map((line) => line.trim()).filter(Boolean)
+    : []
+
+  return { diff, untracked }
+}
+
+// Result of a commit-then-push (T-087). `committed`/`pushed` report partial
+// outcomes independently — "commit succeeded but push was rejected" (remote moved
+// ahead) is a real, actionable state the UI must distinguish, so it's not folded
+// into a single `ok`. On any failure `error` carries git's own stderr verbatim.
+export type CommitPushResult = { ok: boolean; committed: boolean; pushed: boolean; error?: string }
+
+// Stage everything (`git add -A`), commit with `message`, and push the current
+// branch (creating its upstream with `-u origin HEAD` if none is set). Never
+// throws — each git failure surfaces its stderr:
+//   - commit fails (nothing to commit, or no identity → "tell me who you are")
+//     → `committed: false`, no push attempted. Identity is NOT auto-configured.
+//   - push fails (e.g. non-fast-forward) → `committed: true, pushed: false`.
+export async function commitAndPush({
+  dir,
+  message,
+  run = defaultRun,
+}: {
+  dir: string
+  message: string
+  run?: RunFn
+}): Promise<CommitPushResult> {
+  await run({ cmd: 'git', args: ['-C', dir, 'add', '-A'] })
+
+  const commit = await run({ cmd: 'git', args: ['-C', dir, 'commit', '-m', message] })
+  if (commit.code !== 0) return { ok: false, committed: false, pushed: false, error: cliError(commit) }
+
+  // Has the current branch an upstream? If not, push and set it in one go.
+  const upstream = await run({ cmd: 'git', args: ['-C', dir, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'] })
+  const push = upstream.code === 0
+    ? await run({ cmd: 'git', args: ['-C', dir, 'push'] })
+    : await run({ cmd: 'git', args: ['-C', dir, 'push', '-u', 'origin', 'HEAD'] })
+  if (push.code !== 0) return { ok: false, committed: true, pushed: false, error: cliError(push) }
+
+  return { ok: true, committed: true, pushed: true }
 }
 
 // Cheap status that drives the "This machine" UI: does the dir exist, is it a

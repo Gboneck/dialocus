@@ -241,6 +241,16 @@ export type InstallDepsResult = { ok: boolean; locations: InstallLocationResult[
 // clone happened (`cloned: false` = was already present) and the install outcome.
 export type SetupResult = GitStatus & { cloned: boolean; install: InstallDepsResult }
 
+// Uncommitted working-tree diff for the Git tab (T-087). `diff` is the unified
+// diff of tracked changes; `untracked` lists new files by path only (their content
+// is not shown — known MVP limitation). `branch`/`dirty` ride along for context.
+export type GitDiff = { diff: string; untracked: string[]; branch?: string; dirty?: boolean }
+
+// Commit & push result (T-087): the refreshed status plus per-step flags. On a
+// failed commit/push the route returns 409, so this surfaces as a thrown Error
+// (with git's stderr) via fetchJSON — same as a rejected pull.
+export type CommitPushResult = GitStatus & { committed: boolean; pushed: boolean; error?: string }
+
 export const gitApi = {
   status: (id: string) => fetchJSON<GitStatus>(`${BASE}/projects/${id}/git-status`),
   clone: (id: string) => fetchJSON<GitStatus>(`${BASE}/projects/${id}/clone`, { method: 'POST' }),
@@ -249,6 +259,14 @@ export const gitApi = {
   setup: (id: string) => fetchJSON<SetupResult>(`${BASE}/projects/${id}/setup`, { method: 'POST' }),
   // Re-runnable dependency install into an existing checkout.
   install: (id: string) => fetchJSON<SetupResult>(`${BASE}/projects/${id}/install`, { method: 'POST' }),
+  // Uncommitted working-tree diff (tracked changes + untracked file list).
+  diff: (id: string) => fetchJSON<GitDiff>(`${BASE}/projects/${id}/git/diff`),
+  // Stage-all, commit, and push the current branch in one action.
+  commitPush: (id: string, message: string) =>
+    fetchJSON<CommitPushResult>(`${BASE}/projects/${id}/git/commit-push`, {
+      method: 'POST',
+      body: JSON.stringify({ message }),
+    }),
 }
 
 // Deploy — dialocus only triggers + observes; GitHub Actions does the deploy.
