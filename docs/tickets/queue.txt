@@ -86,3 +86,4 @@
 ✅ T-086-self-secrets-from-dialocus-project.md
 ✅ T-087-project-git-tooling.md
 ✅ T-088-host-bootstrap-cli.md
+✅ T-089-migrate-local-db-to-live.md

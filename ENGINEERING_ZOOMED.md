@@ -654,6 +654,49 @@ Per-project deploy trigger + observability. `routes/deploy.ts` owns the HTTP sur
 
 **Benign-vs-real refill errors.** `fetchJSON` now attaches the HTTP `status` to the thrown `Error` (`error.status = res.status`) so callers key off the code, not the message. The pure helper `isBenignRefillError` (in `hooks/generate-next-steps.ts`) treats **409** (a refill already in flight behind `proposalsBusy` — the in-flight call still tops the pool up) and **400** (Next Steps disabled after a promote) as benign: the hook swallows them (`console.debug` only), surfaces no `error`, and fires no notification. Any other status (e.g. 500 generation failure) surfaces via `error` for the manual button. Auto-refill side-effects are fire-and-forget — a genuine failure just leaves the pool below 3 until the next action heals it. The notify/benign decisions are extracted into pure functions (`buildProposalNotification`, `isBenignRefillError`) precisely so they're unit-testable without React/DOM — see `generate-next-steps.test.ts` (run via `node --import tsx --test`, the same runner as the api package; the browser tsconfig **excludes** `*.test.ts` since those import `node:test`).
 
+## Database migration
+
+The localhost → Atlas move (T-089). Dialocus historically ran entirely off the
+developer's **local MongoDB** (`mongodb://localhost:27017`, db `dialocus_v2`); the
+multi-device line of work (T-072 onward) assumed its data already lived on the shared
+Atlas cluster. `db-migrate.ts` (pure core) + `scripts/migrate-db.ts` (imperative
+runner, wired as `pnpm --filter @dialocus/api migrate-db`) close that gap.
+
+- **`MIGRATION_COLLECTIONS` is the single source of truth** for what migrates and the
+  app-level **natural key** each collection matches on — `projects`/`threads`/
+  `bootstrap_runs`/`deployments` on `id`, `project_secrets` on `projectId`,
+  `global_config` on `_key` (the `'singleton'` row). Adding a new Dialocus collection
+  means adding a line here, or the migration silently won't carry it.
+- **Natural-key matching, never Mongo `_id`.** All app queries filter on the natural
+  key and strip `_id` from responses; the migration matches the same way and lets the
+  destination mint its own `_id`. `project_secrets` values are AES-256-GCM ciphertext
+  (T-072) and are copied **verbatim** — never decrypted/re-encrypted; the live host
+  reads them later with the same `DIALOCUS_SECRETS_KEY`.
+- **Non-destructive + idempotent.** For each doc: insert when the dest lacks that key;
+  on collision, **skip** (default) or **overwrite** (`--overwrite`); never delete a
+  dest doc absent from source. Re-running inserts nothing new (verified: a second
+  `--apply` skipped all rows). `--apply` performs the copy; without it the run is a
+  dry-run.
+- **`assertSafeDestination` guardrail.** The destination credentials are **borrowed**
+  from the `lexome-kids` project's prod `MONGO_URI` (a cluster-wide
+  `readWriteAnyDatabase` Atlas user), resolved at runtime via `readSecretsStore` +
+  `resolveEnvironment({ env: 'prod' })` — **never** written into any committed file. The
+  borrowed URI's own database path is forced to the source db name, and
+  `assertSafeDestination` throws unless dest db name === source db name (`dialocus_v2`),
+  so even with that URI the migration can only ever land on `dialocus_v2`, never the
+  `lexome-kids` database. `assertDistinctTargets` blocks migrating a db onto itself. If
+  secrets are locked or the donor row/URI is missing, the resolver fails loudly — no
+  silent localhost fallback.
+
+**Manual `.env` cutover (completes the move — NOT automated).** The migration only
+copies data; it does **not** flip the app's connection. To run the app off Atlas, edit
+`packages/api/.env`: set `MONGODB_URI` to the live cluster connection string and keep
+`MONGODB_DB=dialocus_v2`. `MONGODB_URI` is a **host-owned key** (T-088) and a deliberate
+manual step; the host must carry the same `DIALOCUS_SECRETS_KEY` to decrypt the
+migrated `project_secrets`. Data now lives on `cluster0` (`dialocus_v2`). The
+recommended long-term path is a **dialocus-owned** Atlas DB user provisioned via
+`npm run bootstrap`, rather than permanently borrowing the `lexome-kids` credential.
+
 ## Known Complexity
 
 **`workingDirectory` vs `directory`:** The chat and sync routes use `project.workingDirectory ?? project.directory` as the cwd. The schema only defines `directory`. The `workingDirectory` field appears to be a remnant or undocumented override — code defensively falls back to `directory`.
