@@ -174,9 +174,16 @@ threads collection
 ├── mode: 'engineer' | 'product-design' (set at creation, never changes)
 ├── title: string
 ├── claudeSessionId: string | null (tracks Claude CLI session for resume)
+├── model: string | null (per-thread chat model override, T-090; null → GlobalConfig.chatModel)
 ├── messages: Message[] (embedded array, grows with each exchange)
 ├── createdAt / updatedAt: ISO datetime strings
 ```
+
+**Model override (T-090):** `model` is editable after creation (unlike `mode`) via
+`PUT /api/threads/:id/model` (Zod `UpdateThreadModelSchema` — non-empty string).
+Setting it does **not** reset `claudeSessionId`. A chat turn resolves the effective
+model as `thread.model ?? GlobalConfig.chatModel` (`resolveChatModel` in
+`routes/chat.ts`).
 
 Messages are embedded in the thread document — the entire conversation is a single MongoDB document. There's no pagination; the full history loads on every fetch. This is fine for the current scale but won't work for very long conversations.
 
@@ -191,8 +198,16 @@ global_config collection (single document)
 ├── claudeMdTemplate: string
 ├── frontendMd / backendMd: string
 ├── tools: Array<{ name, description, path }>
+├── chatModel / summarizeModel / proposalModel / draftTicketModel: string (T-090; per-spawn-task model defaults, each ≥1 char, default DEFAULT_MODEL)
 ├── updatedAt: ISO datetime
 ```
+
+**Model defaults (T-090):** the four `*Model` fields are the per-spawn-task
+defaults. `getConfig` backfills them to `DEFAULT_MODEL` (`claude-opus-4-8`) for docs
+persisted before T-090, so old singletons keep the prior behavior. The shared source
+of truth — `DEFAULT_MODEL` and `MODEL_SUGGESTIONS` — lives in
+`packages/shared/src/models.ts`; the UI combobox is free text (aliases or full ids),
+so any string is accepted.
 
 ### Relationships
 - Project → Thread: one-to-many (cascade delete)

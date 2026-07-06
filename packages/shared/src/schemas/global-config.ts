@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { DEFAULT_MODEL } from '../models.js'
 
 export const ToolSchema = z.object({
   name: z.string().min(1),
@@ -21,6 +22,14 @@ export const GlobalConfigSchema = z.object({
   projectsRoot: z.string().default('~/workspace'),
   atlasProjectId: z.string().default(''),
   atlasClusterName: z.string().default(''),
+  // Per-spawn-task model defaults (T-090). Each is the model a given `claude` spawn
+  // runs under; a thread may override `chatModel` for its own turns. Empty string is
+  // invalid — `--model ''` would break the spawn. Old singletons missing these fields
+  // backfill to DEFAULT_MODEL via getConfig, preserving prior behavior.
+  chatModel: z.string().min(1).default(DEFAULT_MODEL),
+  summarizeModel: z.string().min(1).default(DEFAULT_MODEL),
+  proposalModel: z.string().min(1).default(DEFAULT_MODEL),
+  draftTicketModel: z.string().min(1).default(DEFAULT_MODEL),
   updatedAt: z.string().datetime(),
 })
 
@@ -36,6 +45,10 @@ export const UpdateGlobalConfigSchema = z.object({
   projectsRoot: z.string().optional(),
   atlasProjectId: z.string().optional(),
   atlasClusterName: z.string().optional(),
+  chatModel: z.string().min(1).optional(),
+  summarizeModel: z.string().min(1).optional(),
+  proposalModel: z.string().min(1).optional(),
+  draftTicketModel: z.string().min(1).optional(),
 })
 
 export type UpdateGlobalConfigInput = z.infer<typeof UpdateGlobalConfigSchema>

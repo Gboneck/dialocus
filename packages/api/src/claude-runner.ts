@@ -33,9 +33,10 @@ function formatMessagesAsText(messages: Message[]): string {
   }).join('\n\n')
 }
 
-function buildClaudeArgs({ message, mode, sessionId, priorMessages, devServerLogPath, attachments }: {
+export function buildClaudeArgs({ message, mode, model, sessionId, priorMessages, devServerLogPath, attachments }: {
   message: string
   mode: Mode
+  model: string
   sessionId: string | null
   priorMessages?: Message[]
   devServerLogPath?: string
@@ -57,7 +58,7 @@ function buildClaudeArgs({ message, mode, sessionId, priorMessages, devServerLog
   const fullPrompt = DEV_FLOW_PREAMBLE + '\n\n' + userPrompt + '\n\n' + attachmentsNote + devServerNote + DEV_FLOW_REMINDER + '\n\n' + NON_INTERACTIVE_NOTE
 
   const args: string[] = [
-    '--model', 'claude-opus-4-8',
+    '--model', model,
     '-p', fullPrompt,
     '--output-format', 'stream-json',
     '--verbose',
@@ -130,6 +131,7 @@ interface RunClaudeOptions {
   threadId: string
   message: string
   mode: Mode
+  model: string
   sessionId: string | null
   cwd: string
   priorMessages?: Message[]
@@ -137,8 +139,8 @@ interface RunClaudeOptions {
   attachments?: Attachment[]
 }
 
-export async function runClaude({ turnKey, threadId, message, mode, sessionId, cwd, priorMessages, devServerLogPath, attachments }: RunClaudeOptions): Promise<void> {
-  const args = buildClaudeArgs({ message, mode, sessionId, priorMessages, devServerLogPath, attachments })
+export async function runClaude({ turnKey, threadId, message, mode, model, sessionId, cwd, priorMessages, devServerLogPath, attachments }: RunClaudeOptions): Promise<void> {
+  const args = buildClaudeArgs({ message, mode, model, sessionId, priorMessages, devServerLogPath, attachments })
 
   const spawnProcess = ({ cliArgs, isRecovery }: { cliArgs: string[]; isRecovery: boolean }): Promise<void> => {
     return new Promise<void>((resolve) => {
@@ -214,7 +216,7 @@ export async function runClaude({ turnKey, threadId, message, mode, sessionId, c
           const freshThread = await getDb().collection('threads').findOne({ id: threadId })
           const messages = (freshThread?.messages ?? []) as Message[]
           const recoveryPrompt = buildRecoveryPrompt({ messages })
-          const recoveryArgs = buildClaudeArgs({ message: recoveryPrompt, mode, sessionId: null })
+          const recoveryArgs = buildClaudeArgs({ message: recoveryPrompt, mode, model, sessionId: null })
           spawnProcess({ cliArgs: recoveryArgs, isRecovery: true }).then(resolve)
           return
         }
@@ -322,7 +324,7 @@ function handleStreamEvent({ event, turnKey, onText, onFullText, onSessionId, on
   }
 }
 
-export function summarizeMessages(messages: Message[], cwd: string): Promise<string> {
+export function summarizeMessages({ messages, cwd, model }: { messages: Message[]; cwd: string; model: string }): Promise<string> {
   const formatted = formatMessagesAsText(messages)
   const prompt = `Summarize the following conversation into a concise but comprehensive context summary. This summary will replace the full conversation history — a future session will read only this summary plus the last few messages, so include all important decisions, context, conclusions, and open questions.
 
@@ -333,7 +335,7 @@ ${formatted}
 </conversation>`
 
   const args: string[] = [
-    '--model', 'claude-opus-4-8',
+    '--model', model,
     '-p', prompt,
     '--output-format', 'stream-json',
     '--verbose',
@@ -489,7 +491,7 @@ const ProposalDraftArraySchema = z.array(z.object({
 // Read-only tools. Returns parsed drafts; the API writes the files (reliable
 // id/timestamp). The agent outputs only a JSON array — we extract first [ … last ].
 export async function generateProposals(
-  { cwd, deficit, existingTitles }: { cwd: string; deficit: number; existingTitles: string[] },
+  { cwd, deficit, existingTitles, model }: { cwd: string; deficit: number; existingTitles: string[]; model: string },
 ): Promise<{ title: string; rationale: string; scope: string }[]> {
   const avoid = existingTitles.length > 0
     ? `\n\nDo NOT repeat or overlap with these existing proposals:\n${existingTitles.map((t) => `- ${t}`).join('\n')}`
@@ -503,7 +505,7 @@ Output ONLY a JSON array (no prose, no markdown, no code fences) of exactly ${de
 { "title": "single-line title", "rationale": "why this is worth doing — what's weak or missing today and how this improves it", "scope": "a rough sketch of the change (NOT a full ticket — that gets drafted later from discussion)" }`
 
   const args: string[] = [
-    '--model', 'claude-opus-4-8',
+    '--model', model,
     '-p', prompt,
     '--output-format', 'stream-json',
     '--verbose',
@@ -527,11 +529,12 @@ Output ONLY a JSON array (no prose, no markdown, no code fences) of exactly ${de
 // tools. Writes docs/tickets/<ticketFilename> and appends it to queue.txt; the
 // route verifies the file exists before removing the proposal.
 export async function draftTicketFromProposal(
-  { cwd, proposal, discussion, ticketFilename }: {
+  { cwd, proposal, discussion, ticketFilename, model }: {
     cwd: string
     proposal: { title: string; body: string }
     discussion: string
     ticketFilename: string
+    model: string
   },
 ): Promise<void> {
   const prompt = `You are a tech lead drafting a ticket from a proposal and the discussion that refined it.
@@ -549,7 +552,7 @@ ${discussion}
 When the ticket file is written and queue.txt is updated, briefly confirm you are done.`
 
   const args: string[] = [
-    '--model', 'claude-opus-4-8',
+    '--model', model,
     '-p', prompt,
     '--output-format', 'stream-json',
     '--verbose',

@@ -1,9 +1,11 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams, useNavigate } from '@tanstack/react-router'
 import type { Attachment } from '@dialocus/shared'
-import { threadsApi, proposalsApi } from '../api.js'
+import { DEFAULT_MODEL } from '@dialocus/shared'
+import { threadsApi, proposalsApi, configApi } from '../api.js'
 import { MessageFeed } from './message-feed.js'
 import { Composer } from './composer.js'
+import { ThreadModelControl } from './thread-model-control.js'
 import { useState, useCallback, useEffect } from 'react'
 import { useThreadChat } from '../hooks/useThreadChat.js'
 import { useTurnNotification } from '../hooks/use-turn-notification.js'
@@ -33,6 +35,11 @@ export function MessagePanel() {
     queryFn: () => threadsApi.get(params.threadId),
     enabled: !!params.threadId,
   })
+
+  // Config supplies the global chat default a thread falls back to when it has no
+  // own model override.
+  const { data: config } = useQuery({ queryKey: ['config'], queryFn: configApi.get })
+  const effectiveModel = thread?.model ?? config?.chatModel ?? DEFAULT_MODEL
 
   const messages = thread?.messages ?? []
 
@@ -164,6 +171,7 @@ export function MessagePanel() {
   // Mode indicator
   const modeIndicator = thread ? (
     <div className="absolute top-3 right-3 z-10 flex items-center gap-2">
+      <ThreadModelControl threadId={params.threadId} effectiveModel={effectiveModel} />
       <StatusDot status={chatStatus} />
       <span
         className={`text-xs px-2 py-1 rounded ${

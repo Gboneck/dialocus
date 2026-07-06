@@ -1,5 +1,6 @@
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { GlobalConfigSchema, DEFAULT_MODEL } from '@dialocus/shared'
 import { connectDb, closeDb, getDb } from '../db.js'
 import { getConfig } from './global-config.js'
 
@@ -40,4 +41,28 @@ test('getConfig returns all-defaults config when no doc exists', async () => {
   assert.equal(config.projectsRoot, '~/workspace')
   assert.equal(config.claudeMdTemplate, '')
   assert.deepEqual(config.tools, [])
+})
+
+test('getConfig backfills the four model defaults for a doc missing them (T-090)', async () => {
+  // A pre-T-090 singleton: no chat/summarize/proposal/draftTicket model fields.
+  await getDb().collection('global_config').insertOne({
+    _key: 'singleton',
+    claudeMdTemplate: 'hi',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  })
+
+  const config = await getConfig()
+
+  assert.equal(config.chatModel, DEFAULT_MODEL)
+  assert.equal(config.summarizeModel, DEFAULT_MODEL)
+  assert.equal(config.proposalModel, DEFAULT_MODEL)
+  assert.equal(config.draftTicketModel, DEFAULT_MODEL)
+})
+
+test('GlobalConfigSchema rejects an empty-string model (T-090)', () => {
+  const parsed = GlobalConfigSchema.safeParse({
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    chatModel: '',
+  })
+  assert.equal(parsed.success, false)
 })

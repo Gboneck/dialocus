@@ -14,6 +14,7 @@ import {
   deleteProposal,
 } from '../proposals.js'
 import { generateProposals, draftTicketFromProposal } from '../claude-runner.js'
+import { getConfig } from './global-config.js'
 
 // Resolve a project's working directory the per-machine way (slug + projectsRoot).
 function projectDir(project: Record<string, unknown>): Promise<string> {
@@ -91,10 +92,12 @@ export function registerProposalRoutes({ app }: { app: FastifyInstance }): void 
     }
     proposalsBusy.add(id)
     try {
+      const config = await getConfig()
       const drafts = await generateProposals({
         cwd: await projectDir(project),
         deficit,
         existingTitles: existing.map((p) => p.title),
+        model: config.proposalModel,
       })
       await createProposals({ dir, items: drafts })
       const proposals = await listProposals({ dir })
@@ -183,11 +186,13 @@ The goal of this conversation is to refine this proposal into a concrete ticket.
       const workingDir = await projectDir(project)
       const ticketFilename = await nextTicketFilename({ dir: workingDir, title: proposal.title })
 
+      const config = await getConfig()
       await draftTicketFromProposal({
         cwd: workingDir,
         proposal: { title: proposal.title, body: proposal.body },
         discussion,
         ticketFilename,
+        model: config.draftTicketModel,
       })
 
       // Verify the agent actually created the ticket before removing the proposal.

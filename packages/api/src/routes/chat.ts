@@ -1,11 +1,20 @@
 import type { FastifyInstance } from 'fastify'
 import { v4 as uuid } from 'uuid'
 import { SendMessageSchema, StopMessageSchema } from '@dialocus/shared'
-import type { Mode, Message, Attachment } from '@dialocus/shared'
+import type { Mode, Message, Attachment, Thread, GlobalConfig } from '@dialocus/shared'
 import { getDb } from '../db.js'
 import { resolveProjectDir } from '../project-paths.js'
 import { runClaude, stopTurn } from '../claude-runner.js'
+import { getConfig } from './global-config.js'
 import { getDevServerLogPath } from './server.js'
+
+// The per-thread override wins over the global chat default; a null override
+// (the common case) falls back to GlobalConfig.chatModel (T-090).
+export function resolveChatModel(
+  { thread, config }: { thread: Pick<Thread, 'model'>; config: Pick<GlobalConfig, 'chatModel'> },
+): string {
+  return thread.model ?? config.chatModel
+}
 
 export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
   app.post('/api/threads/:id/messages', async (req, reply) => {
@@ -19,6 +28,8 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
     const mode = thread.mode as Mode
+    const config = await getConfig()
+    const model = resolveChatModel({ thread: { model: (thread.model ?? null) as string | null }, config })
     const cwd = await resolveProjectDir({ project })
     const sessionId = thread.claudeSessionId as string | null
     const priorMessages = (thread.messages ?? []) as Message[]
@@ -43,7 +54,7 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
     const devServerLogPath = getDevServerLogPath(thread.projectId as string) ?? undefined
 
     // Spawn Claude in background (not awaited — runs independently)
-    runClaude({ turnKey, threadId: id, message: input.content, mode, sessionId, cwd, priorMessages, devServerLogPath, attachments })
+    runClaude({ turnKey, threadId: id, message: input.content, mode, model, sessionId, cwd, priorMessages, devServerLogPath, attachments })
 
     return reply.send({ turnKey })
   })

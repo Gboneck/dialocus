@@ -1,8 +1,10 @@
-import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useState, useEffect } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams, useNavigate } from '@tanstack/react-router'
-import { threadsApi } from '../api.js'
+import { threadsApi, configApi } from '../api.js'
+import { DEFAULT_MODEL } from '@dialocus/shared'
 import type { Mode } from '@dialocus/shared'
+import { ModelCombobox } from './model-combobox.js'
 
 export function ThreadSetupForm() {
   const params = useParams({ strict: false }) as { projectId: string }
@@ -12,12 +14,27 @@ export function ThreadSetupForm() {
   const [title, setTitle] = useState('')
   const [mode, setMode] = useState<Mode>('tech-lead')
 
+  // Pre-fill the model with the global chat default; the field is editable and free
+  // text. `defaultModel` is what an unchanged field means "track the global default".
+  const { data: config } = useQuery({ queryKey: ['config'], queryFn: configApi.get })
+  const defaultModel = config?.chatModel ?? DEFAULT_MODEL
+  const [model, setModel] = useState(DEFAULT_MODEL)
+  useEffect(() => {
+    if (config) setModel(config.chatModel)
+  }, [config])
+
   const createMutation = useMutation({
-    mutationFn: () =>
-      threadsApi.create(params.projectId, {
+    mutationFn: () => {
+      const trimmed = model.trim()
+      // Omit when it equals the global default so the thread stays on null and keeps
+      // tracking the global chat default rather than silently pinning a value.
+      const modelOverride = trimmed && trimmed !== defaultModel ? trimmed : undefined
+      return threadsApi.create(params.projectId, {
         title: title.trim(),
         mode,
-      }),
+        ...(modelOverride ? { model: modelOverride } : {}),
+      })
+    },
     onSuccess: (thread) => {
       queryClient.invalidateQueries({ queryKey: ['threads', params.projectId] })
       navigate({
@@ -80,6 +97,12 @@ export function ThreadSetupForm() {
                 <div className="text-xs mt-1 opacity-70">Read-only — specs and decisions</div>
               </button>
             </div>
+          </div>
+
+          {/* Model */}
+          <div className="mt-6">
+            <label className="block text-sm text-gray-300 mb-2">Model</label>
+            <ModelCombobox value={model} onChange={setModel} placeholder={defaultModel} />
           </div>
 
           {/* Error */}

@@ -4,11 +4,12 @@ import { mkdir, rm } from 'fs/promises'
 import path from 'path'
 import { pipeline } from 'stream/promises'
 import { createWriteStream } from 'fs'
-import { CreateThreadSchema } from '@dialocus/shared'
+import { CreateThreadSchema, UpdateThreadModelSchema } from '@dialocus/shared'
 import type { Message } from '@dialocus/shared'
 import { getDb } from '../db.js'
 import { resolveProjectDir } from '../project-paths.js'
 import { summarizeMessages } from '../claude-runner.js'
+import { getConfig } from './global-config.js'
 
 const ALLOWED_MIME_TYPES = new Set([
   'image/png',
@@ -35,6 +36,8 @@ export function registerThreadRoutes({ app }: { app: FastifyInstance }): void {
       mode: input.mode,
       title: input.title,
       claudeSessionId: null,
+      // Null → the thread tracks the global chat default; a value pins this thread.
+      model: input.model ?? null,
       messages: [],
       createdAt: now,
       updatedAt: now,
@@ -55,6 +58,24 @@ export function registerThreadRoutes({ app }: { app: FastifyInstance }): void {
     if (!thread) return reply.code(404).send({ error: 'Thread not found' })
     const { _id, ...t } = thread
     return t
+  })
+
+  // Edit a thread's chat model override. Does NOT reset claudeSessionId — the next
+  // --resume turn simply runs under the new model (T-090).
+  app.put('/api/threads/:id/model', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const { model } = UpdateThreadModelSchema.parse(req.body)
+
+    const now = new Date().toISOString()
+    const result = await col().findOneAndUpdate(
+      { id },
+      { $set: { model, updatedAt: now } },
+      { returnDocument: 'after' },
+    )
+    if (!result) return reply.code(404).send({ error: 'Thread not found' })
+
+    const { _id, ...thread } = result
+    return thread
   })
 
   app.delete('/api/threads/:id', async (req, reply) => {
@@ -117,10 +138,11 @@ export function registerThreadRoutes({ app }: { app: FastifyInstance }): void {
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
     const cwd = await resolveProjectDir({ project })
+    const config = await getConfig()
     const toCompress = messages.slice(0, -5)
     const toKeep = messages.slice(-5)
 
-    const summaryText = await summarizeMessages(toCompress, cwd)
+    const summaryText = await summarizeMessages({ messages: toCompress, cwd, model: config.summarizeModel })
 
     const now = new Date().toISOString()
     const newThread = {
@@ -129,6 +151,8 @@ export function registerThreadRoutes({ app }: { app: FastifyInstance }): void {
       mode: thread.mode as string,
       title: thread.title as string,
       claudeSessionId: null,
+      // Carry the model override so a downshifted thread stays downshifted post-compress.
+      model: (thread.model ?? null) as string | null,
       messages: [
         { role: 'assistant' as const, content: summaryText, timestamp: now },
         ...toKeep,

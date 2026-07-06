@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { configApi, secretsKeyApi } from '../api.js'
 import type { Tool, SetSecretsKeyInput } from '@dialocus/shared'
 import { SetUpThisMachineSection } from './setup-machine-section.js'
+import { ModelCombobox } from './model-combobox.js'
 
 export function GlobalSettings() {
   return (
@@ -17,12 +18,85 @@ export function GlobalSettings() {
         field="testSetupInstructionsMd"
         placeholder="Instructions for creating TEST_SETUP.md in each project..."
       />
+      <ModelsSection />
       <BootstrapSettingsSection />
       <SetUpThisMachineSection />
       <SecretsEncryptionSection />
       <ToolsSection />
       <SyncAllSection />
     </div>
+  )
+}
+
+// The four global per-spawn-task model defaults (T-090). Chat is also the
+// per-thread default a thread can override. Each field is free text — an alias
+// resolves to the latest of that tier, a full id pins a version.
+function ModelsSection() {
+  const queryClient = useQueryClient()
+  const [chatModel, setChatModel] = useState('')
+  const [summarizeModel, setSummarizeModel] = useState('')
+  const [proposalModel, setProposalModel] = useState('')
+  const [draftTicketModel, setDraftTicketModel] = useState('')
+  const [feedback, setFeedback] = useState('')
+
+  const { data } = useQuery({
+    queryKey: ['config'],
+    queryFn: configApi.get,
+  })
+
+  useEffect(() => {
+    if (data) {
+      setChatModel(data.chatModel ?? '')
+      setSummarizeModel(data.summarizeModel ?? '')
+      setProposalModel(data.proposalModel ?? '')
+      setDraftTicketModel(data.draftTicketModel ?? '')
+    }
+  }, [data])
+
+  const saveMutation = useMutation({
+    mutationFn: () => configApi.update({ chatModel, summarizeModel, proposalModel, draftTicketModel }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['config'] })
+      setFeedback('Saved')
+      setTimeout(() => setFeedback(''), 2000)
+    },
+  })
+
+  const fields: { label: string; value: string; onChange: (v: string) => void }[] = [
+    { label: 'Chat (default)', value: chatModel, onChange: setChatModel },
+    { label: 'Summarize', value: summarizeModel, onChange: setSummarizeModel },
+    { label: 'Proposals', value: proposalModel, onChange: setProposalModel },
+    { label: 'Draft ticket', value: draftTicketModel, onChange: setDraftTicketModel },
+  ]
+
+  return (
+    <section>
+      <h2 className="text-base font-medium text-white mt-10 mb-1">Models</h2>
+      <p className="text-sm text-gray-400 mb-4">
+        Chat is the per-thread default; a thread can override it. Aliases like <code>opus</code>{' '}
+        resolve to the latest of that tier; full ids pin a version.
+      </p>
+
+      <div className="space-y-4 max-w-md">
+        {fields.map((f) => (
+          <label key={f.label} className="block">
+            <span className="block text-xs text-gray-400 mb-1">{f.label}</span>
+            <ModelCombobox value={f.value} onChange={f.onChange} />
+          </label>
+        ))}
+      </div>
+
+      <div className="flex items-center gap-3 mt-3">
+        <button
+          onClick={() => saveMutation.mutate()}
+          disabled={saveMutation.isPending}
+          className="text-sm border border-gray-600 text-gray-300 rounded px-4 py-1.5 hover:bg-gray-700/50 disabled:opacity-50"
+        >
+          {saveMutation.isPending ? 'Saving...' : 'Save'}
+        </button>
+        {feedback && <span className="text-sm text-green-400">{feedback}</span>}
+      </div>
+    </section>
   )
 }
 

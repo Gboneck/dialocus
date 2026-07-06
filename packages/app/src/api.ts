@@ -285,6 +285,9 @@ export const threadsApi = {
   get: (id: string) => fetchJSON<Thread>(`${BASE}/threads/${id}`),
   create: (projectId: string, input: CreateThreadInput) =>
     fetchJSON<Thread>(`${BASE}/projects/${projectId}/threads`, { method: 'POST', body: JSON.stringify(input) }),
+  // Edit a thread's chat model override (does not reset its Claude session).
+  updateModel: (id: string, model: string) =>
+    fetchJSON<Thread>(`${BASE}/threads/${id}/model`, { method: 'PUT', body: JSON.stringify({ model }) }),
   delete: (id: string) =>
     fetchJSON<void>(`${BASE}/threads/${id}`, { method: 'DELETE' }),
   compress: (id: string) =>

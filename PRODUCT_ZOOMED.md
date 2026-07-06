@@ -24,6 +24,37 @@ Mode cannot be changed after thread creation. This is intentional — it's a saf
 
 ---
 
+## Model Selection (T-090)
+
+The model each `claude` spawn runs under is configurable, not hardcoded. There are
+**four global defaults**, one per spawn task — interactive **chat**, thread
+**summarize**, next-steps **proposal** generation, and **ticket drafting** — each a
+field on `GlobalConfig`, edited in Global Settings → Models.
+
+A thread additionally carries an optional **chat model override** (`Thread.model`).
+The resolution rule for a chat turn is:
+
+```
+effective chat model = thread.model ?? GlobalConfig.chatModel
+```
+
+Unlike `mode`, the override is **editable after creation** (chosen at thread
+creation, changed inline from the thread header) — downshifting a thread to a
+cheaper model mid-conversation is the point of per-thread control. Changing it does
+**not** reset `claudeSessionId`: the next `--resume` turn simply runs under the new
+model.
+
+Models are **free text**, not a closed dropdown — there is no way to enumerate
+models from the `claude` CLI. `--model` accepts an alias (`opus`/`sonnet`/`haiku`,
+resolving to the latest of that tier) or a full id (`claude-opus-4-8`, pinning a
+version); any string the user types is passed straight through. The UI seeds a
+combobox with known suggestions. `DEFAULT_MODEL = claude-opus-4-8` equals the
+previously-hardcoded value, so behavior is unchanged until a setting is edited. An
+empty string is invalid (`--model ''` would break the spawn). Provider switching (a
+different vendor entirely) is out of scope — this is model selection within Claude.
+
+---
+
 ## Session Lifecycle
 
 ```

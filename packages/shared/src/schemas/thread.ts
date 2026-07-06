@@ -25,6 +25,9 @@ export const ThreadSchema = z.object({
   mode: ModeSchema,
   title: z.string().min(1),
   claudeSessionId: z.string().nullable().default(null),
+  // Per-thread chat model override (T-090). Null → use GlobalConfig.chatModel.
+  // Editable after creation (unlike `mode`); changing it does not reset the session.
+  model: z.string().min(1).nullable().default(null),
   // Explicit link back to the Next Steps proposal this thread discusses (set on
   // promote, cleared when the proposal is removed). Null for ordinary threads.
   proposalId: z.string().uuid().nullable().optional(),
@@ -38,9 +41,17 @@ export type Thread = z.infer<typeof ThreadSchema>
 export const CreateThreadSchema = z.object({
   mode: ModeSchema,
   title: z.string().min(1),
+  model: z.string().min(1).optional(),
 })
 
 export type CreateThreadInput = z.infer<typeof CreateThreadSchema>
+
+// Body for editing a thread's chat model override (PUT /api/threads/:id/model).
+export const UpdateThreadModelSchema = z.object({
+  model: z.string().min(1),
+})
+
+export type UpdateThreadModelInput = z.infer<typeof UpdateThreadModelSchema>
 
 export const SendMessageSchema = z.object({
   content: z.string().min(1),
