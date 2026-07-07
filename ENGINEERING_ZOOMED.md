@@ -284,7 +284,9 @@ Chat responses bypass Fastify's response handling entirely. The route writes dir
 - **Mutations:** TanStack Query mutations with `onSuccess` invalidation of related queries.
 
 ### Frontend-Backend Communication
-Thin fetch wrapper in `api.ts`. `fetchJSON<T>()` handles content-type, error extraction, and 204 responses. Chat is special — `chatApi.send()` returns the raw `Response` for manual stream reading. Vite proxies `/api` and `/events` to the API server during dev.
+Thin fetch wrapper in `api.ts`. `fetchJSON<T>()` handles content-type, error extraction, and 204 responses. Chat is special — `chatApi.send()` returns the raw `Response` for manual stream reading. Vite proxies `/api`, `/ws` (with `ws: true`), and `/events` to the API server during dev.
+
+**The turn-stream websocket connects same-origin (T-096).** `turnStreamUrl` in `useThreadChat.ts` builds `ws(s)://<window.location.host>/ws/turns/<turnKey>` — protocol follows the page (`https:` → `wss:`), host is the page's host verbatim, no port ever hardcoded. The client must never target `:3061` directly: locally the Vite `/ws` proxy forwards to the API, and over Tailscale `tailscale serve` exposes only 443, so a direct `:3061` connection has nothing terminating TLS and fails silently (`ws.onerror`/`onclose` swallow it) — messages send but no chunks ever arrive. That was the pre-T-096 bug.
 
 ---
 
@@ -307,7 +309,7 @@ pnpm dev          # scripts/dev.mjs: auto tailscale serve (when available) + API
 - **One-time tailnet toggle.** On a tailnet where Serve/HTTPS was never enabled, `tailscale serve` prints "Serve is not enabled on your tailnet" + an enable URL **to stdout and waits** (it binds once the toggle is flipped in the admin console). The wrapper watches for this and surfaces it as a `WARN:` — otherwise the printed HTTPS URL would just be dead. Note Tailscale HTTPS certs put the machine name in public CT logs (their flow says so).
 - **Vite 6 `allowedHosts` is required.** The DNS-rebind guard 403s the MagicDNS `Host` header; `server.allowedHosts: ['.ts.net']` in `packages/app/vite.config.ts` allows it (leading dot = any subdomain). Verified: ts.net Host header → 200, `/api` and a `/ws/turns/:key` 101 upgrade work through the chain.
 - **HMR needs no config** (verified from the injected `/@vite/client` constants): with `server.hmr` unset, `socketProtocol = null || (https ? "wss" : "ws")` and host/port derive from the page origin — so the ts.net page uses `wss://<host>.ts.net` (443, proxied by serve, which passes websockets) while `localhost:3060` keeps plain `ws://localhost:3060`. Do not hardcode `clientPort: 443`; it would break the localhost origin.
-- The `/events` vite proxy entry (and the SW denylist entry) is **vestigial** — no `/events` route exists in the API anymore; streaming rides `/api` fetch-streamed responses and `/ws/turns/:turnKey`.
+- The `/events` vite proxy entry (and the SW denylist entry) is **vestigial** — no `/events` route exists in the API anymore; streaming rides `/api` fetch-streamed responses and `/ws/turns/:turnKey`. T-094's "nothing hits `:3061` from outside" had one exception: `useThreadChat` hardcoded `:3061` into the turn-stream websocket URL, so streaming was dead over Tailscale (send worked via the `/api` proxy, chunks never arrived). Fixed in T-096 — the client now connects same-origin via `turnStreamUrl` (see Frontend-Backend Communication).
 
 **Environment** (`packages/api/.env`):
 ```

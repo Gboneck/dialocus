@@ -20,6 +20,19 @@ interface UseThreadChatResult {
 
 const STORAGE_PREFIX = 'dialocus:turn:'
 
+// Same-origin on purpose: the page origin is the only address guaranteed reachable
+// from wherever the app is served. Locally, Vite's `/ws` proxy forwards to the API
+// (:3061); over Tailscale, `tailscale serve` exposes only 443, so a hardcoded API
+// port would point at nothing and streaming would silently die.
+export function turnStreamUrl({ locationProtocol, locationHost, turnKey }: {
+  locationProtocol: string
+  locationHost: string
+  turnKey: string
+}): string {
+  const wsProtocol = locationProtocol === 'https:' ? 'wss:' : 'ws:'
+  return `${wsProtocol}//${locationHost}/ws/turns/${turnKey}`
+}
+
 export function useThreadChat(
   threadId: string | undefined,
   callbacks: ThreadChatCallbacks,
@@ -30,9 +43,11 @@ export function useThreadChat(
   callbacksRef.current = callbacks
 
   function connectToTurn(turnKey: string) {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const apiHost = window.location.hostname + ':3061'
-    const ws = new WebSocket(`${protocol}//${apiHost}/ws/turns/${turnKey}`)
+    const ws = new WebSocket(turnStreamUrl({
+      locationProtocol: window.location.protocol,
+      locationHost: window.location.host,
+      turnKey,
+    }))
     wsRef.current = ws
     setStatus('streaming')
 
