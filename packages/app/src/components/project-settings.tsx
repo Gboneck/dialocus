@@ -13,6 +13,16 @@ import { PullLatestButton } from './pull-latest-button.js'
 
 type SettingsTab = 'overview' | 'git' | 'tickets' | 'context' | 'next-steps' | 'secrets' | 'deploy'
 
+const SETTINGS_TABS: [SettingsTab, string][] = [
+  ['overview', 'Overview'],
+  ['git', 'Git'],
+  ['tickets', 'Tickets'],
+  ['context', 'Context'],
+  ['next-steps', 'Next Steps'],
+  ['secrets', 'Secrets'],
+  ['deploy', 'Deploy'],
+]
+
 export function ProjectSettings() {
   const params = useParams({ strict: false }) as { projectId: string }
   const navigate = useNavigate()
@@ -160,6 +170,18 @@ export function ProjectSettings() {
     }
   }, [logData?.content, selectedStepId, runStatus?.steps])
 
+  // Phase badge for the run modal — shown in the mobile header and the desktop sidebar.
+  const runPhaseColor =
+    runStatus?.phase === 'done' ? 'text-green-400'
+    : runStatus?.phase === 'failed' ? 'text-red-400'
+    : runStatus?.phase === 'coding' ? 'text-yellow-400'
+    : 'text-blue-400'
+  const runPhaseLabel =
+    runStatus?.phase === 'done' ? 'Done'
+    : runStatus?.phase === 'failed' ? 'Failed'
+    : runStatus?.phase === 'coding' ? `Coding (${runStatus.iteration})`
+    : `Testing (${runStatus?.iteration})`
+
   // --- Ticket editor ---
   const { data: ticketContentData } = useQuery({
     queryKey: ['ticketContent', params.projectId, editingTicketFilename],
@@ -265,87 +287,30 @@ export function ProjectSettings() {
 
   return (
     <div className="flex flex-col h-full">
-      <div className="px-6 pt-6">
+      <div className="px-4 pt-4 md:px-6 md:pt-6">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-semibold text-white">Project Settings</h2>
           <PullLatestButton projectId={params.projectId} />
         </div>
 
-        <div className="flex items-center gap-1 mt-4">
-          <button
-            onClick={() => setSettingsTab('overview')}
-            className={`px-3 py-1.5 text-sm font-medium rounded-t transition-colors ${
-              settingsTab === 'overview'
-                ? 'text-white border-b-2 border-blue-500'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            Overview
-          </button>
-          <button
-            onClick={() => setSettingsTab('git')}
-            className={`px-3 py-1.5 text-sm font-medium rounded-t transition-colors ${
-              settingsTab === 'git'
-                ? 'text-white border-b-2 border-blue-500'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            Git
-          </button>
-          <button
-            onClick={() => setSettingsTab('tickets')}
-            className={`px-3 py-1.5 text-sm font-medium rounded-t transition-colors ${
-              settingsTab === 'tickets'
-                ? 'text-white border-b-2 border-blue-500'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            Tickets
-          </button>
-          <button
-            onClick={() => setSettingsTab('context')}
-            className={`px-3 py-1.5 text-sm font-medium rounded-t transition-colors ${
-              settingsTab === 'context'
-                ? 'text-white border-b-2 border-blue-500'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            Context
-          </button>
-          <button
-            onClick={() => setSettingsTab('next-steps')}
-            className={`px-3 py-1.5 text-sm font-medium rounded-t transition-colors ${
-              settingsTab === 'next-steps'
-                ? 'text-white border-b-2 border-blue-500'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            Next Steps
-          </button>
-          <button
-            onClick={() => setSettingsTab('secrets')}
-            className={`px-3 py-1.5 text-sm font-medium rounded-t transition-colors ${
-              settingsTab === 'secrets'
-                ? 'text-white border-b-2 border-blue-500'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            Secrets
-          </button>
-          <button
-            onClick={() => setSettingsTab('deploy')}
-            className={`px-3 py-1.5 text-sm font-medium rounded-t transition-colors ${
-              settingsTab === 'deploy'
-                ? 'text-white border-b-2 border-blue-500'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            Deploy
-          </button>
+        <div className="flex items-center gap-1 mt-4 overflow-x-auto scrollbar-none">
+          {SETTINGS_TABS.map(([tab, label]) => (
+            <button
+              key={tab}
+              onClick={() => setSettingsTab(tab)}
+              className={`shrink-0 whitespace-nowrap px-3 py-2.5 md:py-1.5 text-sm font-medium rounded-t transition-colors ${
+                settingsTab === tab
+                  ? 'text-white border-b-2 border-blue-500'
+                  : 'text-gray-400 hover:text-gray-200'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-6 max-w-2xl">
+      <div className="flex-1 overflow-y-auto p-4 md:p-6 max-w-2xl">
         {settingsTab === 'overview' && (
           <div className="space-y-6">
             <div>
@@ -406,7 +371,7 @@ export function ProjectSettings() {
             {/* Dev Server Controls */}
             <div>
               <label className="block text-sm font-medium text-gray-300 mb-2">Dev Server</label>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <button
                   onClick={() => startServerMutation.mutate()}
                   disabled={startServerMutation.isPending}
@@ -465,13 +430,13 @@ export function ProjectSettings() {
             </div>
 
             {logsModalOpen && (
-              <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setLogsModalOpen(false)}>
-                <div className="bg-gray-800 border border-gray-700 rounded-lg w-[700px] max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+              <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 md:p-4" onClick={() => setLogsModalOpen(false)}>
+                <div className="bg-gray-800 w-full h-full flex flex-col md:h-auto md:max-h-[80vh] md:max-w-[700px] md:border md:border-gray-700 md:rounded-lg" onClick={(e) => e.stopPropagation()}>
                   <div className="flex items-center justify-between px-4 py-3 border-b border-gray-700">
                     <h3 className="text-sm font-medium text-white">Dev Server Logs</h3>
                     <div className="flex items-center gap-3">
-                      <button onClick={() => refetchLogs()} className="text-xs text-blue-400 hover:text-blue-300">Refresh</button>
-                      <button onClick={() => setLogsModalOpen(false)} className="text-gray-400 hover:text-white text-lg leading-none">&times;</button>
+                      <button onClick={() => refetchLogs()} className="text-xs text-blue-400 hover:text-blue-300 p-2 -m-2">Refresh</button>
+                      <button onClick={() => setLogsModalOpen(false)} className="text-gray-400 hover:text-white text-lg leading-none p-3 -m-3">&times;</button>
                     </div>
                   </div>
                   <div className="flex-1 overflow-y-auto p-4">
@@ -482,7 +447,7 @@ export function ProjectSettings() {
             )}
 
             {/* Action buttons */}
-            <div className="flex gap-2 pt-2">
+            <div className="flex flex-wrap gap-2 pt-2">
               <button
                 onClick={() => updateMutation.mutate()}
                 disabled={!name.trim() || updateMutation.isPending}
@@ -625,7 +590,7 @@ export function ProjectSettings() {
                                     e.stopPropagation()
                                     setProgressTicketId(ticket.ticketId)
                                   }}
-                                  className="text-gray-600 hover:text-gray-300 transition-colors"
+                                  className="flex items-center justify-center w-11 h-11 -my-3 -ml-1 text-gray-400 hover:text-gray-200 transition-colors"
                                   title="View run logs"
                                 >
                                   <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
@@ -645,31 +610,33 @@ export function ProjectSettings() {
               )}
             </div>
 
-            {/* Run Modal (two-panel: step list + log) */}
+            {/* Run Modal — step list + log. Full-screen sheet with a horizontal step-chip
+                strip on mobile; side-by-side sidebar + log panel at md+. */}
             {progressTicketId && (
-              <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setProgressTicketId(null)}>
-                <div className="bg-gray-800 border border-gray-700 rounded-lg w-[900px] max-h-[80vh] flex" onClick={(e) => e.stopPropagation()}>
-                  {/* Left sidebar: step list */}
-                  <div className="w-48 shrink-0 border-r border-gray-700 flex flex-col">
-                    <div className="px-3 py-3 border-b border-gray-700">
+              <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 md:p-4" onClick={() => setProgressTicketId(null)}>
+                <div className="bg-gray-800 w-full h-full flex flex-col md:h-auto md:max-h-[80vh] md:max-w-[900px] md:flex-row md:border md:border-gray-700 md:rounded-lg" onClick={(e) => e.stopPropagation()}>
+                  {/* Mobile header: ticket id + phase + close */}
+                  <div className="md:hidden flex items-center justify-between px-4 py-3 border-b border-gray-700">
+                    <div>
                       <div className="text-xs font-mono text-gray-400">{progressTicketId}</div>
                       {runStatus?.phase && (
-                        <div className={`text-xs mt-0.5 ${
-                          runStatus.phase === 'done' ? 'text-green-400'
-                          : runStatus.phase === 'failed' ? 'text-red-400'
-                          : runStatus.phase === 'coding' ? 'text-yellow-400'
-                          : 'text-blue-400'
-                        }`}>
-                          {runStatus.phase === 'done' ? 'Done'
-                            : runStatus.phase === 'failed' ? 'Failed'
-                            : runStatus.phase === 'coding' ? `Coding (${runStatus.iteration})`
-                            : `Testing (${runStatus.iteration})`}
-                        </div>
+                        <div className={`text-xs mt-0.5 ${runPhaseColor}`}>{runPhaseLabel}</div>
                       )}
                     </div>
-                    <div className="flex-1 overflow-y-auto py-1">
+                    <button onClick={() => setProgressTicketId(null)} className="text-gray-400 hover:text-white text-xl leading-none p-3 -m-3">&times;</button>
+                  </div>
+
+                  {/* Step list: horizontal chip strip on mobile, left sidebar at md+ */}
+                  <div className="shrink-0 border-b border-gray-700 md:border-b-0 md:border-r md:w-48 md:flex md:flex-col">
+                    <div className="hidden md:block px-3 py-3 border-b border-gray-700">
+                      <div className="text-xs font-mono text-gray-400">{progressTicketId}</div>
+                      {runStatus?.phase && (
+                        <div className={`text-xs mt-0.5 ${runPhaseColor}`}>{runPhaseLabel}</div>
+                      )}
+                    </div>
+                    <div className="flex overflow-x-auto scrollbar-none md:flex-1 md:flex-col md:overflow-x-visible md:overflow-y-auto md:py-1">
                       {runStatus?.phase === null || !runStatus?.steps?.length ? (
-                        <p className="px-3 py-2 text-xs text-gray-500">No run data yet.</p>
+                        <p className="px-3 py-2 text-xs text-gray-500 whitespace-nowrap">No run data yet.</p>
                       ) : (
                         runStatus.steps.map((step: RunStep) => {
                           const stepDot = step.status === 'done' ? 'bg-green-400'
@@ -680,7 +647,7 @@ export function ProjectSettings() {
                             <button
                               key={step.id}
                               onClick={() => setSelectedStepId(step.id)}
-                              className={`w-full text-left px-3 py-2 flex items-center gap-2 text-xs hover:bg-gray-700/50 ${
+                              className={`shrink-0 flex items-center gap-2 px-3 py-3 text-xs whitespace-nowrap hover:bg-gray-700/50 md:w-full md:py-2 md:text-left ${
                                 selectedStepId === step.id ? 'bg-gray-700' : ''
                               }`}
                             >
@@ -693,13 +660,13 @@ export function ProjectSettings() {
                         })
                       )}
                     </div>
-                    <div className="px-3 py-2 border-t border-gray-700">
+                    <div className="hidden md:block px-3 py-2 border-t border-gray-700">
                       <button onClick={() => setProgressTicketId(null)} className="text-xs text-gray-400 hover:text-white">Close</button>
                     </div>
                   </div>
 
-                  {/* Right panel: log content */}
-                  <div className="flex-1 flex flex-col min-w-0">
+                  {/* Log panel */}
+                  <div className="flex-1 flex flex-col min-w-0 min-h-0">
                     <div className="px-4 py-3 border-b border-gray-700 flex items-center justify-between">
                       <span className="text-sm font-medium text-white">
                         {selectedStepId
@@ -709,7 +676,7 @@ export function ProjectSettings() {
                     </div>
                     <div className="flex-1 overflow-y-auto p-4 bg-gray-900" ref={logPanelRef}>
                       {!selectedStepId ? (
-                        <p className="text-xs text-gray-500">Select a step from the sidebar to view its log output.</p>
+                        <p className="text-xs text-gray-500">Select a step to view its log output.</p>
                       ) : (
                         <pre className="text-xs text-gray-300 font-mono whitespace-pre-wrap">{logData?.content || 'No output yet.'}</pre>
                       )}
@@ -721,23 +688,28 @@ export function ProjectSettings() {
 
             {/* Ticket Editor Modal */}
             {editingTicketFilename && (
-              <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={() => setEditingTicketFilename(null)}>
-                <div className="bg-gray-800 border border-gray-700 rounded-lg w-[800px] max-h-[85vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
-                  <div className="px-4 py-3 border-b border-gray-700">
-                    <label className="block text-xs text-gray-400 mb-1">Filename</label>
-                    <input
-                      type="text"
-                      value={editorFilename}
-                      onChange={(e) => setEditorFilename(e.target.value)}
-                      className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-1.5 text-sm text-white font-mono focus:outline-none focus:border-blue-500"
-                    />
+              <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 md:p-4" onClick={() => setEditingTicketFilename(null)}>
+                <div className="bg-gray-800 w-full h-full flex flex-col md:h-auto md:max-h-[85vh] md:max-w-[800px] md:border md:border-gray-700 md:rounded-lg" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex items-start gap-3 px-4 py-3 border-b border-gray-700">
+                    <div className="flex-1 min-w-0">
+                      <label className="block text-xs text-gray-400 mb-1">Filename</label>
+                      <input
+                        type="text"
+                        value={editorFilename}
+                        onChange={(e) => setEditorFilename(e.target.value)}
+                        className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-1.5 text-sm text-white font-mono focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                    <button onClick={() => setEditingTicketFilename(null)} className="md:hidden text-gray-400 hover:text-white text-xl leading-none p-3 -m-1">&times;</button>
                   </div>
-                  <div className="flex-1 overflow-y-auto p-4">
+                  {/* Mobile: editor takes the remaining height and scrolls internally (keeps the
+                      footer reachable with the on-screen keyboard up). Desktop: unchanged. */}
+                  <div className="flex-1 min-h-0 overflow-hidden md:overflow-y-auto p-4">
                     {ticketContentData ? (
                       <MarkdownEditor
                         value={editorContent}
                         onChange={setEditorContent}
-                        className="min-h-[50vh]"
+                        className="h-full md:h-auto md:min-h-[50vh]"
                       />
                     ) : (
                       <p className="text-sm text-gray-500">Loading...</p>
@@ -779,7 +751,7 @@ export function ProjectSettings() {
 
         {settingsTab === 'context' && (
           <div className="space-y-3">
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
               {([
                 ['product', 'Product'],
                 ['product-zoomed', 'Product (detailed)'],
@@ -789,7 +761,7 @@ export function ProjectSettings() {
                 <button
                   key={tab}
                   onClick={() => setActiveDocTab(tab)}
-                  className={`px-3 py-1.5 text-xs font-medium rounded-t ${
+                  className={`shrink-0 whitespace-nowrap px-3 py-3 md:py-1.5 text-xs font-medium rounded-t ${
                     activeDocTab === tab
                       ? 'bg-gray-700 text-white'
                       : 'text-gray-400 hover:text-gray-200'

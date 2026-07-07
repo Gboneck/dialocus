@@ -16,3 +16,11 @@ body {
 ::-webkit-scrollbar-thumb {
   @apply bg-gray-700 rounded-full;
 }
+
+/* Hide the scrollbar on horizontally scrolling tab/chip strips while keeping scrollability */
+.scrollbar-none {
+  scrollbar-width: none;
+}
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
+}

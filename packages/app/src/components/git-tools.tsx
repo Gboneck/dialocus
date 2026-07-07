@@ -130,7 +130,7 @@ export function GitTools({ projectId }: { projectId: string }) {
           placeholder="Describe what changed"
           className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-blue-500"
         />
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <button
             onClick={() => commitPushMutation.mutate()}
             disabled={commitDisabled}

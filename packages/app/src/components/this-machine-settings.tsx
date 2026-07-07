@@ -95,7 +95,7 @@ export function ThisMachineSettings({ projectId }: { projectId: string }) {
             {status.ahead ? <span className="text-blue-400"> · {status.ahead} ahead</span> : null}
             {!status.dirty && !status.behind && !status.ahead && <span className="text-green-400"> · up to date</span>}
           </p>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => pullMutation.mutate()}
               disabled={pullMutation.isPending}

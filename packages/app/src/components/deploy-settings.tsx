@@ -99,7 +99,7 @@ export function DeploySettings({ projectId }: { projectId: string }) {
     <div className="space-y-8">
       {/* Status */}
       <div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="inline-flex items-center gap-1.5 text-sm font-medium">
             <span className={`inline-block w-2 h-2 rounded-full ${badge.dot}`} />
             <span className={badge.text_color}>{badge.text}</span>
@@ -124,7 +124,7 @@ export function DeploySettings({ projectId }: { projectId: string }) {
 
       {/* Actions */}
       <div className="space-y-2">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => triggerMutation.mutate()}
             disabled={!paramsComplete || triggerMutation.isPending}
@@ -169,7 +169,7 @@ export function DeploySettings({ projectId }: { projectId: string }) {
               return (
                 <div
                   key={d.id}
-                  className="flex items-center justify-between py-2.5 border-b border-gray-700/50 text-sm"
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-2.5 border-b border-gray-700/50 text-sm"
                 >
                   <span className="inline-flex items-center gap-2">
                     <span className={`inline-block w-1.5 h-1.5 rounded-full ${b.dot}`} />

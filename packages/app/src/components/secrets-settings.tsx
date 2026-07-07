@@ -281,8 +281,8 @@ export function SecretsSettings({ projectId }: { projectId: string }) {
         <label className="block text-sm font-medium text-gray-300 mb-2">Secrets</label>
         <div className="space-y-2">
           {rows.map((row) => (
-            <div key={row.id} className="flex items-center gap-2">
-              <div className="w-1/3 flex items-center gap-1.5">
+            <div key={row.id} className="flex flex-wrap items-center gap-2">
+              <div className="w-full md:w-1/3 flex items-center gap-1.5">
                 <input
                   type="text"
                   value={row.key}
@@ -304,7 +304,7 @@ export function SecretsSettings({ projectId }: { projectId: string }) {
                 value={row.value}
                 onChange={(e) => updateRow(row.id, { value: e.target.value, touched: true, loaded: true })}
                 placeholder={row.isTracked && !row.loaded ? '•••••••• (hidden)' : 'value'}
-                className="flex-1 bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm text-white font-mono placeholder-gray-500 focus:outline-none focus:border-blue-500"
+                className="flex-1 min-w-0 bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm text-white font-mono placeholder-gray-500 focus:outline-none focus:border-blue-500"
               />
               <button
                 onClick={() => toggleReveal(row)}

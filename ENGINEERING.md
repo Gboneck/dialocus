@@ -51,7 +51,7 @@ User message → API stores it → spawns `claude` CLI in project dir → stream
 - Zod schemas in `@dialocus/shared` as source of truth; types via `z.infer`
 - DB queries inline in route handlers, no abstraction layer
 - Frontend state: TanStack Query (server), Zustand (global UI), React state (streaming)
-- Responsive shell (`app.tsx`): static two-column layout at `md`+, off-canvas drawer below `md`. The drawer open/closed flag lives in the app Zustand store (`isSidebarOpen`, not persisted); a mobile top bar's hamburger toggles it, and the shell subscribes to the router pathname to auto-close on every navigation (one traceable close path). Scope is chat-first — config screens stay desktop-shaped.
+- Responsive shell (`app.tsx`): static two-column layout at `md`+, off-canvas drawer below `md`. The drawer open/closed flag lives in the app Zustand store (`isSidebarOpen`, not persisted); a mobile top bar's hamburger toggles it, and the shell subscribes to the router pathname to auto-close on every navigation (one traceable close path). Project Settings is also mobile-usable (T-095): its tab bars scroll horizontally and its three modals (dev logs, run progress, ticket editor) become full-screen sheets below `md`. The bootstrap wizard and Global Settings stay desktop-shaped.
 
 ## How to Run
 ```bash
