@@ -88,4 +88,46 @@ If nothing needed updating, say why.
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Code:**
+- New `packages/app/src/components/linked-accounts.ts` — pure rules for the
+  section: `LINKED_ACCOUNT_FIELDS` (field key ↔ label ↔ AuthStatus CLI),
+  `linkedAccountOptions` (host default first, then host logins, then a stored
+  value missing from the host — flagged "(not logged in on this host)" but
+  selectable; `hostAccounts === undefined` = auth probe still loading → stored
+  value listed unflagged, no false flash), `selectionsFromProject` (absent →
+  host default) and `linkedAccountsSavePayload` (host default → `null`, since
+  absent means "don't touch" in `UpdateProjectSchema`).
+- New `packages/app/src/components/linked-accounts.test.ts` — 7 node --test
+  cases covering option assembly (host accounts, stored-in-list, stored-missing,
+  CLI absent, auth loading), seeding, and the clear-sends-null payload.
+- `packages/app/src/components/deploy-settings.tsx` — "Linked Accounts" section
+  below Config: heading + one explanatory line (whitespace grouping, no cards),
+  four selects seeded from the `['project', id]` query, options from
+  `['provisioning-auth']`, amber hint under a flagged selection, own save
+  button (`projectsApi.update` → invalidate) with pending/success/error
+  feedback — the file's existing config-save pattern exactly.
+- Native `<select>`s, not shadcn: the app has no shadcn select (only Dialog is
+  Radix); same deliberate deviation T-098 made and documented for the wizard.
+
+**Docs (intentional decision on each):**
+- **PRODUCT.md** — updated: Deploy-tab sentence now mentions the editable
+  Linked Accounts (legacy projects included, empty = active login, missing
+  identity flagged not dropped).
+- **PRODUCT_ZOOMED.md** — updated: "Linked Accounts (T-099)" paragraph in the
+  Deploy Dashboard section with the business rules (host-default clears, every
+  host login offered, stored-but-missing selectable + flagged, wizard seeds new
+  projects / this section serves legacy ones, T-100 consumers).
+- **ENGINEERING.md** — updated: `projects` collection line now points at the
+  Settings → Deploy editor and `linked-accounts.ts`.
+- **ENGINEERING_ZOOMED.md** — updated: "Editing linked identities (T-099)"
+  paragraph after the T-097 identity-selection section — component pattern,
+  pure-module rules, the auth-probe-loading unflagged edge, and why the save
+  maps `''` → `null`.
+
+**QA:** `pnpm -r exec tsc --noEmit` clean; app tests 28/28. Verified live in
+the browser on the real (legacy) Dialocus project at 1280px and 375px: all four
+fields default to Host default; picked gcloud + GitHub accounts → PUT 200,
+"Linked accounts saved", values persist across reload; a fake
+`githubAccount: "other-machine-gh"` (set via PUT) renders flagged with the
+amber hint; switching back to Host default clears all fields to absent
+(record restored to its original legacy state).

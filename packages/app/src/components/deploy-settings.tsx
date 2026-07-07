@@ -1,7 +1,16 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { projectsApi, deployApi } from '../api.js'
+import { projectsApi, deployApi, provisioningApi } from '../api.js'
 import type { Deployment } from '@dialocus/shared'
+import {
+  EMPTY_LINKED_ACCOUNT_SELECTIONS,
+  LINKED_ACCOUNT_FIELDS,
+  linkedAccountOptions,
+  linkedAccountsSavePayload,
+  selectionsFromProject,
+  type LinkedAccountKey,
+  type LinkedAccountSelections,
+} from './linked-accounts.js'
 
 // Deploy config fields edited on this tab. The first five are the manifest
 // params required to scaffold/deploy; the last three have sensible defaults.
@@ -63,6 +72,25 @@ export function DeploySettings({ projectId }: { projectId: string }) {
       projectsApi.update(projectId, Object.fromEntries(
         CONFIG_FIELDS.map((f) => [f.key, config[f.key].trim() || null]),
       )),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['project', projectId] }),
+  })
+
+  // Linked accounts (T-099): which host login each CLI runs as for this
+  // project. Same seed/save shape as the config above, but selects fed by the
+  // host's logins — the pure rules live in linked-accounts.ts.
+  const { data: auth } = useQuery({ queryKey: ['provisioning-auth'], queryFn: provisioningApi.auth })
+
+  const [linkedAccounts, setLinkedAccounts] = useState<LinkedAccountSelections>(EMPTY_LINKED_ACCOUNT_SELECTIONS)
+
+  useEffect(() => {
+    if (project) setLinkedAccounts(selectionsFromProject(project))
+  }, [project])
+
+  const setLinkedAccount = (key: LinkedAccountKey, value: string) =>
+    setLinkedAccounts((prev) => ({ ...prev, [key]: value }))
+
+  const saveAccountsMutation = useMutation({
+    mutationFn: () => projectsApi.update(projectId, linkedAccountsSavePayload(linkedAccounts)),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['project', projectId] }),
   })
 
@@ -224,6 +252,58 @@ export function DeploySettings({ projectId }: { projectId: string }) {
           </button>
           {saveMutation.isSuccess && <span className="text-sm text-green-400">Deploy config saved</span>}
           {saveMutation.isError && <span className="text-sm text-red-400">{(saveMutation.error as Error).message}</span>}
+        </div>
+      </div>
+
+      {/* Linked accounts */}
+      <div>
+        <h3 className="text-sm font-medium text-gray-300 mb-1">Linked Accounts</h3>
+        <p className="text-xs text-gray-500 mb-4">
+          CLI identities used for this project's provisioning, deploys, and git operations. Host default = the
+          host's active login.
+        </p>
+        <div className="space-y-4">
+          {LINKED_ACCOUNT_FIELDS.map((field) => {
+            const options = linkedAccountOptions({
+              hostAccounts: auth?.[field.cli].accounts,
+              storedValue: project?.[field.key],
+            })
+            const selectedIsMissing = options.some((o) => o.missingOnHost && o.value === linkedAccounts[field.key])
+            return (
+              <div key={field.key}>
+                <label className="block text-sm font-medium text-gray-300 mb-1">{field.label}</label>
+                <select
+                  value={linkedAccounts[field.key]}
+                  onChange={(e) => setLinkedAccount(field.key, e.target.value)}
+                  className="w-full bg-gray-700 border border-gray-600 rounded px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-blue-500"
+                >
+                  {options.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+                {selectedIsMissing && (
+                  <p className="text-xs text-amber-400 mt-1">
+                    Not logged in on this host — CLI operations as this identity will fail here until you log in.
+                  </p>
+                )}
+              </div>
+            )
+          })}
+        </div>
+        <div className="flex items-center gap-2 pt-4">
+          <button
+            onClick={() => saveAccountsMutation.mutate()}
+            disabled={saveAccountsMutation.isPending}
+            className="px-4 py-2 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-500 disabled:opacity-50"
+          >
+            {saveAccountsMutation.isPending ? 'Saving...' : 'Save Linked Accounts'}
+          </button>
+          {saveAccountsMutation.isSuccess && <span className="text-sm text-green-400">Linked accounts saved</span>}
+          {saveAccountsMutation.isError && (
+            <span className="text-sm text-red-400">{(saveAccountsMutation.error as Error).message}</span>
+          )}
         </div>
       </div>
     </div>

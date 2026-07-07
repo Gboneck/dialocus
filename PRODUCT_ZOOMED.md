@@ -263,6 +263,8 @@ The division of labor is **trigger vs. observe**:
 
 Before a project can scaffold or deploy, the five manifest params (`gcpProject`, `region`, `apiServiceName`, `firebaseProject`, `hostingSite`) must be set; the UI blocks both actions and names what's missing. Scaffolding writes the canonical `deploy.yml`, `firebase.json`, and `deploy-manifest.json` into the project with those params substituted into the template placeholders.
 
+**Linked Accounts (T-099).** Below the deploy config, the Deploy tab edits the project's four CLI identities (`gcloudAccount`/`firebaseAccount`/`githubAccount`/`atlasProfile` — T-097): which host login each CLI runs as for this project's provisioning, deploys, and git operations. Business rules: **absent = the host's active login** (the explicit "Host default (active login)" option saves the field as cleared, so legacy pre-wizard projects are valid without ever touching the section); every login on this host is offered (from the same auth probe that gates the wizard); and a **stored identity that isn't logged in on this host is still listed and selectable, flagged "not logged in on this host"** — the project may have been provisioned from another machine, so it must force an informed decision, never be silently dropped. The bootstrap wizard (T-098) seeds these for new projects; this section is how legacy projects get them and how any project changes them later (consumed by teardown/resume today, deploy/secrets/git ops in T-100).
+
 ## Ticket Run State Machine
 
 Ticket runs have two levels of state:
