@@ -99,10 +99,41 @@ The thread header shows the effective effort next to the model control; picking 
 level saves immediately (no separate Save button) and — like the model override —
 does **not** reset `claudeSessionId`. New threads start with a null override (no
 creation-form input), and compressing a thread carries the override onto the
-rebuilt thread. **Scope: chat turns only** — summarize, proposals, draft-ticket,
-and the ticket runner pass no `--effort` and stay on the CLI default.
+rebuilt thread. **Scope: chat turns only** — summarize, proposals, and draft-ticket
+pass no `--effort` and stay on the CLI default; the ticket runner has its own
+effort setting (next section).
 
 ---
+
+## Ticket Effort (T-102)
+
+The ticket runner's reasoning effort is configurable in **three layers**, resolved
+most-specific-first:
+
+```
+effective ticket effort = ticket marker ?? Project.ticketEffort ?? GlobalConfig.ticketEffort
+```
+
+- **Global default** — "Ticket effort (default)" in Global Settings → Models, next
+  to the "Ticket execution" model field. Defaults to `xhigh`, so nothing changes
+  until edited.
+- **Per-project override** — a compact select on the Tickets tab next to Run Next /
+  Run All. Its "default" option is labeled with the live global value (e.g.
+  `default (xhigh)`); picking a level saves immediately, picking "default" clears
+  back to follow-global.
+- **Per-ticket marker** — a line in the ticket file exactly matching
+  `Effort: <level>` at column 0 (conventionally directly under the title; the
+  ticket TEMPLATE documents it). Set by editing the ticket file — there is no
+  per-row editor; the queue row shows a small muted badge when a marker is present.
+
+Same always-pass principle as chat effort (Neal): the runner **always** passes
+`--effort` to all **four** of its `claude` spawns — coding, handoff recovery, QA,
+and retry coding — one knob per ticket run, exactly like the ticket model. The
+project/global value reaches the script via the `DIALOCUS_TICKET_EFFORT` env var,
+fixed when a run spawns (a settings change applies from the **next** run), while
+the marker is read by the script per ticket — so a `Run All` batch gives each
+ticket its own effort. The ticket **model** remains global-only; there is
+deliberately no per-project model field.
 
 ## Session Lifecycle
 

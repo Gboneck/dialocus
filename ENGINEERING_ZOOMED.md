@@ -160,6 +160,7 @@ projects collection
 ├── slug: string (machine-independent identity; folder name under projectsRoot)
 ├── githubRepo?: string (portable owner/repo remote identity for cloning — T-071)
 ├── directory?: string (LEGACY/vestigial — no longer read for cwd; kept for old records)
+├── ticketEffort?: 'low'|'medium'|'high'|'xhigh'|'max' | null (per-project ticket-runner effort override, T-102; absent/null → GlobalConfig.ticketEffort)
 ├── createdAt / updatedAt: ISO datetime strings
 ```
 Read endpoints additionally attach `resolvedDirectory` (the per-machine absolute path = projectsRoot + slug) — computed, never stored. See Per-Machine Path Resolution.
@@ -193,7 +194,8 @@ GlobalConfig.chatEffort` (`resolveChatEffort` in `routes/chat.ts`) and passed as
 `--effort` on every chat spawn (including the session-recovery re-spawn). New
 threads always start at `null` (no creation-form input, unlike `model`); compress
 carries both overrides onto the rebuilt thread. Chat spawns only — the other
-`claude-runner.ts` spawns and `run-tickets.sh` pass no `--effort`.
+`claude-runner.ts` spawns pass no `--effort`; the ticket runner has its own
+three-layer effort setting (T-102, see "Ticket-runner effort" under Global Config).
 
 Messages are embedded in the thread document — the entire conversation is a single MongoDB document. There's no pagination; the full history loads on every fetch. This is fine for the current scale but won't work for very long conversations.
 
@@ -211,6 +213,7 @@ global_config collection (single document)
 ├── chatModel / summarizeModel / proposalModel / draftTicketModel: string (T-090; per-spawn-task model defaults, each ≥1 char, default DEFAULT_MODEL)
 ├── ticketModel: string (T-091; ticket-execution agent model, ≥1 char, default DEFAULT_MODEL)
 ├── chatEffort: 'low'|'medium'|'high'|'xhigh'|'max' (T-101; chat-spawn effort default, default DEFAULT_EFFORT = 'xhigh')
+├── ticketEffort: 'low'|'medium'|'high'|'xhigh'|'max' (T-102; ticket-runner effort default, default DEFAULT_EFFORT = 'xhigh')
 ├── updatedAt: ISO datetime
 ```
 
@@ -257,11 +260,12 @@ agent that `scripts/run-tickets.sh` spawns to implement a queued ticket. Because
 runner is a bash script distributed into each managed project at run time (it can't
 import `GlobalConfig`), the value reaches it through the process **environment**, not
 a config read. The ticket-run route in `packages/api/src/routes/server.ts` resolves
-`getConfig()` and spawns the script with `resolveTicketRunEnv({ config })`, a pure,
-exported (thus unit-testable) helper that returns
-`{ ...process.env, DIALOCUS_TICKET_MODEL: config.ticketModel }`. This deliberately
-keeps the runner's env free of project secrets (the T-077 blast-radius choice) while
-adding exactly this one variable — mirroring `resolveLaunchEnv` for the dev server.
+`getConfig()` and spawns the script with `resolveTicketRunEnv({ config, project })`, a
+pure, exported (thus unit-testable) helper that returns the process env plus
+`DIALOCUS_TICKET_MODEL: config.ticketModel` and `DIALOCUS_TICKET_EFFORT` (T-102,
+below). This deliberately keeps the runner's env free of project secrets (the T-077
+blast-radius choice) while adding exactly these two variables — mirroring
+`resolveLaunchEnv` for the dev server.
 The script reads `TICKET_MODEL="${DIALOCUS_TICKET_MODEL:-claude-opus-4-8}"` near the
 top and passes `--model "$TICKET_MODEL"` to all **four** of its `claude` call sites:
 the **coding** agent, the **coding-retry** iteration, the **QA** check, and the
@@ -270,6 +274,29 @@ not split onto a separate setting), and the `:-claude-opus-4-8` fallback means a
 script invoked directly (outside the app) still runs on the prior hardcoded model.
 `getConfig` backfills `ticketModel` to `DEFAULT_MODEL` for pre-T-091 singletons — no
 migration.
+
+**Ticket-runner effort (T-102):** the same four `claude` call sites also always pass
+`--effort`, resolved in three layers: per-ticket marker → `Project.ticketEffort` →
+`GlobalConfig.ticketEffort` (backfills to `DEFAULT_EFFORT = 'xhigh'` like
+`chatEffort`; fixed enum, no free text). Delivery splits by layer: the API collapses
+project → global into `DIALOCUS_TICKET_EFFORT` at spawn time (`resolveTicketRunEnv`;
+`Project.ticketEffort` is nullable-cleared by `PUT /api/projects/:id`, read with
+`??`), while the **per-ticket marker** — a line exactly matching `Effort: <level>`
+at column 0 of the ticket file — is resolved by the script itself, per ticket
+(`ticket_effort()`, into the script-level `CURRENT_TICKET_EFFORT` that
+`run_qa_agent` also reads). So in `--all` mode each ticket gets its own effort,
+while a project/global change only applies from the next run (env is fixed at
+spawn). `ticket_effort()` must never exit non-zero (`set -e`, same caveat as
+`ticket_id_from_filename`) and warns on stderr for a marker-shaped line with an
+invalid level (a typo must leave a trace). The marker pattern is a **mirror
+contract** with `parseTicketEffort()` in `server.ts`, which the queue endpoint uses
+to report each ticket's `effort` (null when absent or the file is unreadable —
+never a failed row) so the UI can badge the row. Ticket **model** stays global-only
+(no per-project model field — explicitly out of scope in T-102). UI:
+"Ticket effort (default)" select in Global Settings → Models; a ghost-text select
+on the Tickets tab next to Run Next / Run All whose "default" option is labeled
+with the live global value (picking it saves `ticketEffort: null`); per-ticket
+markers are set by editing the ticket file, badged read-only on the queue row.
 
 ### Relationships
 - Project → Thread: one-to-many (cascade delete)
@@ -467,7 +494,13 @@ If mongosh is unavailable or returns no port, QA is skipped with a warning. If a
 
 **Status file and per-step logs:**
 
-`<ticket_id>` is derived from the queue filename as **`^T-[0-9]+` when present, else the basename without `.md`** (e.g. `01-project-docs.md` → `01-project-docs`) — so projects aren't forced onto dialocus's `T-NNN` naming. The runner (`ticket_id_from_filename` in `run-tickets.sh`, which must never exit non-zero or `set -e` aborts ticket selection) and the API (`ticketIdFromFilename` in `server.ts`, used by the queue endpoint and passed to `/run-status` and `/run-log/:stepId`) derive it identically; the two definitions must stay in sync.
+`<ticket_id>` is derived from the queue filename as **`^T-[0-9]+` when present, else the basename without `.md`** (e.g. `01-project-docs.md` → `01-project-docs`) — so projects aren't forced onto dialocus's `T-NNN` naming. The runner (`ticket_id_from_filename` in `run-tickets.sh`, which must never exit non-zero or `set -e` aborts ticket selection) and the API (`ticketIdFromFilename` in `server.ts`, used by the queue endpoint and passed to `/run-status` and `/run-log/:stepId`) derive it identically; the two definitions must stay in sync. The same
+mirror-contract applies to the per-ticket effort marker (T-102): `ticket_effort()`
+in `run-tickets.sh` and `parseTicketEffort()` in `server.ts` grep/match the exact
+same `^Effort: (low|medium|high|xhigh|max)$` line — change one, change both. Beware
+the meta-hazard: the runner greps the ticket file being run, so any *documentation*
+of the marker (TEMPLATE.md, a ticket describing this feature) must keep example
+lines indented or inline-coded, never at column 0.
 
 At each phase transition, `run_ticket` writes `$LOG_DIR/<ticket_id>-status.json`:
 ```json

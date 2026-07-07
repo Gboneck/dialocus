@@ -10,6 +10,7 @@ import { NextStepsSettings } from './next-steps-settings.js'
 import { ThisMachineSettings } from './this-machine-settings.js'
 import { GitTools } from './git-tools.js'
 import { PullLatestButton } from './pull-latest-button.js'
+import { TicketEffortControl } from './ticket-effort-control.js'
 
 type SettingsTab = 'overview' | 'git' | 'tickets' | 'context' | 'next-steps' | 'secrets' | 'deploy'
 
@@ -506,6 +507,7 @@ export function ProjectSettings() {
                     </>
                   )
                 })()}
+                {project && <TicketEffortControl projectId={params.projectId} project={project} />}
               </div>
               {(ticketQueue?.isRunning) && (
                 <div className="flex items-center gap-2 text-sm text-yellow-400">
@@ -577,6 +579,13 @@ export function ProjectSettings() {
                           <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketId}</td>
                           <td className={`py-1.5 pr-3 ${ticket.completed ? 'text-gray-500' : 'text-gray-300'}`}>
                             {ticket.title}
+                            {/* Per-ticket Effort: marker in the ticket file (T-102) — wins
+                                over the project/global setting for this ticket's runs. */}
+                            {ticket.effort && (
+                              <span className="ml-2 text-xs text-gray-500" title="Per-ticket effort override (Effort: marker in the ticket file)">
+                                {ticket.effort}
+                              </span>
+                            )}
                           </td>
                           <td className="py-1.5">
                             <div className="flex items-center gap-2">

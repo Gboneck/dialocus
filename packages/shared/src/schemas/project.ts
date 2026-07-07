@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { EffortSchema } from '../models.js'
 
 export const ProjectSchema = z.object({
   id: z.string().uuid(),
@@ -39,6 +40,11 @@ export const ProjectSchema = z.object({
   firebaseAccount: z.string().optional(),
   githubAccount: z.string().optional(),
   atlasProfile: z.string().optional(),
+  // Per-project ticket-runner effort override (T-102). Absent (or stored null,
+  // which the PUT route $sets to clear it) → GlobalConfig.ticketEffort; consumers
+  // must read it with `??`, which treats null and absent identically. A per-ticket
+  // `Effort:` marker in the ticket file wins over both.
+  ticketEffort: EffortSchema.optional(),
   // Next Steps proposal engine — opt-in per project. Default treated as false when absent.
   nextStepsEnabled: z.boolean().optional(),
   createdAt: z.string().datetime(),
@@ -77,6 +83,9 @@ export const UpdateProjectSchema = z.object({
   firebaseAccount: z.string().optional().nullable(),
   githubAccount: z.string().optional().nullable(),
   atlasProfile: z.string().optional().nullable(),
+  // Null clears the override back to "follow global" (the PUT route $sets null
+  // rather than $unset-ing, like the account fields — `??` treats both alike).
+  ticketEffort: EffortSchema.optional().nullable(),
   nextStepsEnabled: z.boolean().optional().nullable(),
 })
 

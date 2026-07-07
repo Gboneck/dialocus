@@ -62,8 +62,9 @@ export const projectsApi = {
     fetchJSON<{ fe: { running: boolean; port: number | null }; be: { running: boolean; port: number | null } }>(`${BASE}/projects/${id}/server/status`),
   serverLogs: (id: string) =>
     fetchJSON<{ content: string }>(`${BASE}/projects/${id}/server/logs`),
+  // `effort` is the ticket file's per-ticket `Effort:` marker (T-102), null when absent.
   ticketQueue: (id: string) =>
-    fetchJSON<{ tickets: { filename: string; ticketId: string; title: string; completed: boolean; runStatus: { phase: string; iteration: number } | null }[]; isRunning: boolean }>(`${BASE}/projects/${id}/tickets/queue`),
+    fetchJSON<{ tickets: { filename: string; ticketId: string; title: string; completed: boolean; runStatus: { phase: string; iteration: number } | null; effort: Effort | null }[]; isRunning: boolean }>(`${BASE}/projects/${id}/tickets/queue`),
   runLockDelete: (id: string) =>
     fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/tickets/run-lock`, { method: 'DELETE' }),
   ticketRunStatus: (id: string, ticketId: string) =>

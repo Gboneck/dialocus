@@ -8,7 +8,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getDb } from '../db.js'
 import { getConfig } from './global-config.js'
-import type { GlobalConfig } from '@dialocus/shared'
+import type { GlobalConfig, Effort } from '@dialocus/shared'
 import { resolveProjectDir } from '../project-paths.js'
 import { readSecretsStore, resolveEnvironment } from '../secrets-store.js'
 import type { SecretsStore } from '../secrets-store.js'
@@ -78,20 +78,40 @@ export async function resolveLaunchEnv({
 }
 
 // The environment the ticket runner (`scripts/run-tickets.sh`) is spawned with:
-// the API's own process env plus exactly one variable, `DIALOCUS_TICKET_MODEL`,
-// carrying the configured ticket-execution model (T-091). Unlike the dev server
-// above, project secrets are deliberately NOT layered in — the coding/QA agents
-// get a bigger blast radius from runtime secrets, so the runner stays on the API's
-// env. The runner is a distributed bash script that can't import GlobalConfig, so
-// the model has to reach it through the process env rather than a config read.
+// the API's own process env plus two variables — `DIALOCUS_TICKET_MODEL` carrying
+// the configured ticket-execution model (T-091), and `DIALOCUS_TICKET_EFFORT`
+// carrying the project's effort override collapsed over the global default
+// (T-102; a per-ticket `Effort:` marker is resolved by the script itself, see
+// parseTicketEffort below). Unlike the dev server above, project secrets are
+// deliberately NOT layered in — the coding/QA agents get a bigger blast radius
+// from runtime secrets, so the runner stays on the API's env. The runner is a
+// distributed bash script that can't import GlobalConfig, so both values have to
+// reach it through the process env rather than a config read. `project` is typed
+// structurally so the route's raw Mongo doc passes without casting the document
+// (the Record intersection defeats TS's weak-type check, like resolveProjectDir).
 export function resolveTicketRunEnv({
   config,
+  project,
   baseEnv = process.env,
 }: {
   config: GlobalConfig
+  project: { ticketEffort?: Effort | null } & Record<string, unknown>
   baseEnv?: NodeJS.ProcessEnv
 }): NodeJS.ProcessEnv {
-  return { ...baseEnv, DIALOCUS_TICKET_MODEL: config.ticketModel }
+  return {
+    ...baseEnv,
+    DIALOCUS_TICKET_MODEL: config.ticketModel,
+    DIALOCUS_TICKET_EFFORT: project.ticketEffort ?? config.ticketEffort,
+  }
+}
+
+// A ticket file's per-ticket effort override (T-102): the level from the first
+// line exactly matching `Effort: <level>` at column 0, else null. The pattern
+// MUST stay identical to the marker grep in ticket_effort() in
+// scripts/run-tickets.sh (same mirror-contract as ticketIdFromFilename).
+export function parseTicketEffort({ content }: { content: string }): Effort | null {
+  const match = content.match(/^Effort: (low|medium|high|xhigh|max)$/m)
+  return match ? (match[1] as Effort) : null
 }
 
 export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
@@ -260,7 +280,17 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
           // no status file yet
         }
 
-        return { filename, ticketId, title, completed: isCompleted, runStatus }
+        // Per-ticket effort marker (T-102), so the UI can badge the row. A
+        // missing/unreadable ticket file is a null override, never a failed row.
+        let effort: Effort | null = null
+        try {
+          const ticketContent = await readFile(join(dir, 'docs', 'tickets', filename), 'utf-8')
+          effort = parseTicketEffort({ content: ticketContent })
+        } catch {
+          // ticket file missing or unreadable
+        }
+
+        return { filename, ticketId, title, completed: isCompleted, runStatus, effort }
       }))
       return { tickets, isRunning }
     } catch {
@@ -338,14 +368,16 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
 
     const args = mode === 'all' ? ['scripts/run-tickets.sh', '--all'] : ['scripts/run-tickets.sh']
     // The runner is a distributed bash script that can't import GlobalConfig, so the
-    // configured ticket-execution model reaches it through the env (T-091).
+    // configured ticket-execution model (T-091) and effort (T-102) reach it through
+    // the env. Effort is fixed at spawn — a project/global change applies from the
+    // next run, while a per-ticket marker is read by the script per ticket.
     const config = await getConfig()
     try {
       const child = spawn('bash', args, {
         cwd: dir,
         stdio: 'ignore',
         detached: true,
-        env: resolveTicketRunEnv({ config }),
+        env: resolveTicketRunEnv({ config, project }),
       })
       child.unref()
     } catch (err) {

@@ -38,6 +38,12 @@ export const GlobalConfigSchema = z.object({
   // Default reasoning effort for chat spawns (T-101); a thread may override it.
   // Old singleton docs missing this field backfill via getConfig, like the model fields.
   chatEffort: EffortSchema.default(DEFAULT_EFFORT),
+  // Default reasoning effort for the ticket-runner agents (T-102). Like ticketModel,
+  // the runner is a distributed bash script that can't read config, so the API hands
+  // `Project.ticketEffort ?? this` to it through the `DIALOCUS_TICKET_EFFORT` env var;
+  // a per-ticket `Effort:` marker in the ticket file overrides both. Old singleton
+  // docs missing this field backfill via getConfig, like chatEffort.
+  ticketEffort: EffortSchema.default(DEFAULT_EFFORT),
   updatedAt: z.string().datetime(),
 })
 
@@ -59,6 +65,7 @@ export const UpdateGlobalConfigSchema = z.object({
   draftTicketModel: z.string().min(1).optional(),
   ticketModel: z.string().min(1).optional(),
   chatEffort: EffortSchema.optional(),
+  ticketEffort: EffortSchema.optional(),
 })
 
 export type UpdateGlobalConfigInput = z.infer<typeof UpdateGlobalConfigSchema>

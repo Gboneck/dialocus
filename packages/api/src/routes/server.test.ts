@@ -7,7 +7,8 @@ import { connectDb, closeDb, getDb } from '../db.js'
 import { writeSecretsStore } from '../secrets-store.js'
 import { SecretsLockedError } from '../secrets-crypto.js'
 import type { GlobalConfig } from '@dialocus/shared'
-import { ticketIdFromFilename, resolveLaunchEnv, resolveTicketRunEnv } from './server.js'
+import { EFFORT_LEVELS } from '@dialocus/shared'
+import { ticketIdFromFilename, resolveLaunchEnv, resolveTicketRunEnv, parseTicketEffort } from './server.js'
 
 // The id must match scripts/run-tickets.sh ticket_id_from_filename(): `T-NNN`
 // when present, else the basename without `.md`. The caller strips ✅/❌ first.
@@ -22,15 +23,59 @@ test('ticketIdFromFilename: non-T names fall back to basename without .md', () =
 })
 
 // The ticket runner (scripts/run-tickets.sh) can't import GlobalConfig, so the
-// configured ticket-execution model reaches it through DIALOCUS_TICKET_MODEL in the
-// spawn env (T-091). resolveTicketRunEnv is the seam the route feeds to spawn(),
-// asserted here without launching a run.
+// configured ticket-execution model (T-091) and effort (T-102) reach it through
+// DIALOCUS_TICKET_MODEL / DIALOCUS_TICKET_EFFORT in the spawn env.
+// resolveTicketRunEnv is the seam the route feeds to spawn(), asserted here
+// without launching a run.
 test('resolveTicketRunEnv: sets DIALOCUS_TICKET_MODEL from config over the base env', () => {
-  const config = { ticketModel: 'claude-sonnet-5' } as GlobalConfig
-  const env = resolveTicketRunEnv({ config, baseEnv: { PATH_SENTINEL: 'from-base' } })
+  const config = { ticketModel: 'claude-sonnet-5', ticketEffort: 'xhigh' } as GlobalConfig
+  const env = resolveTicketRunEnv({ config, project: {}, baseEnv: { PATH_SENTINEL: 'from-base' } })
 
   assert.equal(env.DIALOCUS_TICKET_MODEL, 'claude-sonnet-5') // configured model passed through
   assert.equal(env.PATH_SENTINEL, 'from-base') // base env preserved (no project secrets layered)
+})
+
+test('resolveTicketRunEnv: project ticketEffort override wins over the global default (T-102)', () => {
+  const config = { ticketModel: 'claude-sonnet-5', ticketEffort: 'xhigh' } as GlobalConfig
+  const env = resolveTicketRunEnv({ config, project: { ticketEffort: 'low' }, baseEnv: {} })
+
+  assert.equal(env.DIALOCUS_TICKET_EFFORT, 'low')
+  assert.equal(env.DIALOCUS_TICKET_MODEL, 'claude-sonnet-5') // model still set alongside
+})
+
+test('resolveTicketRunEnv: falls back to config.ticketEffort when the project has none (T-102)', () => {
+  const config = { ticketModel: 'claude-sonnet-5', ticketEffort: 'medium' } as GlobalConfig
+
+  // Absent and stored-null (the PUT route $sets null to clear) behave identically.
+  const absent = resolveTicketRunEnv({ config, project: {}, baseEnv: {} })
+  assert.equal(absent.DIALOCUS_TICKET_EFFORT, 'medium')
+
+  const nulled = resolveTicketRunEnv({ config, project: { ticketEffort: null }, baseEnv: {} })
+  assert.equal(nulled.DIALOCUS_TICKET_EFFORT, 'medium')
+})
+
+// parseTicketEffort mirrors the marker grep in scripts/run-tickets.sh
+// ticket_effort() — only an exact `Effort: <level>` line at column 0 counts.
+test('parseTicketEffort: each valid level parses (T-102)', () => {
+  for (const level of EFFORT_LEVELS) {
+    assert.equal(parseTicketEffort({ content: `# T-999: x\nEffort: ${level}\n\n## Goal\n` }), level)
+  }
+})
+
+test('parseTicketEffort: no marker or an invalid level returns null (T-102)', () => {
+  assert.equal(parseTicketEffort({ content: '# T-999: x\n\n## Goal\nstuff\n' }), null)
+  assert.equal(parseTicketEffort({ content: '# T-999: x\nEffort: hgih\n' }), null) // typo'd level
+})
+
+test('parseTicketEffort: a marker line mid-file is found (T-102)', () => {
+  assert.equal(parseTicketEffort({ content: '# T-999: x\n\n## Goal\nstuff\nEffort: max\nmore\n' }), 'max')
+})
+
+test('parseTicketEffort: headings and indented/inline-coded examples do NOT match (T-102)', () => {
+  assert.equal(parseTicketEffort({ content: '## Effort\nlow\n' }), null)
+  assert.equal(parseTicketEffort({ content: '    Effort: low\n' }), null) // indented example
+  assert.equal(parseTicketEffort({ content: 'use `Effort: low` to pin it\n' }), null) // inline code
+  assert.equal(parseTicketEffort({ content: 'Effort: low and more trailing text\n' }), null) // not the whole line
 })
 
 // The runner reads DIALOCUS_TICKET_MODEL into TICKET_MODEL (falling back to the
@@ -46,6 +91,19 @@ test('run-tickets.sh wires DIALOCUS_TICKET_MODEL into every claude call', () => 
   const claudeModelFlags = script.match(/claude --model \S+/g) ?? []
   assert.equal(claudeModelFlags.length, 4)
   assert.ok(claudeModelFlags.every((line) => line.includes('--model "$TICKET_MODEL"')))
+})
+
+// Same wiring contract for effort (T-102): the env default line exists (its
+// hardcoded fallback must equal DEFAULT_EFFORT in shared/models.ts), and all four
+// spawns (coding, handoff recovery, QA, retry coding) carry the per-ticket value.
+test('run-tickets.sh wires DIALOCUS_TICKET_EFFORT into every claude call (T-102)', () => {
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
+  const script = readFileSync(join(root, 'scripts', 'run-tickets.sh'), 'utf-8')
+
+  assert.match(script, /TICKET_EFFORT="\$\{DIALOCUS_TICKET_EFFORT:-xhigh\}"/)
+  const claudeCalls = script.match(/claude --model [^\n]+/g) ?? []
+  assert.equal(claudeCalls.length, 4)
+  assert.ok(claudeCalls.every((line) => line.includes('--effort "$CURRENT_TICKET_EFFORT"')))
 })
 
 // Real Mongo + real encryption for the store read (STANDARDS: don't mock the store).

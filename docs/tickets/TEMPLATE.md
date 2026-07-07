@@ -1,5 +1,12 @@
 # T-NNN: Title
 
+<!-- Optional: pin this ticket's runner effort by adding a line reading
+       Effort: <level>
+     (one of low/medium/high/xhigh/max) at column 0, conventionally directly
+     under the title. Without it, the project / global ticket-effort setting
+     applies. The example above is indented on purpose — the runner greps for
+     the marker at column 0, so an unedited template never matches. -->
+
 ## Goal
 What this ticket accomplishes and why.
 

@@ -40,6 +40,7 @@ function ModelsSection() {
   const [proposalModel, setProposalModel] = useState('')
   const [draftTicketModel, setDraftTicketModel] = useState('')
   const [ticketModel, setTicketModel] = useState('')
+  const [ticketEffort, setTicketEffort] = useState<Effort>(DEFAULT_EFFORT)
   const [feedback, setFeedback] = useState('')
 
   const { data } = useQuery({
@@ -55,11 +56,12 @@ function ModelsSection() {
       setProposalModel(data.proposalModel ?? '')
       setDraftTicketModel(data.draftTicketModel ?? '')
       setTicketModel(data.ticketModel ?? '')
+      setTicketEffort(data.ticketEffort ?? DEFAULT_EFFORT)
     }
   }, [data])
 
   const saveMutation = useMutation({
-    mutationFn: () => configApi.update({ chatModel, chatEffort, summarizeModel, proposalModel, draftTicketModel, ticketModel }),
+    mutationFn: () => configApi.update({ chatModel, chatEffort, summarizeModel, proposalModel, draftTicketModel, ticketModel, ticketEffort }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['config'] })
       setFeedback('Saved')
@@ -114,6 +116,20 @@ function ModelsSection() {
             {f.hint && <span className="block text-xs text-gray-500 mt-1">{f.hint}</span>}
           </label>
         ))}
+        {/* Sits under "Ticket execution" — the effort those same runner agents run at. */}
+        <label className="block">
+          <span className="block text-xs text-gray-400 mb-1">Ticket effort (default)</span>
+          <select
+            value={ticketEffort}
+            onChange={(e) => setTicketEffort(e.target.value as Effort)}
+            className="w-full bg-gray-700 border border-gray-600 rounded px-2 py-1.5 text-sm text-white focus:outline-none focus:border-blue-500"
+          >
+            {EFFORT_LEVELS.map((level) => (
+              <option key={level} value={level}>{level}</option>
+            ))}
+          </select>
+          <span className="block text-xs text-gray-500 mt-1">Default for the ticket-runner agents (coding, QA, retries). A project or an individual ticket may override it.</span>
+        </label>
       </div>
 
       <div className="flex items-center gap-3 mt-3">

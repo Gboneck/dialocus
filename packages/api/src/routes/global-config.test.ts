@@ -1,6 +1,6 @@
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { GlobalConfigSchema, DEFAULT_MODEL, DEFAULT_EFFORT } from '@dialocus/shared'
+import { GlobalConfigSchema, UpdateGlobalConfigSchema, DEFAULT_MODEL, DEFAULT_EFFORT } from '@dialocus/shared'
 import { connectDb, closeDb, getDb } from '../db.js'
 import { getConfig } from './global-config.js'
 
@@ -106,5 +106,23 @@ test('GlobalConfigSchema rejects an invalid chatEffort (T-101)', () => {
     updatedAt: '2026-01-01T00:00:00.000Z',
     chatEffort: 'turbo',
   })
+  assert.equal(parsed.success, false)
+})
+
+test('getConfig backfills the ticketEffort default for a doc missing it (T-102)', async () => {
+  // A pre-T-102 singleton: no ticketEffort field.
+  await getDb().collection('global_config').insertOne({
+    _key: 'singleton',
+    claudeMdTemplate: 'hi',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  })
+
+  const config = await getConfig()
+
+  assert.equal(config.ticketEffort, DEFAULT_EFFORT) // 'xhigh' — behavior unchanged until edited
+})
+
+test('UpdateGlobalConfigSchema rejects an invalid ticketEffort (T-102)', () => {
+  const parsed = UpdateGlobalConfigSchema.safeParse({ ticketEffort: 'turbo' })
   assert.equal(parsed.success, false)
 })
