@@ -351,10 +351,15 @@ export const configApi = {
 // Provisioning + bootstrap (T-060 wizard). The wizard gates on CLI auth, derives
 // editable params, then drives one resumable run. Mirrors of the backend response
 // shapes (auth.ts / gcloud.ts) live here since those types are API-internal.
-export type CliStatus = { installed: boolean; authed: boolean; account?: string }
+// `account` is the ACTIVE login; `accounts` is every login on the host (T-097) —
+// the wizard offers a picker when there's more than one.
+export type CliStatus = { installed: boolean; authed: boolean; account?: string; accounts: string[] }
 // gh also reports its token scopes — bootstrap needs `repo` + `workflow` to push
-// the scaffolded GitHub Actions workflow (see T-064/T-065).
-export type GhStatus = CliStatus & { scopes?: string[]; hasWorkflowScope?: boolean }
+// the scaffolded GitHub Actions workflow (see T-064/T-065). Scopes are granted
+// per login, so `accountDetails` carries them for EVERY account; the top-level
+// `scopes`/`hasWorkflowScope` reflect the active one.
+export type GhAccount = { login: string; active: boolean; scopes: string[]; hasWorkflowScope: boolean }
+export type GhStatus = CliStatus & { scopes?: string[]; hasWorkflowScope?: boolean; accountDetails: GhAccount[] }
 export type AuthStatus = { gcloud: CliStatus; firebase: CliStatus; gh: GhStatus; atlas: CliStatus }
 export type BillingAccount = { id: string; name: string; open: boolean }
 export type AtlasProject = { id: string; name: string }
@@ -363,18 +368,21 @@ export type AtlasCluster = { name: string }
 export const provisioningApi = {
   // Which CLIs are installed + authed, and as whom — the wizard's login gate.
   auth: () => fetchJSON<AuthStatus>(`${BASE}/provisioning/auth`),
-  billingAccounts: () =>
+  // Billing accounts differ per gcloud login — pass the wizard's chosen account
+  // (absent = the host's active login, T-097).
+  billingAccounts: (account?: string) =>
     fetchJSON<{ ok: boolean; accounts: BillingAccount[]; error?: string }>(
-      `${BASE}/provisioning/gcp/billing-accounts`,
+      `${BASE}/provisioning/gcp/billing-accounts${account ? `?account=${encodeURIComponent(account)}` : ''}`,
     ),
-  // Atlas projects + the clusters within one — populate the wizard's database picker.
-  atlasProjects: () =>
+  // Atlas projects + the clusters within one — populate the wizard's database
+  // picker. `profile` is the chosen atlas CLI profile (absent = default).
+  atlasProjects: (profile?: string) =>
     fetchJSON<{ ok: boolean; projects: AtlasProject[]; error?: string }>(
-      `${BASE}/provisioning/atlas/projects`,
+      `${BASE}/provisioning/atlas/projects${profile ? `?profile=${encodeURIComponent(profile)}` : ''}`,
     ),
-  atlasClusters: (projectId: string) =>
+  atlasClusters: (projectId: string, profile?: string) =>
     fetchJSON<{ ok: boolean; clusters: AtlasCluster[]; error?: string }>(
-      `${BASE}/provisioning/atlas/clusters?projectId=${encodeURIComponent(projectId)}`,
+      `${BASE}/provisioning/atlas/clusters?projectId=${encodeURIComponent(projectId)}${profile ? `&profile=${encodeURIComponent(profile)}` : ''}`,
     ),
   // Propose editable params from a project name + global config.
   derive: (name: string) =>

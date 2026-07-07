@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { provisioningApi } from '../../api.js'
 import { useBootstrapWizard } from './store.js'
@@ -7,23 +8,48 @@ import { LabeledInput, INPUT_CLASS, WizardFooter } from './field.js'
 // dependent dropdowns (populated live from the `atlas` CLI); the run is started
 // from the secrets step.
 export function ReviewStep() {
-  const { params, updateParam, setStep } = useBootstrapWizard()
+  const { params, updateParam, setStep, accounts: chosenIdentities } = useBootstrapWizard()
+  // Billing accounts and Atlas projects/clusters belong to the identity chosen
+  // on the CLI-gate step (T-098) — key the queries by the pick so changing it
+  // refetches that identity's lists.
+  const gcloudAccount = chosenIdentities.gcloud
+  const atlasProfile = chosenIdentities.atlasProfile
   const billingQuery = useQuery({
-    queryKey: ['billing-accounts'],
-    queryFn: provisioningApi.billingAccounts,
+    queryKey: ['billing-accounts', gcloudAccount ?? null],
+    queryFn: () => provisioningApi.billingAccounts(gcloudAccount),
   })
   const atlasProjectsQuery = useQuery({
-    queryKey: ['atlas-projects'],
-    queryFn: provisioningApi.atlasProjects,
+    queryKey: ['atlas-projects', atlasProfile ?? null],
+    queryFn: () => provisioningApi.atlasProjects(atlasProfile),
   })
   // Dependent on the chosen project — disabled until one is selected. Clusters of
   // the old project are irrelevant once it changes, so the cluster is cleared there.
   const atlasProjectId = params?.atlasProjectId ?? ''
   const atlasClustersQuery = useQuery({
-    queryKey: ['atlas-clusters', atlasProjectId],
-    queryFn: () => provisioningApi.atlasClusters(atlasProjectId),
+    queryKey: ['atlas-clusters', atlasProfile ?? null, atlasProjectId],
+    queryFn: () => provisioningApi.atlasClusters(atlasProjectId, atlasProfile),
     enabled: !!atlasProjectId,
   })
+
+  // A selection made under one identity may not exist under another: clear a
+  // billing account (or atlas project) that vanished from the refetched list so
+  // the user re-picks instead of the run failing on a foreign id.
+  const billingData = billingQuery.data
+  const billingAccountId = params?.billingAccountId
+  useEffect(() => {
+    if (!billingData?.ok || !billingAccountId) return
+    if (!billingData.accounts.some((account) => account.id === billingAccountId)) {
+      updateParam('billingAccountId', '')
+    }
+  }, [billingData, billingAccountId, updateParam])
+  const atlasProjectsData = atlasProjectsQuery.data
+  useEffect(() => {
+    if (!atlasProjectsData?.ok || !atlasProjectId) return
+    if (!atlasProjectsData.projects.some((project) => project.id === atlasProjectId)) {
+      updateParam('atlasProjectId', '')
+      updateParam('clusterName', '')
+    }
+  }, [atlasProjectsData, atlasProjectId, updateParam])
 
   if (!params) {
     return (
@@ -182,7 +208,34 @@ export function ReviewStep() {
         )}
       </div>
 
+      <IdentitySummary />
+
       <WizardFooter onBack={() => setStep(0)} onNext={() => setStep(2)} nextLabel="Next" nextDisabled={!canNext} />
+    </div>
+  )
+}
+
+// Read-only confirmation of who the project will be created as — the identities
+// were chosen on the CLI-gate step; changing them means going Back.
+function IdentitySummary() {
+  const { accounts } = useBootstrapWizard()
+  const rows = [
+    { label: 'Google Cloud', value: accounts.gcloud },
+    { label: 'Firebase', value: accounts.firebase },
+    { label: 'GitHub', value: accounts.github },
+    { label: 'Atlas profile', value: accounts.atlasProfile },
+  ].filter((row): row is { label: string; value: string } => !!row.value)
+  if (rows.length === 0) return null
+
+  return (
+    <div>
+      <span className="block text-xs text-gray-400 mb-1">Created as</span>
+      {rows.map((row) => (
+        <div key={row.label} className="flex items-baseline justify-between gap-3 py-0.5 text-xs">
+          <span className="text-gray-500 flex-shrink-0">{row.label}</span>
+          <span className="text-gray-300 truncate">{row.value}</span>
+        </div>
+      ))}
     </div>
   )
 }

@@ -113,4 +113,54 @@ If nothing needed updating, say why.
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Code**
+- `packages/app/src/components/bootstrap/account-selection.ts` (new) — pure
+  identity-pick logic: `AccountSelections` (the four picks +
+  `firebaseHandPicked`), `withDefaultAccounts` (fills unset/stale picks:
+  gcloud → active, firebase follows gcloud, gh → active login, atlas →
+  active/first profile; same-reference no-op when settled), `withAccountPick`
+  (gcloud pick drags an untouched firebase pick along; a firebase pick marks
+  itself hand-picked), `firebaseAccountFor`, `selectedGhAccount` (per-login
+  scope lookup), `mergeAccountsIntoParams` (stamps picks onto `params` as the
+  T-097 identity fields; unset picks serialize away).
+- `packages/app/src/components/bootstrap/store.ts` — `accounts` draft +
+  `setAccounts` (also re-stamps `params`, since the re-derive guard means a
+  post-derive pick change never re-runs `setParams`); `setParams` merges picks;
+  `accounts` persisted (non-secret); `reset` clears.
+- `packages/app/src/components/bootstrap/cli-gate-step.tsx` — per-row account
+  `<select>` when a CLI reports >1 login (native select per the module's
+  controls pattern — the app has no shadcn select; only Dialog is Radix);
+  single-login rows keep the static label, now rendered from the pick so atlas
+  (profiles carry no active marker) shows its profile. Defaults applied via
+  effect when the auth probe resolves. The gh scope gate + `requiredReady`
+  evaluate the SELECTED login's scopes from `accountDetails`; remediation hint
+  prepends `gh auth switch --user <login> && ` when the selected login isn't
+  active.
+- `packages/app/src/components/bootstrap/review-step.tsx` — billing query keyed
+  `['billing-accounts', gcloudAccount]` and parameterized; Atlas project/cluster
+  queries keyed by `atlasProfile`; effects clear a selected
+  `billingAccountId` / `atlasProjectId` (+cluster) missing from a refetched
+  list; read-only "Created as" identity summary.
+- `packages/app/src/api.ts` — `CliStatus.accounts`, `GhAccount` +
+  `GhStatus.accountDetails` mirrors; `billingAccounts(account?)`,
+  `atlasProjects(profile?)`, `atlasClusters(projectId, profile?)`.
+
+**Tests** — `account-selection.test.ts` (11 node:test cases, canned
+`AuthStatus` fixtures): every defaulting rule, refetch-never-clobbers +
+same-reference no-op, stale-pick replacement, firebase follow/hand-pick rules,
+selected-login scope gating, merge-into-params, absent-stays-absent (JSON
+round-trip).
+
+**Docs** — PRODUCT.md (wizard sentence: identity dropdowns, billing per chosen
+account), PRODUCT_ZOOMED.md (login-gate paragraph: full picker/defaulting/scope
+rules; derived-params paragraph: identity-keyed lists + stale-pick clearing),
+ENGINEERING.md (wizard bullet: account-selection module), ENGINEERING_ZOOMED.md
+(auth.ts gh-gate sentence; Wizard UI file list + a T-098 sharp-edge bullet),
+`components/bootstrap/CLAUDE.md` (key files, patterns, gotchas).
+
+**Verified** — `pnpm -r exec tsc --noEmit` clean; app tests 21/21; browser at
+1280px and 375px on this host (3 gcloud / 2 firebase logins live): dropdowns
+render in-row without breaking layout, firebase follows the gcloud pick until
+hand-picked, billing list refetches per pick (`?account=` observed, including a
+real per-account gcloud error for an expired login), "Created as" renders, no
+console errors. Single-login rows (gh, atlas) keep the static-label layout.
