@@ -1,6 +1,6 @@
 import type {
   Project, CreateProjectInput, UpdateProjectInput,
-  Thread, CreateThreadInput,
+  Thread, CreateThreadInput, Effort,
   GlobalConfig, UpdateGlobalConfigInput,
   SendMessageInput, Attachment,
   Deployment,
@@ -288,6 +288,9 @@ export const threadsApi = {
   // Edit a thread's chat model override (does not reset its Claude session).
   updateModel: (id: string, model: string) =>
     fetchJSON<Thread>(`${BASE}/threads/${id}/model`, { method: 'PUT', body: JSON.stringify({ model }) }),
+  // Edit a thread's chat effort override (does not reset its Claude session).
+  updateEffort: (id: string, effort: Effort) =>
+    fetchJSON<Thread>(`${BASE}/threads/${id}/effort`, { method: 'PUT', body: JSON.stringify({ effort }) }),
   delete: (id: string) =>
     fetchJSON<void>(`${BASE}/threads/${id}`, { method: 'DELETE' }),
   compress: (id: string) =>

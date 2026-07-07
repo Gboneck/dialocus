@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import { v4 as uuid } from 'uuid'
 import { SendMessageSchema, StopMessageSchema } from '@dialocus/shared'
-import type { Mode, Message, Attachment, Thread, GlobalConfig } from '@dialocus/shared'
+import type { Mode, Message, Attachment, Thread, GlobalConfig, Effort } from '@dialocus/shared'
 import { getDb } from '../db.js'
 import { resolveProjectDir } from '../project-paths.js'
 import { runClaude, stopTurn } from '../claude-runner.js'
@@ -14,6 +14,13 @@ export function resolveChatModel(
   { thread, config }: { thread: Pick<Thread, 'model'>; config: Pick<GlobalConfig, 'chatModel'> },
 ): string {
   return thread.model ?? config.chatModel
+}
+
+// Same override-wins rule for the reasoning effort (T-101).
+export function resolveChatEffort(
+  { thread, config }: { thread: Pick<Thread, 'effort'>; config: Pick<GlobalConfig, 'chatEffort'> },
+): Effort {
+  return thread.effort ?? config.chatEffort
 }
 
 export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
@@ -30,6 +37,7 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
     const mode = thread.mode as Mode
     const config = await getConfig()
     const model = resolveChatModel({ thread: { model: (thread.model ?? null) as string | null }, config })
+    const effort = resolveChatEffort({ thread: { effort: (thread.effort ?? null) as Effort | null }, config })
     const cwd = await resolveProjectDir({ project })
     const sessionId = thread.claudeSessionId as string | null
     const priorMessages = (thread.messages ?? []) as Message[]
@@ -54,7 +62,7 @@ export function registerChatRoutes({ app }: { app: FastifyInstance }): void {
     const devServerLogPath = getDevServerLogPath(thread.projectId as string) ?? undefined
 
     // Spawn Claude in background (not awaited — runs independently)
-    runClaude({ turnKey, threadId: id, message: input.content, mode, model, sessionId, cwd, priorMessages, devServerLogPath, attachments })
+    runClaude({ turnKey, threadId: id, message: input.content, mode, model, effort, sessionId, cwd, priorMessages, devServerLogPath, attachments })
 
     return reply.send({ turnKey })
   })

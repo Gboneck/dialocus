@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { EffortSchema } from '../models.js'
 
 export const ModeSchema = z.enum(['tech-lead', 'product-design'])
 export type Mode = z.infer<typeof ModeSchema>
@@ -28,6 +29,9 @@ export const ThreadSchema = z.object({
   // Per-thread chat model override (T-090). Null → use GlobalConfig.chatModel.
   // Editable after creation (unlike `mode`); changing it does not reset the session.
   model: z.string().min(1).nullable().default(null),
+  // Per-thread chat effort override (T-101). Null → use GlobalConfig.chatEffort.
+  // Mirrors `model`: editable after creation, changing it does not reset the session.
+  effort: EffortSchema.nullable().default(null),
   // Explicit link back to the Next Steps proposal this thread discusses (set on
   // promote, cleared when the proposal is removed). Null for ordinary threads.
   proposalId: z.string().uuid().nullable().optional(),
@@ -52,6 +56,13 @@ export const UpdateThreadModelSchema = z.object({
 })
 
 export type UpdateThreadModelInput = z.infer<typeof UpdateThreadModelSchema>
+
+// Body for editing a thread's chat effort override (PUT /api/threads/:id/effort).
+export const UpdateThreadEffortSchema = z.object({
+  effort: EffortSchema,
+})
+
+export type UpdateThreadEffortInput = z.infer<typeof UpdateThreadEffortSchema>
 
 export const SendMessageSchema = z.object({
   content: z.string().min(1),

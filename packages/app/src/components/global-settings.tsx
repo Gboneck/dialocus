@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { configApi, secretsKeyApi } from '../api.js'
-import type { Tool, SetSecretsKeyInput } from '@dialocus/shared'
+import type { Tool, SetSecretsKeyInput, Effort } from '@dialocus/shared'
+import { EFFORT_LEVELS, DEFAULT_EFFORT } from '@dialocus/shared'
 import { SetUpThisMachineSection } from './setup-machine-section.js'
 import { ModelCombobox } from './model-combobox.js'
 
@@ -34,6 +35,7 @@ export function GlobalSettings() {
 function ModelsSection() {
   const queryClient = useQueryClient()
   const [chatModel, setChatModel] = useState('')
+  const [chatEffort, setChatEffort] = useState<Effort>(DEFAULT_EFFORT)
   const [summarizeModel, setSummarizeModel] = useState('')
   const [proposalModel, setProposalModel] = useState('')
   const [draftTicketModel, setDraftTicketModel] = useState('')
@@ -48,6 +50,7 @@ function ModelsSection() {
   useEffect(() => {
     if (data) {
       setChatModel(data.chatModel ?? '')
+      setChatEffort(data.chatEffort ?? DEFAULT_EFFORT)
       setSummarizeModel(data.summarizeModel ?? '')
       setProposalModel(data.proposalModel ?? '')
       setDraftTicketModel(data.draftTicketModel ?? '')
@@ -56,7 +59,7 @@ function ModelsSection() {
   }, [data])
 
   const saveMutation = useMutation({
-    mutationFn: () => configApi.update({ chatModel, summarizeModel, proposalModel, draftTicketModel, ticketModel }),
+    mutationFn: () => configApi.update({ chatModel, chatEffort, summarizeModel, proposalModel, draftTicketModel, ticketModel }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['config'] })
       setFeedback('Saved')
@@ -65,7 +68,6 @@ function ModelsSection() {
   })
 
   const fields: { label: string; value: string; onChange: (v: string) => void; hint?: string }[] = [
-    { label: 'Chat (default)', value: chatModel, onChange: setChatModel },
     { label: 'Summarize', value: summarizeModel, onChange: setSummarizeModel },
     { label: 'Proposals', value: proposalModel, onChange: setProposalModel },
     { label: 'Draft ticket', value: draftTicketModel, onChange: setDraftTicketModel },
@@ -86,6 +88,25 @@ function ModelsSection() {
       </p>
 
       <div className="space-y-4 max-w-md">
+        {/* Chat model + effort sit together — both are the per-thread defaults a
+            thread can override from its header. */}
+        <label className="block">
+          <span className="block text-xs text-gray-400 mb-1">Chat (default)</span>
+          <ModelCombobox value={chatModel} onChange={setChatModel} />
+        </label>
+        <label className="block">
+          <span className="block text-xs text-gray-400 mb-1">Chat effort (default)</span>
+          <select
+            value={chatEffort}
+            onChange={(e) => setChatEffort(e.target.value as Effort)}
+            className="w-full bg-gray-700 border border-gray-600 rounded px-2 py-1.5 text-sm text-white focus:outline-none focus:border-blue-500"
+          >
+            {EFFORT_LEVELS.map((level) => (
+              <option key={level} value={level}>{level}</option>
+            ))}
+          </select>
+          <span className="block text-xs text-gray-500 mt-1">Reasoning depth (and token spend) for chat turns. Always passed to the spawn; threads can override it from their header.</span>
+        </label>
         {fields.map((f) => (
           <label key={f.label} className="block">
             <span className="block text-xs text-gray-400 mb-1">{f.label}</span>

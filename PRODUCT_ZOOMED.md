@@ -75,6 +75,35 @@ model selection within Claude.
 
 ---
 
+## Chat Effort (T-101)
+
+The **reasoning effort** of chat turns is configurable the same way the chat model
+is. Effort maps to the CLI's `--effort` flag — a fixed five-value enum
+(`low`/`medium`/`high`/`xhigh`/`max`) controlling reasoning depth and token spend —
+so unlike the model there is **no probe and no free text**: the pickers are plain
+selects over `EFFORT_LEVELS`.
+
+`GlobalConfig.chatEffort` (Global Settings → Models, "Chat effort") is the default;
+`Thread.effort` is an optional per-thread override:
+
+```
+effective chat effort = thread.effort ?? GlobalConfig.chatEffort
+```
+
+Design decision (Neal): dialocus **always** stores a default effort and **always**
+passes `--effort` on chat spawns — silently inheriting the CLI's own default would
+be a leaky abstraction. `DEFAULT_EFFORT = 'xhigh'` equals Claude Code's current CLI
+default, so pre-existing threads and config docs behave identically.
+
+The thread header shows the effective effort next to the model control; picking a
+level saves immediately (no separate Save button) and — like the model override —
+does **not** reset `claudeSessionId`. New threads start with a null override (no
+creation-form input), and compressing a thread carries the override onto the
+rebuilt thread. **Scope: chat turns only** — summarize, proposals, draft-ticket,
+and the ticket runner pass no `--effort` and stay on the CLI default.
+
+---
+
 ## Session Lifecycle
 
 ```

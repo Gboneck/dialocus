@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { DEFAULT_MODEL } from '../models.js'
+import { DEFAULT_MODEL, DEFAULT_EFFORT, EffortSchema } from '../models.js'
 
 export const ToolSchema = z.object({
   name: z.string().min(1),
@@ -35,6 +35,9 @@ export const GlobalConfigSchema = z.object({
   // that can't import this schema, so the API hands this value to it through the
   // `DIALOCUS_TICKET_MODEL` env var rather than a config read.
   ticketModel: z.string().min(1).default(DEFAULT_MODEL),
+  // Default reasoning effort for chat spawns (T-101); a thread may override it.
+  // Old singleton docs missing this field backfill via getConfig, like the model fields.
+  chatEffort: EffortSchema.default(DEFAULT_EFFORT),
   updatedAt: z.string().datetime(),
 })
 
@@ -55,6 +58,7 @@ export const UpdateGlobalConfigSchema = z.object({
   proposalModel: z.string().min(1).optional(),
   draftTicketModel: z.string().min(1).optional(),
   ticketModel: z.string().min(1).optional(),
+  chatEffort: EffortSchema.optional(),
 })
 
 export type UpdateGlobalConfigInput = z.infer<typeof UpdateGlobalConfigSchema>

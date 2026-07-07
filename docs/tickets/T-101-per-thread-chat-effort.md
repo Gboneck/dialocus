@@ -82,4 +82,12 @@ If nothing needed updating, say why.
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Shared** — `packages/shared/src/models.ts`: `EFFORT_LEVELS`, `EffortSchema`, `Effort`, `DEFAULT_EFFORT = 'xhigh'` (commented as Claude Code's current CLI default). `schemas/global-config.ts`: `chatEffort` on `GlobalConfigSchema` (default `DEFAULT_EFFORT`) + optional on the update schema. `schemas/thread.ts`: `effort: EffortSchema.nullable().default(null)` on `ThreadSchema`, new `UpdateThreadEffortSchema` + inferred type.
+
+**API** — `claude-runner.ts`: `buildClaudeArgs` takes required `effort` and emits `--effort <level>` next to `--model`; `runClaude` carries it through, including the recovery re-spawn. Summarize/proposals/draft-ticket/probe untouched. `routes/chat.ts`: `resolveChatEffort({ thread, config })` = `thread.effort ?? config.chatEffort`, resolved per message and passed to `runClaude`. `routes/threads.ts`: `PUT /api/threads/:id/effort` (Zod-parsed, no session reset), creation sets `effort: null`, compress carries the override onto the rebuilt thread.
+
+**App** — `api.ts`: `threadsApi.updateEffort`. New `components/thread-effort-control.tsx`: ghost-text select over `EFFORT_LEVELS` in the thread header (native select — the app has no shadcn select component and hand-rolls its controls; a fixed 5-value enum didn't justify a new radix dep); picking saves immediately with a "Saving…" pending indicator and inline error. Rendered in `message-panel.tsx` next to `ThreadModelControl` (effective effort = `thread.effort ?? config.chatEffort ?? DEFAULT_EFFORT`). `global-settings.tsx`: "Chat effort (default)" select next to the chat model field, saved through the same config update path.
+
+**Tests** — `claude-runner.test.ts` (`--effort` emitted), `routes/chat.test.ts` (`resolveChatEffort` override/fallback), `routes/threads.test.ts` (schema backfill; PUT /effort accepts all 5 levels, rejects invalid leaving the field unchanged, 404s), `routes/global-config.test.ts` (missing `chatEffort` backfills to `xhigh`; invalid value rejected). API suite 202/202, `pnpm -r exec tsc --noEmit` clean.
+
+**Docs** — all four updated: PRODUCT.md (What's Built: effort selection sentence), PRODUCT_ZOOMED.md (new `## Chat Effort (T-101)` section with the always-pass design decision), ENGINEERING.md (T-101 bullet beside the T-090/T-091 ones), ENGINEERING_ZOOMED.md (Thread + GlobalConfig data shapes, override/backfill notes).

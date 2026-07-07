@@ -97,4 +97,4 @@
 ✅ T-098-bootstrap-wizard-account-pickers.md
 ✅ T-099-project-linked-accounts-settings.md
 ✅ T-100-thread-github-account-post-bootstrap.md
-T-101-per-thread-chat-effort.md
+✅ T-101-per-thread-chat-effort.md

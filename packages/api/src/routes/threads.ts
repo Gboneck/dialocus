@@ -4,8 +4,8 @@ import { mkdir, rm } from 'fs/promises'
 import path from 'path'
 import { pipeline } from 'stream/promises'
 import { createWriteStream } from 'fs'
-import { CreateThreadSchema, UpdateThreadModelSchema } from '@dialocus/shared'
-import type { Message } from '@dialocus/shared'
+import { CreateThreadSchema, UpdateThreadModelSchema, UpdateThreadEffortSchema } from '@dialocus/shared'
+import type { Message, Effort } from '@dialocus/shared'
 import { getDb } from '../db.js'
 import { resolveProjectDir } from '../project-paths.js'
 import { summarizeMessages } from '../claude-runner.js'
@@ -38,6 +38,8 @@ export function registerThreadRoutes({ app }: { app: FastifyInstance }): void {
       claudeSessionId: null,
       // Null → the thread tracks the global chat default; a value pins this thread.
       model: input.model ?? null,
+      // Effort always starts on the global default; overridable later via PUT /effort.
+      effort: null,
       messages: [],
       createdAt: now,
       updatedAt: now,
@@ -70,6 +72,24 @@ export function registerThreadRoutes({ app }: { app: FastifyInstance }): void {
     const result = await col().findOneAndUpdate(
       { id },
       { $set: { model, updatedAt: now } },
+      { returnDocument: 'after' },
+    )
+    if (!result) return reply.code(404).send({ error: 'Thread not found' })
+
+    const { _id, ...thread } = result
+    return thread
+  })
+
+  // Edit a thread's chat effort override. Like the model route, does NOT reset
+  // claudeSessionId — the next --resume turn simply runs at the new effort (T-101).
+  app.put('/api/threads/:id/effort', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const { effort } = UpdateThreadEffortSchema.parse(req.body)
+
+    const now = new Date().toISOString()
+    const result = await col().findOneAndUpdate(
+      { id },
+      { $set: { effort, updatedAt: now } },
       { returnDocument: 'after' },
     )
     if (!result) return reply.code(404).send({ error: 'Thread not found' })
@@ -151,8 +171,9 @@ export function registerThreadRoutes({ app }: { app: FastifyInstance }): void {
       mode: thread.mode as string,
       title: thread.title as string,
       claudeSessionId: null,
-      // Carry the model override so a downshifted thread stays downshifted post-compress.
+      // Carry the model/effort overrides so a downshifted thread stays downshifted post-compress.
       model: (thread.model ?? null) as string | null,
+      effort: (thread.effort ?? null) as Effort | null,
       messages: [
         { role: 'assistant' as const, content: summaryText, timestamp: now },
         ...toKeep,

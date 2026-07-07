@@ -2,7 +2,7 @@ import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import Fastify, { type FastifyInstance } from 'fastify'
 import { v4 as uuid } from 'uuid'
-import { ThreadSchema } from '@dialocus/shared'
+import { ThreadSchema, EFFORT_LEVELS } from '@dialocus/shared'
 import { registerThreadRoutes } from './threads.js'
 import { connectDb, closeDb, getDb } from '../db.js'
 
@@ -89,4 +89,51 @@ test('PUT /model rejects an empty-string model and leaves the field unchanged', 
 
   const stored = await getDb().collection('threads').findOne({ id })
   assert.equal(stored?.model, 'opus') // unchanged
+})
+
+// --- PUT /api/threads/:id/effort (T-101) ---
+
+test('ThreadSchema backfills effort to null for a doc missing the field (T-101)', () => {
+  const now = new Date().toISOString()
+  const thread = ThreadSchema.parse({
+    id: uuid(), projectId: uuid(), mode: 'tech-lead', title: 'T',
+    messages: [], createdAt: now, updatedAt: now,
+  })
+  assert.equal(thread.effort, null)
+})
+
+test('PUT /effort accepts every valid level and persists it', async () => {
+  for (const level of EFFORT_LEVELS) {
+    const id = await insertThread()
+    const res = await app.inject({
+      method: 'PUT', url: `/api/threads/${id}/effort`,
+      payload: { effort: level }, headers: { 'content-type': 'application/json' },
+    })
+    assert.equal(res.statusCode, 200, `expected 200 for effort=${level}`)
+    assert.equal(res.json().effort, level)
+
+    const stored = await getDb().collection('threads').findOne({ id })
+    assert.equal(stored?.effort, level)
+  }
+})
+
+test('PUT /effort rejects an invalid value and leaves the field unchanged', async () => {
+  const id = await insertThread()
+  await getDb().collection('threads').updateOne({ id }, { $set: { effort: 'low' } })
+  const res = await app.inject({
+    method: 'PUT', url: `/api/threads/${id}/effort`,
+    payload: { effort: 'turbo' }, headers: { 'content-type': 'application/json' },
+  })
+  assert.notEqual(res.statusCode, 200)
+
+  const stored = await getDb().collection('threads').findOne({ id })
+  assert.equal(stored?.effort, 'low') // unchanged
+})
+
+test('PUT /effort returns 404 for a missing thread', async () => {
+  const res = await app.inject({
+    method: 'PUT', url: `/api/threads/${uuid()}/effort`,
+    payload: { effort: 'high' }, headers: { 'content-type': 'application/json' },
+  })
+  assert.equal(res.statusCode, 404)
 })

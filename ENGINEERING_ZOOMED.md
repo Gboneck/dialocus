@@ -175,6 +175,7 @@ threads collection
 ├── title: string
 ├── claudeSessionId: string | null (tracks Claude CLI session for resume)
 ├── model: string | null (per-thread chat model override, T-090; null → GlobalConfig.chatModel)
+├── effort: 'low'|'medium'|'high'|'xhigh'|'max' | null (per-thread chat effort override, T-101; null → GlobalConfig.chatEffort)
 ├── messages: Message[] (embedded array, grows with each exchange)
 ├── createdAt / updatedAt: ISO datetime strings
 ```
@@ -184,6 +185,15 @@ threads collection
 Setting it does **not** reset `claudeSessionId`. A chat turn resolves the effective
 model as `thread.model ?? GlobalConfig.chatModel` (`resolveChatModel` in
 `routes/chat.ts`).
+
+**Effort override (T-101):** `effort` mirrors `model` exactly — edited via
+`PUT /api/threads/:id/effort` (Zod `UpdateThreadEffortSchema` — must be one of
+`EFFORT_LEVELS`), no session reset, resolved as `thread.effort ??
+GlobalConfig.chatEffort` (`resolveChatEffort` in `routes/chat.ts`) and passed as
+`--effort` on every chat spawn (including the session-recovery re-spawn). New
+threads always start at `null` (no creation-form input, unlike `model`); compress
+carries both overrides onto the rebuilt thread. Chat spawns only — the other
+`claude-runner.ts` spawns and `run-tickets.sh` pass no `--effort`.
 
 Messages are embedded in the thread document — the entire conversation is a single MongoDB document. There's no pagination; the full history loads on every fetch. This is fine for the current scale but won't work for very long conversations.
 
@@ -200,6 +210,7 @@ global_config collection (single document)
 ├── tools: Array<{ name, description, path }>
 ├── chatModel / summarizeModel / proposalModel / draftTicketModel: string (T-090; per-spawn-task model defaults, each ≥1 char, default DEFAULT_MODEL)
 ├── ticketModel: string (T-091; ticket-execution agent model, ≥1 char, default DEFAULT_MODEL)
+├── chatEffort: 'low'|'medium'|'high'|'xhigh'|'max' (T-101; chat-spawn effort default, default DEFAULT_EFFORT = 'xhigh')
 ├── updatedAt: ISO datetime
 ```
 
@@ -209,6 +220,13 @@ persisted before T-090, so old singletons keep the prior behavior. The shared so
 of truth — `DEFAULT_MODEL` and the fallback `MODEL_SUGGESTIONS` — lives in
 `packages/shared/src/models.ts`. The UI picker's field is free text (aliases or full
 ids), so any string is accepted.
+
+**Chat effort default (T-101):** `chatEffort` is the reasoning-depth level chat
+spawns pass as `--effort`; it backfills to `DEFAULT_EFFORT` (`'xhigh'`, Claude
+Code's current CLI default) the same way, so pre-T-101 singletons behave
+identically. Unlike the model fields it is a **fixed enum** (`EFFORT_LEVELS` in
+`packages/shared/src/models.ts`) — the UI is a plain select, no probe, no free
+text, and an invalid value is rejected at the schema.
 
 **Live model picker (T-093):** the picker's dropdown dialog asks Claude for the
 current models on open rather than reading a static list. `probeAvailableModels({ cwd })`

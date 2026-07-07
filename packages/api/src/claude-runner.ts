@@ -1,7 +1,7 @@
 import { spawn } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import { z } from 'zod'
-import type { Mode, Message, Attachment } from '@dialocus/shared'
+import type { Mode, Message, Attachment, Effort } from '@dialocus/shared'
 import { getDb } from './db.js'
 import { getRedis } from './redis.js'
 
@@ -33,10 +33,11 @@ function formatMessagesAsText(messages: Message[]): string {
   }).join('\n\n')
 }
 
-export function buildClaudeArgs({ message, mode, model, sessionId, priorMessages, devServerLogPath, attachments }: {
+export function buildClaudeArgs({ message, mode, model, effort, sessionId, priorMessages, devServerLogPath, attachments }: {
   message: string
   mode: Mode
   model: string
+  effort: Effort
   sessionId: string | null
   priorMessages?: Message[]
   devServerLogPath?: string
@@ -59,6 +60,7 @@ export function buildClaudeArgs({ message, mode, model, sessionId, priorMessages
 
   const args: string[] = [
     '--model', model,
+    '--effort', effort,
     '-p', fullPrompt,
     '--output-format', 'stream-json',
     '--verbose',
@@ -132,6 +134,7 @@ interface RunClaudeOptions {
   message: string
   mode: Mode
   model: string
+  effort: Effort
   sessionId: string | null
   cwd: string
   priorMessages?: Message[]
@@ -139,8 +142,8 @@ interface RunClaudeOptions {
   attachments?: Attachment[]
 }
 
-export async function runClaude({ turnKey, threadId, message, mode, model, sessionId, cwd, priorMessages, devServerLogPath, attachments }: RunClaudeOptions): Promise<void> {
-  const args = buildClaudeArgs({ message, mode, model, sessionId, priorMessages, devServerLogPath, attachments })
+export async function runClaude({ turnKey, threadId, message, mode, model, effort, sessionId, cwd, priorMessages, devServerLogPath, attachments }: RunClaudeOptions): Promise<void> {
+  const args = buildClaudeArgs({ message, mode, model, effort, sessionId, priorMessages, devServerLogPath, attachments })
 
   const spawnProcess = ({ cliArgs, isRecovery }: { cliArgs: string[]; isRecovery: boolean }): Promise<void> => {
     return new Promise<void>((resolve) => {
@@ -216,7 +219,7 @@ export async function runClaude({ turnKey, threadId, message, mode, model, sessi
           const freshThread = await getDb().collection('threads').findOne({ id: threadId })
           const messages = (freshThread?.messages ?? []) as Message[]
           const recoveryPrompt = buildRecoveryPrompt({ messages })
-          const recoveryArgs = buildClaudeArgs({ message: recoveryPrompt, mode, model, sessionId: null })
+          const recoveryArgs = buildClaudeArgs({ message: recoveryPrompt, mode, model, effort, sessionId: null })
           spawnProcess({ cliArgs: recoveryArgs, isRecovery: true }).then(resolve)
           return
         }
