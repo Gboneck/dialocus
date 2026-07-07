@@ -66,3 +66,24 @@ test('GlobalConfigSchema rejects an empty-string model (T-090)', () => {
   })
   assert.equal(parsed.success, false)
 })
+
+test('getConfig backfills the ticketModel default for a doc missing it (T-091)', async () => {
+  // A pre-T-091 singleton: no ticketModel field.
+  await getDb().collection('global_config').insertOne({
+    _key: 'singleton',
+    claudeMdTemplate: 'hi',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  })
+
+  const config = await getConfig()
+
+  assert.equal(config.ticketModel, DEFAULT_MODEL)
+})
+
+test('GlobalConfigSchema rejects an empty-string ticketModel (T-091)', () => {
+  const parsed = GlobalConfigSchema.safeParse({
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ticketModel: '',
+  })
+  assert.equal(parsed.success, false)
+})

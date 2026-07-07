@@ -30,6 +30,11 @@ export const GlobalConfigSchema = z.object({
   summarizeModel: z.string().min(1).default(DEFAULT_MODEL),
   proposalModel: z.string().min(1).default(DEFAULT_MODEL),
   draftTicketModel: z.string().min(1).default(DEFAULT_MODEL),
+  // The ticket-execution agent (T-091) — the coding agent `scripts/run-tickets.sh`
+  // spawns to implement a queued ticket. The runner is a distributed bash script
+  // that can't import this schema, so the API hands this value to it through the
+  // `DIALOCUS_TICKET_MODEL` env var rather than a config read.
+  ticketModel: z.string().min(1).default(DEFAULT_MODEL),
   updatedAt: z.string().datetime(),
 })
 
@@ -49,6 +54,7 @@ export const UpdateGlobalConfigSchema = z.object({
   summarizeModel: z.string().min(1).optional(),
   proposalModel: z.string().min(1).optional(),
   draftTicketModel: z.string().min(1).optional(),
+  ticketModel: z.string().min(1).optional(),
 })
 
 export type UpdateGlobalConfigInput = z.infer<typeof UpdateGlobalConfigSchema>

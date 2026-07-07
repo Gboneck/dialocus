@@ -7,6 +7,8 @@ import { readFile, writeFile, unlink, access, mkdir } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getDb } from '../db.js'
+import { getConfig } from './global-config.js'
+import type { GlobalConfig } from '@dialocus/shared'
 import { resolveProjectDir } from '../project-paths.js'
 import { readSecretsStore, resolveEnvironment } from '../secrets-store.js'
 import type { SecretsStore } from '../secrets-store.js'
@@ -73,6 +75,23 @@ export async function resolveLaunchEnv({
     }
     throw err
   }
+}
+
+// The environment the ticket runner (`scripts/run-tickets.sh`) is spawned with:
+// the API's own process env plus exactly one variable, `DIALOCUS_TICKET_MODEL`,
+// carrying the configured ticket-execution model (T-091). Unlike the dev server
+// above, project secrets are deliberately NOT layered in — the coding/QA agents
+// get a bigger blast radius from runtime secrets, so the runner stays on the API's
+// env. The runner is a distributed bash script that can't import GlobalConfig, so
+// the model has to reach it through the process env rather than a config read.
+export function resolveTicketRunEnv({
+  config,
+  baseEnv = process.env,
+}: {
+  config: GlobalConfig
+  baseEnv?: NodeJS.ProcessEnv
+}): NodeJS.ProcessEnv {
+  return { ...baseEnv, DIALOCUS_TICKET_MODEL: config.ticketModel }
 }
 
 export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
@@ -318,14 +337,15 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     await writeFile(lockPath, '')
 
     const args = mode === 'all' ? ['scripts/run-tickets.sh', '--all'] : ['scripts/run-tickets.sh']
+    // The runner is a distributed bash script that can't import GlobalConfig, so the
+    // configured ticket-execution model reaches it through the env (T-091).
+    const config = await getConfig()
     try {
-      // Deliberately NOT injected with project secrets (unlike the dev server above):
-      // coding/QA agents get a bigger blast radius from runtime secrets (e.g. a prod
-      // Mongo URI in an agent's env), so the runner inherits only the API's own env.
       const child = spawn('bash', args, {
         cwd: dir,
         stdio: 'ignore',
         detached: true,
+        env: resolveTicketRunEnv({ config }),
       })
       child.unref()
     } catch (err) {

@@ -27,9 +27,21 @@ Mode cannot be changed after thread creation. This is intentional — it's a saf
 ## Model Selection (T-090)
 
 The model each `claude` spawn runs under is configurable, not hardcoded. There are
-**four global defaults**, one per spawn task — interactive **chat**, thread
-**summarize**, next-steps **proposal** generation, and **ticket drafting** — each a
-field on `GlobalConfig`, edited in Global Settings → Models.
+**five global defaults**, one per spawn task — interactive **chat**, thread
+**summarize**, next-steps **proposal** generation, **ticket drafting**, and
+**ticket execution** — each a field on `GlobalConfig`, edited in Global Settings →
+Models.
+
+The fifth, **ticket execution** (`GlobalConfig.ticketModel`, T-091), is the coding
+agent `scripts/run-tickets.sh` spawns to implement a queued ticket. That runner is a
+bash script distributed into each managed project at run time (never committed
+there), so it can't import the config — the API passes the model to it through the
+`DIALOCUS_TICKET_MODEL` environment variable when it spawns the run. The script
+reads it into `TICKET_MODEL` and applies it to **all four** of its `claude` calls
+(coding, coding-retry, QA, and handoff-recovery) — the user's mental model is "the
+run-ticket agent," so QA/recovery are not split onto a separate model. A **direct**
+script invocation (run by hand, outside the app) falls back to
+`claude-opus-4-8` — the prior hardcoded value — so it works unchanged.
 
 A thread additionally carries an optional **chat model override** (`Thread.model`).
 The resolution rule for a chat turn is:

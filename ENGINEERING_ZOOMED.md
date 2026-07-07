@@ -199,6 +199,7 @@ global_config collection (single document)
 ├── frontendMd / backendMd: string
 ├── tools: Array<{ name, description, path }>
 ├── chatModel / summarizeModel / proposalModel / draftTicketModel: string (T-090; per-spawn-task model defaults, each ≥1 char, default DEFAULT_MODEL)
+├── ticketModel: string (T-091; ticket-execution agent model, ≥1 char, default DEFAULT_MODEL)
 ├── updatedAt: ISO datetime
 ```
 
@@ -208,6 +209,25 @@ persisted before T-090, so old singletons keep the prior behavior. The shared so
 of truth — `DEFAULT_MODEL` and `MODEL_SUGGESTIONS` — lives in
 `packages/shared/src/models.ts`; the UI combobox is free text (aliases or full ids),
 so any string is accepted.
+
+**Ticket-execution model (T-091):** the fifth field, `ticketModel`, is the coding
+agent that `scripts/run-tickets.sh` spawns to implement a queued ticket. Because that
+runner is a bash script distributed into each managed project at run time (it can't
+import `GlobalConfig`), the value reaches it through the process **environment**, not
+a config read. The ticket-run route in `packages/api/src/routes/server.ts` resolves
+`getConfig()` and spawns the script with `resolveTicketRunEnv({ config })`, a pure,
+exported (thus unit-testable) helper that returns
+`{ ...process.env, DIALOCUS_TICKET_MODEL: config.ticketModel }`. This deliberately
+keeps the runner's env free of project secrets (the T-077 blast-radius choice) while
+adding exactly this one variable — mirroring `resolveLaunchEnv` for the dev server.
+The script reads `TICKET_MODEL="${DIALOCUS_TICKET_MODEL:-claude-opus-4-8}"` near the
+top and passes `--model "$TICKET_MODEL"` to all **four** of its `claude` call sites:
+the **coding** agent, the **coding-retry** iteration, the **QA** check, and the
+**handoff-recovery** call. All four share the one configured model (QA/recovery are
+not split onto a separate setting), and the `:-claude-opus-4-8` fallback means a
+script invoked directly (outside the app) still runs on the prior hardcoded model.
+`getConfig` backfills `ticketModel` to `DEFAULT_MODEL` for pre-T-091 singletons — no
+migration.
 
 ### Relationships
 - Project → Thread: one-to-many (cascade delete)

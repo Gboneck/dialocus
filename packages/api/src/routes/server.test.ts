@@ -1,9 +1,13 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { connectDb, closeDb, getDb } from '../db.js'
 import { writeSecretsStore } from '../secrets-store.js'
 import { SecretsLockedError } from '../secrets-crypto.js'
-import { ticketIdFromFilename, resolveLaunchEnv } from './server.js'
+import type { GlobalConfig } from '@dialocus/shared'
+import { ticketIdFromFilename, resolveLaunchEnv, resolveTicketRunEnv } from './server.js'
 
 // The id must match scripts/run-tickets.sh ticket_id_from_filename(): `T-NNN`
 // when present, else the basename without `.md`. The caller strips ✅/❌ first.
@@ -15,6 +19,33 @@ test('ticketIdFromFilename: T-NNN names keep their ticket id', () => {
 test('ticketIdFromFilename: non-T names fall back to basename without .md', () => {
   assert.equal(ticketIdFromFilename('01-project-docs.md'), '01-project-docs')
   assert.equal(ticketIdFromFilename('05-launch.md'), '05-launch')
+})
+
+// The ticket runner (scripts/run-tickets.sh) can't import GlobalConfig, so the
+// configured ticket-execution model reaches it through DIALOCUS_TICKET_MODEL in the
+// spawn env (T-091). resolveTicketRunEnv is the seam the route feeds to spawn(),
+// asserted here without launching a run.
+test('resolveTicketRunEnv: sets DIALOCUS_TICKET_MODEL from config over the base env', () => {
+  const config = { ticketModel: 'claude-sonnet-5' } as GlobalConfig
+  const env = resolveTicketRunEnv({ config, baseEnv: { PATH_SENTINEL: 'from-base' } })
+
+  assert.equal(env.DIALOCUS_TICKET_MODEL, 'claude-sonnet-5') // configured model passed through
+  assert.equal(env.PATH_SENTINEL, 'from-base') // base env preserved (no project secrets layered)
+})
+
+// The runner reads DIALOCUS_TICKET_MODEL into TICKET_MODEL (falling back to the
+// prior hardcoded model for a direct invocation) and uses it at every `claude`
+// call. A grep-style check is enough given it's bash — no bats harness (T-091).
+test('run-tickets.sh wires DIALOCUS_TICKET_MODEL into every claude call', () => {
+  // This file: packages/api/src/routes/server.test.ts → repo root is 4 levels up.
+  const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
+  const script = readFileSync(join(root, 'scripts', 'run-tickets.sh'), 'utf-8')
+
+  assert.match(script, /TICKET_MODEL="\$\{DIALOCUS_TICKET_MODEL:-claude-opus-4-8\}"/)
+  // Every `claude` call runs on the configured model — none left hardcoded.
+  const claudeModelFlags = script.match(/claude --model \S+/g) ?? []
+  assert.equal(claudeModelFlags.length, 4)
+  assert.ok(claudeModelFlags.every((line) => line.includes('--model "$TICKET_MODEL"')))
 })
 
 // Real Mongo + real encryption for the store read (STANDARDS: don't mock the store).

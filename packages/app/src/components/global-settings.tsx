@@ -37,6 +37,7 @@ function ModelsSection() {
   const [summarizeModel, setSummarizeModel] = useState('')
   const [proposalModel, setProposalModel] = useState('')
   const [draftTicketModel, setDraftTicketModel] = useState('')
+  const [ticketModel, setTicketModel] = useState('')
   const [feedback, setFeedback] = useState('')
 
   const { data } = useQuery({
@@ -50,11 +51,12 @@ function ModelsSection() {
       setSummarizeModel(data.summarizeModel ?? '')
       setProposalModel(data.proposalModel ?? '')
       setDraftTicketModel(data.draftTicketModel ?? '')
+      setTicketModel(data.ticketModel ?? '')
     }
   }, [data])
 
   const saveMutation = useMutation({
-    mutationFn: () => configApi.update({ chatModel, summarizeModel, proposalModel, draftTicketModel }),
+    mutationFn: () => configApi.update({ chatModel, summarizeModel, proposalModel, draftTicketModel, ticketModel }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['config'] })
       setFeedback('Saved')
@@ -62,11 +64,17 @@ function ModelsSection() {
     },
   })
 
-  const fields: { label: string; value: string; onChange: (v: string) => void }[] = [
+  const fields: { label: string; value: string; onChange: (v: string) => void; hint?: string }[] = [
     { label: 'Chat (default)', value: chatModel, onChange: setChatModel },
     { label: 'Summarize', value: summarizeModel, onChange: setSummarizeModel },
     { label: 'Proposals', value: proposalModel, onChange: setProposalModel },
     { label: 'Draft ticket', value: draftTicketModel, onChange: setDraftTicketModel },
+    {
+      label: 'Ticket execution',
+      value: ticketModel,
+      onChange: setTicketModel,
+      hint: 'The coding agent that implements queued tickets (run-tickets.sh) — usually the model you most want to get right.',
+    },
   ]
 
   return (
@@ -82,6 +90,7 @@ function ModelsSection() {
           <label key={f.label} className="block">
             <span className="block text-xs text-gray-400 mb-1">{f.label}</span>
             <ModelCombobox value={f.value} onChange={f.onChange} />
+            {f.hint && <span className="block text-xs text-gray-500 mt-1">{f.hint}</span>}
           </label>
         ))}
       </div>

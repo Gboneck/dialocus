@@ -8,6 +8,11 @@ CLAUDE_MD="$REPO_ROOT/CLAUDE.md"
 TICKETS_DIR="$REPO_ROOT/docs/tickets"
 LOG_DIR="$REPO_ROOT/logs"
 
+# The model every `claude` agent in this script runs under (T-091). The API sets
+# DIALOCUS_TICKET_MODEL from GlobalConfig.ticketModel when it spawns the run; a
+# direct invocation (script run by hand) falls back to the prior hardcoded model.
+TICKET_MODEL="${DIALOCUS_TICKET_MODEL:-claude-opus-4-8}"
+
 mkdir -p "$LOG_DIR"
 
 # The coding-step live feed is rendered by a small Node stream formatter. run-tickets.sh is the
@@ -456,7 +461,7 @@ will use this to fix the issue.
 QAPROMPT
 )"
 
-  claude --model claude-opus-4-8 --permission-mode bypassPermissions --disallowedTools AskUserQuestion --print \
+  claude --model "$TICKET_MODEL" --permission-mode bypassPermissions --disallowedTools AskUserQuestion --print \
     "$qa_prompt" > "$qa_output_file" 2>&1
 
   if grep -q '^RESULT: PASS' "$qa_output_file"; then
@@ -554,7 +559,7 @@ run_ticket() {
   echo "[$(date '+%H:%M:%S')] Starting $ticket_id (Coding 1)" > "$coding_log"
 
   set +o pipefail
-  cd "$REPO_ROOT" && claude --model claude-opus-4-8 --permission-mode bypassPermissions --disallowedTools AskUserQuestion --output-format stream-json --verbose \
+  cd "$REPO_ROOT" && claude --model "$TICKET_MODEL" --permission-mode bypassPermissions --disallowedTools AskUserQuestion --output-format stream-json --verbose \
     -p "$(cat "$prompt_file")" 2>>"$coding_log" | \
     tee "$log_file" | \
     node "$FORMATTER" "$coding_log"
@@ -578,7 +583,7 @@ run_ticket() {
 
   if [ "$handoff_before" = "$handoff_after" ]; then
     echo "Handoff not updated — running recovery..."
-    cd "$REPO_ROOT" && claude --model claude-opus-4-8 --permission-mode bypassPermissions --disallowedTools AskUserQuestion --print \
+    cd "$REPO_ROOT" && claude --model "$TICKET_MODEL" --permission-mode bypassPermissions --disallowedTools AskUserQuestion --print \
       "Read the git diff (run git diff) and write a handoff entry to docs/HANDOFF.md following this format:
 
 ## ${ticket_id}: ${ticket_title}
@@ -655,7 +660,7 @@ Prepend the entry to the top of docs/HANDOFF.md (create it if it doesn't exist).
         local retry_coding_log="$LOG_DIR/${ticket_id}-coding-${next_iter}.log"
         echo "[$(date '+%H:%M:%S')] Starting $ticket_id (Coding ${next_iter})" > "$retry_coding_log"
         set +o pipefail
-        cd "$REPO_ROOT" && claude --model claude-opus-4-8 --permission-mode bypassPermissions --disallowedTools AskUserQuestion \
+        cd "$REPO_ROOT" && claude --model "$TICKET_MODEL" --permission-mode bypassPermissions --disallowedTools AskUserQuestion \
           --output-format stream-json --verbose \
           -p "$(cat "$retry_prompt_file")" \
           2>>"$retry_coding_log" | tee -a "$log_file" | \
