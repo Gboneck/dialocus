@@ -1,5 +1,4 @@
 import type { FastifyInstance } from 'fastify'
-import { spawn } from 'child_process'
 import { v4 as uuid } from 'uuid'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
@@ -9,6 +8,10 @@ import { DeploymentSchema } from '@dialocus/shared'
 import type { Deployment, DeployStatus } from '@dialocus/shared'
 import { getDb } from '../db.js'
 import { resolveProjectDir } from '../project-paths.js'
+import { run as defaultRun } from '../provisioning/cli.js'
+import type { RunFn } from '../provisioning/cli.js'
+import { resolveGhEnv } from '../provisioning/github.js'
+import type { GhEnv } from '../provisioning/github.js'
 
 // Walk up from this file to the dialocus repo root (holds templates/deploy/).
 // Mirrors secrets.ts / server.ts — root is 4 levels up from routes/.
@@ -21,6 +24,7 @@ export type ProjectDoc = {
   slug: string
   directory?: string
   githubRepo?: string
+  githubAccount?: string
   gcpProject?: string
   region?: string
   apiServiceName?: string
@@ -62,28 +66,6 @@ function missingParams(project: ProjectDoc): string[] {
   return Object.keys(tokens).filter((t) => !tokens[t]).map((t) => labels[t])
 }
 
-// Run a command in the project dir. Never rejects — failures come back as
-// { code, stderr } so the route can surface git/gh's own message to the user.
-function run({
-  cmd,
-  args,
-  cwd,
-}: {
-  cmd: string
-  args: string[]
-  cwd: string
-}): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd })
-    let stdout = ''
-    let stderr = ''
-    child.stdout.on('data', (d) => { stdout += d.toString() })
-    child.stderr.on('data', (d) => { stderr += d.toString() })
-    child.on('error', (err) => resolve({ code: -1, stdout, stderr: stderr || err.message }))
-    child.on('close', (code) => resolve({ code: code ?? -1, stdout, stderr }))
-  })
-}
-
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 // `gh workflow run` does NOT return the dispatched run's id. Recover it by
@@ -94,11 +76,15 @@ async function captureWorkflowRun({
   workflow,
   ref,
   triggeredAtMs,
+  ghEnv,
+  run,
 }: {
   cwd: string
   workflow: string
   ref: string
   triggeredAtMs: number
+  ghEnv: GhEnv
+  run: RunFn
 }): Promise<{ workflowRunId: number; runUrl: string; headSha: string } | null> {
   const RunListSchema = z.array(
     z.object({
@@ -123,6 +109,7 @@ async function captureWorkflowRun({
         '--json', 'databaseId,headSha,createdAt,url,status',
       ],
       cwd,
+      env: ghEnv,
     })
     if (result.code !== 0) continue
     const runs = RunListSchema.safeParse(JSON.parse(result.stdout || '[]'))
@@ -196,7 +183,9 @@ export async function scaffoldDeployFiles({
   return { ok: true, wrote: ['.github/workflows/deploy.yml', 'firebase.json', '.dialocus/deploy-manifest.json'] }
 }
 
-export function registerDeployRoutes({ app }: { app: FastifyInstance }): void {
+// `run` is injectable for tests (a fake asserts which env each gh call gets);
+// production always uses the shared never-throws runner.
+export function registerDeployRoutes({ app, run = defaultRun }: { app: FastifyInstance; run?: RunFn }): void {
   app.post('/api/projects/:id/deploy/scaffold', async (req, reply) => {
     const { id } = req.params as { id: string }
     const project = await getProject(id)
@@ -219,6 +208,12 @@ export function registerDeployRoutes({ app }: { app: FastifyInstance }): void {
       return reply.code(400).send({ error: `Deploy config incomplete: ${missing.join(', ')}` })
     }
 
+    // Every gh call in this request runs as the project's linked GitHub account
+    // (T-100) — resolved once, before anything is dispatched. Absent account →
+    // empty env → the host's active login, exactly as before.
+    const gh = await resolveGhEnv({ account: project.githubAccount, run })
+    if (!gh.ok) return reply.code(400).send({ error: gh.error })
+
     const dir = await projectDir(project)
     const workflow = project.deployWorkflow || 'deploy.yml'
     const ref = project.deployRef || 'main'
@@ -232,12 +227,12 @@ export function registerDeployRoutes({ app }: { app: FastifyInstance }): void {
     let sha = revParse.stdout.trim()
 
     const triggeredAtMs = Date.now()
-    const dispatch = await run({ cmd: 'gh', args: ['workflow', 'run', workflow, '--ref', ref], cwd: dir })
+    const dispatch = await run({ cmd: 'gh', args: ['workflow', 'run', workflow, '--ref', ref], cwd: dir, env: gh.env })
     if (dispatch.code !== 0) {
       return reply.code(400).send({ error: dispatch.stderr.trim() || `gh exited with code ${dispatch.code}` })
     }
 
-    const captured = await captureWorkflowRun({ cwd: dir, workflow, ref, triggeredAtMs })
+    const captured = await captureWorkflowRun({ cwd: dir, workflow, ref, triggeredAtMs, ghEnv: gh.env, run })
     if (captured?.headSha) sha = captured.headSha
 
     const deployment: Deployment = DeploymentSchema.parse({
@@ -276,12 +271,21 @@ export function registerDeployRoutes({ app }: { app: FastifyInstance }): void {
     })
     const nonTerminal: DeployStatus[] = ['queued', 'in_progress']
 
+    // Refreshing hits gh, so it must run as the linked account (T-100). Only
+    // resolve the token when a refresh is actually due — a fully-terminal
+    // history stays readable even if the linked login isn't authed here.
+    const needsRefresh = records.some((r) => nonTerminal.includes(r.status) && r.workflowRunId != null)
+    if (!needsRefresh) return records
+    const gh = await resolveGhEnv({ account: project.githubAccount, run })
+    if (!gh.ok) return reply.code(400).send({ error: gh.error })
+
     for (const record of records) {
       if (!nonTerminal.includes(record.status) || record.workflowRunId == null) continue
       const result = await run({
         cmd: 'gh',
         args: ['run', 'view', String(record.workflowRunId), '--json', 'status,conclusion,url'],
         cwd: dir,
+        env: gh.env,
       })
       if (result.code !== 0) continue
       const view = RunViewSchema.safeParse(JSON.parse(result.stdout || '{}'))

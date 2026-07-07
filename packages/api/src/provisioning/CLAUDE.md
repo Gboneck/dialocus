@@ -55,7 +55,11 @@ project as a *chosen* login. Absent = the implicit-active behavior.
   returns `{ env: { GH_TOKEN } }`, threaded into every gh call AND `git push`
   — both gh and `gh auth git-credential` (git's HTTPS credential helper, T-064)
   resolve env tokens ahead of the keyring, so the push follows the same
-  identity. Token resolution failure → `{ ok: false, error }`, never a throw.
+  identity. Token resolution failure → `{ ok: false, error }`, never a throw;
+  the error names the missing login (`gh login <login> not authed on this
+  host (…)`) — deploy/secrets/git surface it verbatim. `resolveGhEnv` is also
+  the resolver for post-bootstrap consumers (T-100): `routes/deploy.ts` and
+  `../git-ops.ts` thread the resulting env into their gh/git network calls.
   The token is a secret: env only, never argv, never logged, never stored.
 - `listBillingAccounts({ account? })` matters because billing accounts differ
   per gcloud login; the wizard queries with the chosen account.

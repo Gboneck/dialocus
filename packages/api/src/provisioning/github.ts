@@ -26,7 +26,9 @@ export type GhEnv = Record<string, string>
 /**
  * Resolve the env that makes gh/git act as `account`. No account → empty env
  * (the active login). A resolution failure (e.g. that login is no longer
- * authed) surfaces as `{ ok: false, error }` like any other primitive failure.
+ * authed) surfaces as `{ ok: false, error }` like any other primitive failure;
+ * the error always names the missing login so the user knows which
+ * `gh auth login` to run (T-100 — deploy/secrets/git surface this verbatim).
  */
 export async function resolveGhEnv({
   account,
@@ -37,9 +39,11 @@ export async function resolveGhEnv({
 }): Promise<{ ok: true; env: GhEnv } | { ok: false; error: string }> {
   if (!account) return { ok: true, env: {} }
   const token = await run({ cmd: 'gh', args: ['auth', 'token', '--user', account] })
-  if (token.code !== 0) return { ok: false, error: cliError(token) }
   const value = token.stdout.trim()
-  if (!value) return { ok: false, error: `gh auth token returned no token for ${account}` }
+  if (token.code !== 0 || !value) {
+    const detail = token.code !== 0 ? cliError(token) : 'gh auth token returned no token'
+    return { ok: false, error: `gh login ${account} not authed on this host (${detail})` }
+  }
   return { ok: true, env: { GH_TOKEN: value } }
 }
 

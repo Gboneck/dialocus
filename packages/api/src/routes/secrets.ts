@@ -49,6 +49,17 @@ async function getProjectDir(id: string): Promise<string | null> {
   return resolveProjectDir({ project })
 }
 
+// The GitHub-facing routes (push, reconcile) also need the project's linked gh
+// login (T-100); every other route only needs the dir.
+async function getProjectGithubContext(id: string): Promise<{ dir: string; githubAccount?: string } | null> {
+  const project = await getDb().collection('projects').findOne({ id })
+  if (!project) return null
+  return {
+    dir: await resolveProjectDir({ project }),
+    githubAccount: project.githubAccount as string | undefined,
+  }
+}
+
 // The deploy manifest names the secrets a project needs. Prefer the project's
 // scaffolded copy; fall back to dialocus's canonical template.
 async function readDeployManifest({ projectDir }: { projectDir: string }): Promise<DeployManifest | null> {
@@ -104,6 +115,33 @@ function runGh({
 // computed against the prod environment's resolved set.
 const DEPLOY_ENV = 'prod'
 
+// Resolve the GH_TOKEN env that runs this module's gh calls as the project's
+// linked login (T-097/T-100). Mirrors provisioning's `resolveGhEnv`, but goes
+// through this module's injectable gh-only runner. No account → undefined env
+// (the host's active login). A failure names the missing login; the caller
+// must return it without attempting any gh call.
+async function resolveGhTokenEnv({
+  githubAccount,
+  dir,
+  gh,
+}: {
+  githubAccount?: string
+  dir: string
+  gh: GhRunner
+}): Promise<{ ok: true; env?: Record<string, string> } | { ok: false; error: string }> {
+  if (!githubAccount) return { ok: true }
+  const token = await gh({ args: ['auth', 'token', '--user', githubAccount], cwd: dir })
+  const value = token.stdout.trim()
+  if (token.code !== 0 || !value) {
+    const detail =
+      token.code !== 0
+        ? token.stderr.trim() || `gh exited with code ${token.code}`
+        : 'gh auth token returned no token'
+    return { ok: false, error: `gh login ${githubAccount} not authed on this host (${detail})` }
+  }
+  return { ok: true, env: { GH_TOKEN: value } }
+}
+
 // Push prod's resolved secret values to GitHub Actions via `gh secret set`
 // (values via stdin, never argv). Optional `keys` selects a subset. Optional
 // `githubAccount` runs the push as that gh login (token resolved once, passed
@@ -123,15 +161,9 @@ export async function pushSecretsToGithub({
   githubAccount?: string
   gh?: GhRunner
 }): Promise<{ ok: true; pushed: string[] } | { ok: false; error: string; pushed: string[] }> {
-  let ghEnv: Record<string, string> | undefined
-  if (githubAccount) {
-    const token = await gh({ args: ['auth', 'token', '--user', githubAccount], cwd: dir })
-    const value = token.stdout.trim()
-    if (token.code !== 0 || !value) {
-      return { ok: false, error: token.stderr.trim() || `could not resolve a gh token for ${githubAccount}`, pushed: [] }
-    }
-    ghEnv = { GH_TOKEN: value }
-  }
+  const resolved = await resolveGhTokenEnv({ githubAccount, dir, gh })
+  if (!resolved.ok) return { ok: false, error: resolved.error, pushed: [] }
+  const ghEnv = resolved.env
 
   const store = await readSecretsStore({ projectId })
   const prodResolved = resolveEnvironment({ store, env: DEPLOY_ENV })
@@ -152,6 +184,62 @@ export async function pushSecretsToGithub({
     store: { ...store, meta: { ...store.meta, lastPushedAt: new Date().toISOString() } },
   })
   return { ok: true, pushed }
+}
+
+// Diff GitHub's secret NAMES (via `gh secret list` — the read counterpart of
+// the push above) against prod's resolved keys and the manifest's required
+// names. The gh read runs as the project's linked login when `githubAccount`
+// is set (T-100); a token-resolution failure comes back as `{ ok: false }`
+// naming the login, with no gh call made. Extracted from the route so the env
+// threading is unit-testable with an injected gh runner.
+export async function reconcileGithubSecrets({
+  projectId,
+  dir,
+  githubAccount,
+  gh = runGh,
+}: {
+  projectId: string
+  dir: string
+  githubAccount?: string
+  gh?: GhRunner
+}): Promise<
+  | {
+      ok: true
+      inGitHubNotTracked: { name: string; updatedAt: string }[]
+      trackedNotPushed: string[]
+      missingRequired: string[]
+    }
+  | { ok: false; error: string }
+> {
+  const resolved = await resolveGhTokenEnv({ githubAccount, dir, gh })
+  if (!resolved.ok) return { ok: false, error: resolved.error }
+
+  const result = await gh({ args: ['secret', 'list', '--json', 'name,updatedAt'], cwd: dir, env: resolved.env })
+  if (result.code !== 0) {
+    return { ok: false, error: result.stderr.trim() || `gh exited with code ${result.code}` }
+  }
+
+  const githubSecrets = z
+    .array(z.object({ name: z.string(), updatedAt: z.string() }))
+    .parse(JSON.parse(result.stdout || '[]'))
+  const githubNames = new Set(githubSecrets.map((s) => s.name))
+
+  const store = await readSecretsStore({ projectId })
+  const trackedKeys = Object.keys(resolveEnvironment({ store, env: DEPLOY_ENV }))
+  const manifest = await readDeployManifest({ projectDir: dir })
+  const requiredNames = manifest?.secrets.filter((s) => s.required).map((s) => s.name) ?? []
+
+  await writeSecretsStore({
+    projectId,
+    store: { ...store, meta: { ...store.meta, lastReconciledAt: new Date().toISOString() } },
+  })
+
+  return {
+    ok: true,
+    inGitHubNotTracked: githubSecrets.filter((s) => !trackedKeys.includes(s.name)),
+    trackedNotPushed: trackedKeys.filter((key) => !githubNames.has(key)),
+    missingRequired: requiredNames.filter((name) => !trackedKeys.includes(name)),
+  }
 }
 
 export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
@@ -457,15 +545,16 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
     return { applied: true, new: added, changed, unchanged }
   })
 
-  // Push prod's resolved values to GitHub Actions. Optional `keys` selects a subset.
+  // Push prod's resolved values to GitHub Actions, as the project's linked gh
+  // login when one is set (T-100). Optional `keys` selects a subset.
   app.post('/api/projects/:id/secrets/push-github', async (req, reply) => {
     if (locked(reply)) return
     const { id } = req.params as { id: string }
-    const dir = await getProjectDir(id)
-    if (!dir) return reply.code(404).send({ error: 'Project not found' })
+    const ctx = await getProjectGithubContext(id)
+    if (!ctx) return reply.code(404).send({ error: 'Project not found' })
 
     const { keys } = z.object({ keys: z.array(z.string()).optional() }).parse(req.body ?? {})
-    const result = await pushSecretsToGithub({ projectId: id, dir, keys })
+    const result = await pushSecretsToGithub({ projectId: id, dir: ctx.dir, keys, githubAccount: ctx.githubAccount })
     if (!result.ok) return reply.code(500).send({ error: result.error, pushed: result.pushed })
     return { pushed: result.pushed }
   })
@@ -474,34 +563,13 @@ export function registerSecretsRoutes({ app }: { app: FastifyInstance }): void {
   app.get('/api/projects/:id/secrets/reconcile', async (req, reply) => {
     if (locked(reply)) return
     const { id } = req.params as { id: string }
-    const dir = await getProjectDir(id)
-    if (!dir) return reply.code(404).send({ error: 'Project not found' })
+    const ctx = await getProjectGithubContext(id)
+    if (!ctx) return reply.code(404).send({ error: 'Project not found' })
 
-    const result = await runGh({ args: ['secret', 'list', '--json', 'name,updatedAt'], cwd: dir })
-    if (result.code !== 0) {
-      return reply.code(500).send({ error: result.stderr.trim() || `gh exited with code ${result.code}` })
-    }
-
-    const githubSecrets = z
-      .array(z.object({ name: z.string(), updatedAt: z.string() }))
-      .parse(JSON.parse(result.stdout || '[]'))
-    const githubNames = new Set(githubSecrets.map((s) => s.name))
-
-    const store = await readSecretsStore({ projectId: id })
-    const trackedKeys = Object.keys(resolveEnvironment({ store, env: DEPLOY_ENV }))
-    const manifest = await readDeployManifest({ projectDir: dir })
-    const requiredNames = manifest?.secrets.filter((s) => s.required).map((s) => s.name) ?? []
-
-    await writeSecretsStore({
-      projectId: id,
-      store: { ...store, meta: { ...store.meta, lastReconciledAt: new Date().toISOString() } },
-    })
-
-    return {
-      inGitHubNotTracked: githubSecrets.filter((s) => !trackedKeys.includes(s.name)),
-      trackedNotPushed: trackedKeys.filter((key) => !githubNames.has(key)),
-      missingRequired: requiredNames.filter((name) => !trackedKeys.includes(name)),
-    }
+    const result = await reconcileGithubSecrets({ projectId: id, dir: ctx.dir, githubAccount: ctx.githubAccount })
+    if (!result.ok) return reply.code(500).send({ error: result.error })
+    const { ok: _ok, ...diff } = result
+    return diff
   })
 }
 

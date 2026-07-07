@@ -10,6 +10,9 @@ import { installDeps } from '../deps-ops.js'
  * its stored `owner/repo`, pull the latest into an existing checkout (T-071), and
  * install its dependencies (T-078). The HTTP surface over `git-ops.ts` +
  * `deps-ops.ts`; all paths resolve per-machine via T-070's `resolveProjectDir`.
+ * Network ops (clone/pull/push) run as the project's linked `githubAccount`
+ * when one is set (T-100) — git-ops resolves that login's GH_TOKEN and fails
+ * with a login-naming error if it isn't authed on this host.
  *
  * Every checkout-mutating op (clone/pull/setup/install) is guarded by one in-memory
  * busy set per project (single-user app, same pattern as proposals/bootstrap): a
@@ -55,7 +58,7 @@ export function registerGitRoutes({ app }: { app: FastifyInstance }): void {
     if (gitBusy.has(id)) return reply.code(409).send({ error: 'A git operation is already in progress' })
     gitBusy.add(id)
     try {
-      const result = await cloneProject({ ownerRepo, dir })
+      const result = await cloneProject({ ownerRepo, dir, githubAccount: project.githubAccount as string | undefined })
       if (!result.ok) return reply.code(500).send({ error: result.error })
       const status = await getProjectGitStatus({ dir })
       return { ...status, githubRepo: ownerRepo, resolvedDirectory: dir }
@@ -78,7 +81,7 @@ export function registerGitRoutes({ app }: { app: FastifyInstance }): void {
     if (gitBusy.has(id)) return reply.code(409).send({ error: 'A git operation is already in progress' })
     gitBusy.add(id)
     try {
-      const result = await pullProject({ dir })
+      const result = await pullProject({ dir, githubAccount: project.githubAccount as string | undefined })
       // A non-fast-forward / dirty tree is an expected, actionable conflict (409),
       // not a server fault — surface git's stderr verbatim so the user resolves it.
       if (!result.ok) return reply.code(409).send({ error: result.error })
@@ -124,7 +127,7 @@ export function registerGitRoutes({ app }: { app: FastifyInstance }): void {
     if (gitBusy.has(id)) return reply.code(409).send({ error: 'A git operation is already in progress' })
     gitBusy.add(id)
     try {
-      const result = await commitAndPush({ dir, message })
+      const result = await commitAndPush({ dir, message, githubAccount: project.githubAccount as string | undefined })
       if (!result.ok) {
         return reply.code(409).send({ error: result.error, committed: result.committed, pushed: result.pushed })
       }
@@ -158,7 +161,7 @@ export function registerGitRoutes({ app }: { app: FastifyInstance }): void {
             error: 'No git remote on record for this project — open it on the machine that has the checkout to record one.',
           })
         }
-        const clone = await cloneProject({ ownerRepo, dir })
+        const clone = await cloneProject({ ownerRepo, dir, githubAccount: project.githubAccount as string | undefined })
         if (!clone.ok) return reply.code(500).send({ error: clone.error })
         cloned = true
       }

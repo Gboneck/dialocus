@@ -610,10 +610,13 @@ test('resolveGhEnv: no account → empty env; account → GH_TOKEN from gh auth 
   assert.ok(!calls[0].args.includes('gho_abc123'), 'token must never be in argv')
 })
 
-test('resolveGhEnv surfaces a token-resolution failure as ok:false, never throws', async () => {
+test('resolveGhEnv surfaces a token-resolution failure as ok:false naming the login, never throws', async () => {
   const { run } = fakeRun(() => fail('no oauth token found for work-neal', 1))
   const result = await resolveGhEnv({ account: 'work-neal', run })
-  assert.deepEqual(result, { ok: false, error: 'no oauth token found for work-neal' })
+  assert.deepEqual(result, {
+    ok: false,
+    error: 'gh login work-neal not authed on this host (no oauth token found for work-neal)',
+  })
 })
 
 test('ensureRepo runs every gh call with the chosen account\'s GH_TOKEN in env', async () => {
@@ -633,7 +636,7 @@ test('ensureRepo runs every gh call with the chosen account\'s GH_TOKEN in env',
 test('ensureRepo fails cleanly when the chosen account\'s token cannot be resolved', async () => {
   const { run, calls } = fakeRun((cmd) => (cmd.includes('auth token') ? fail('not authed', 1) : ok()))
   const result = await ensureRepo({ name: 'app', directory: '/tmp/app', visibility: 'private', account: 'gone', run })
-  assert.deepEqual(result, { ok: false, created: false, error: 'not authed' })
+  assert.deepEqual(result, { ok: false, created: false, error: 'gh login gone not authed on this host (not authed)' })
   assert.ok(!calls.some((c) => c.args.includes('view')), 'must not touch the repo without an identity')
 })
 

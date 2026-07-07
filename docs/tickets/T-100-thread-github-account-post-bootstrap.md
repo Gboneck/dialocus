@@ -86,4 +86,30 @@ If nothing needed updating, say why.
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+- **PRODUCT.md** — updated. The Linked Accounts sentence now states the GitHub
+  identity actually *governs* every post-bootstrap GitHub operation (deploy
+  dispatch/status, secrets push, git clone/pull/commit-push) and fails with a
+  message naming a login that isn't authed here — no silent fallback. The
+  clone/pull sentence now says HTTPS auth follows the project's linked GitHub
+  login when set, else the host's active gh login.
+- **PRODUCT_ZOOMED.md** — updated the T-099 "Linked Accounts" section: replaced
+  the "deploy/secrets/git ops in T-100" forward reference with the delivered
+  behavior — which operations the GitHub identity governs, the no-silent-fallback
+  business rule, the remediation (`gh auth login` as that account or re-link),
+  and that an absent link keeps active-login behavior (legacy unaffected).
+- **ENGINEERING.md** — updated four bullets: Deploy (GH_TOKEN resolved once per
+  request via `resolveGhEnv`, 400 naming the login before any gh call, lazy
+  resolution on the status read), Secrets Store (push + reconcile run as the
+  linked login), Git Setup (`githubAccount?` on clone/pull/commitAndPush, env
+  token via `gh auth git-credential`), and the `projects` data-model line
+  (githubAccount now governs post-bootstrap GitHub ops).
+- **ENGINEERING_ZOOMED.md** — new "Post-bootstrap GitHub identity (T-100)"
+  paragraph after the T-099 one: the three surfaces and their mechanics, the
+  centralized login-naming error in `resolveGhEnv`, the shared
+  `resolveGhTokenEnv` in secrets, deploy's switch to the shared injectable
+  `run`, commitAndPush's fail-before-staging ordering, and what stays
+  deliberately unthreaded (local-only git, env-capture).
+
+Module docs also updated: `git-ops.ts` header (identity paragraph), `routes/git.ts`
+header, `provisioning/CLAUDE.md` (resolveGhEnv error format + T-100 consumers).
+No routes-area CLAUDE.md exists, so none to update.

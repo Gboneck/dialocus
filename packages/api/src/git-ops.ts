@@ -2,6 +2,7 @@ import { access, mkdir, readdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { run as defaultRun, cliError } from './provisioning/cli.js'
 import type { RunFn } from './provisioning/cli.js'
+import { resolveGhEnv } from './provisioning/github.js'
 
 /**
  * Clone / pull / status for making a project's code present on THIS machine
@@ -21,6 +22,15 @@ import type { RunFn } from './provisioning/cli.js'
  * HTTPS only: clone/pull authenticate via the global `gh auth git-credential`
  * helper as the gh-authed owner, matching the push path pinned in T-064. We never
  * use SSH (the host's SSH identity is unrelated to the gh login).
+ *
+ * Identity (T-100): every network op (clone / pull / push) takes an optional
+ * `githubAccount` — the project's linked gh login. When set, that login's token
+ * is resolved (`resolveGhEnv`) and passed as `GH_TOKEN` to the git call;
+ * `gh auth git-credential` resolves env tokens ahead of the keyring, so the op
+ * runs as the linked account. Absent → the host's active gh login (today's
+ * behavior). A token-resolution failure returns `{ ok: false, error }` naming
+ * the login — the network call is never attempted. Local-only ops (status,
+ * diff) take no identity. The T-064 HTTPS-origin invariant is unchanged.
  *
  * Precondition: `gh` must be authenticated on this host. A clone/pull against a
  * private repo with no `gh` auth fails with git's auth error, which is surfaced.
@@ -81,18 +91,22 @@ export async function readOriginOwnerRepo({
 export async function cloneProject({
   ownerRepo,
   dir,
+  githubAccount,
   run = defaultRun,
 }: {
   ownerRepo: string
   dir: string
+  githubAccount?: string
   run?: RunFn
 }): Promise<GitResult> {
+  const gh = await resolveGhEnv({ account: githubAccount, run })
+  if (!gh.ok) return { ok: false, error: gh.error }
   if (await isDirNonEmpty(dir)) {
     return { ok: false, error: `Refusing to clone: ${dir} already exists and is not empty` }
   }
   await mkdir(dirname(dir), { recursive: true })
   const url = `https://github.com/${ownerRepo}.git`
-  const result = await run({ cmd: 'git', args: ['clone', url, dir] })
+  const result = await run({ cmd: 'git', args: ['clone', url, dir], env: gh.env })
   return result.code === 0 ? { ok: true } : { ok: false, error: cliError(result) }
 }
 
@@ -101,12 +115,16 @@ export async function cloneProject({
 // stash, or discard. The caller shows the stderr so the user resolves manually.
 export async function pullProject({
   dir,
+  githubAccount,
   run = defaultRun,
 }: {
   dir: string
+  githubAccount?: string
   run?: RunFn
 }): Promise<GitResult> {
-  const result = await run({ cmd: 'git', args: ['-C', dir, 'pull', '--ff-only'] })
+  const gh = await resolveGhEnv({ account: githubAccount, run })
+  if (!gh.ok) return { ok: false, error: gh.error }
+  const result = await run({ cmd: 'git', args: ['-C', dir, 'pull', '--ff-only'], env: gh.env })
   return result.code === 0 ? { ok: true } : { ok: false, error: cliError(result) }
 }
 
@@ -148,18 +166,26 @@ export type CommitPushResult = { ok: boolean; committed: boolean; pushed: boolea
 // Stage everything (`git add -A`), commit with `message`, and push the current
 // branch (creating its upstream with `-u origin HEAD` if none is set). Never
 // throws — each git failure surfaces its stderr:
+//   - the linked account's token can't be resolved → `committed: false`, the
+//     working tree untouched (fail before staging, so a retry after re-auth
+//     lands one clean commit).
 //   - commit fails (nothing to commit, or no identity → "tell me who you are")
 //     → `committed: false`, no push attempted. Identity is NOT auto-configured.
 //   - push fails (e.g. non-fast-forward) → `committed: true, pushed: false`.
 export async function commitAndPush({
   dir,
   message,
+  githubAccount,
   run = defaultRun,
 }: {
   dir: string
   message: string
+  githubAccount?: string
   run?: RunFn
 }): Promise<CommitPushResult> {
+  const gh = await resolveGhEnv({ account: githubAccount, run })
+  if (!gh.ok) return { ok: false, committed: false, pushed: false, error: gh.error }
+
   await run({ cmd: 'git', args: ['-C', dir, 'add', '-A'] })
 
   const commit = await run({ cmd: 'git', args: ['-C', dir, 'commit', '-m', message] })
@@ -168,8 +194,8 @@ export async function commitAndPush({
   // Has the current branch an upstream? If not, push and set it in one go.
   const upstream = await run({ cmd: 'git', args: ['-C', dir, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}'] })
   const push = upstream.code === 0
-    ? await run({ cmd: 'git', args: ['-C', dir, 'push'] })
-    : await run({ cmd: 'git', args: ['-C', dir, 'push', '-u', 'origin', 'HEAD'] })
+    ? await run({ cmd: 'git', args: ['-C', dir, 'push'], env: gh.env })
+    : await run({ cmd: 'git', args: ['-C', dir, 'push', '-u', 'origin', 'HEAD'], env: gh.env })
   if (push.code !== 0) return { ok: false, committed: true, pushed: false, error: cliError(push) }
 
   return { ok: true, committed: true, pushed: true }
