@@ -331,6 +331,14 @@ export const chatApi = {
   },
 }
 
+// Model picker — the dialog fetches this when it opens (never on page load). The
+// list is Claude's live answer; `source: 'fallback'` means the probe failed and
+// the static defaults were returned. Never errors — worst case it's the fallback.
+export type ModelsResponse = { models: string[]; source: 'probe' | 'fallback' }
+export const modelsApi = {
+  list: () => fetchJSON<ModelsResponse>(`${BASE}/models`),
+}
+
 // Global Config
 export const configApi = {
   get: () => fetchJSON<GlobalConfig>(`${BASE}/config`),

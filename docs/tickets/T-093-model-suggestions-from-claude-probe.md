@@ -130,4 +130,38 @@ T-090 docs describe a `<datalist>`, correct them.
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Backend probe.** Added `probeAvailableModels({ cwd })` to `packages/api/src/claude-runner.ts`:
+a one-shot `claude --model haiku -p '<prompt>'` (verbatim prompt from the ticket) with
+`--permission-mode bypassPermissions --disallowedTools AskUserQuestion` and **no file tools**,
+reusing `collectAssistantText`. That helper gained an optional `timeoutMs` (kills the child and
+rejects if it doesn't close in time; cleared on close/error); the probe passes ~30s. Parsing is
+factored into the exported, subprocess-free `parseProbedModels(text)` — extract first `[`…last `]`,
+`JSON.parse`, validate with `z.array(z.string().min(1)).min(1)`, dedupe preserving order, and
+**throw** on missing/malformed/empty/non-string arrays.
+
+**Route.** New `packages/api/src/routes/models.ts` — `GET /api/models` returns
+`{ models, source: 'probe' }` on success and `{ models: [...MODEL_SUGGESTIONS], source: 'fallback' }`
+on any probe throw (logged, never errors the UI). Takes an injectable `probe` seam for testing;
+resolves `cwd` from `dialocusRoot()` (now **exported** from `routes/server.ts`). Registered in
+`index.ts`. No cache — every call spawns fresh.
+
+**Fallback list.** `packages/shared/src/models.ts`: `MODEL_SUGGESTIONS` is now documented as the
+probe-failure fallback only; added `claude-fable-5`. `DEFAULT_MODEL` unchanged.
+
+**Frontend.** Rewrote `packages/app/src/components/model-combobox.tsx` (props preserved) as an
+always-editable text field + trailing chevron button that opens a Radix dialog. The dialog fetches
+with `useQuery({ queryKey: ['models'], queryFn: modelsApi.list, enabled: open, staleTime: 0,
+refetchOnMount: 'always' })` — nothing fires until open, every open re-asks. Shows a spinner while
+probing, a tappable ≥40px-row list when loaded (current value highlighted), and a muted "showing
+defaults" note when `source === 'fallback'` (or the query errored). Added `modelsApi.list()` to
+`packages/app/src/api.ts`; deleted the old `<datalist>` machinery.
+
+**Tests.** `packages/api/src/probe-models.test.ts` (parse: prose extraction, bare array, dedupe,
+throw on missing/empty/non-string/malformed) and `packages/api/src/routes/models.test.ts` (route
+`probe`/`fallback` paths via injected seam). All pass; `pnpm -r typecheck` is clean.
+
+**Docs.** PRODUCT.md, PRODUCT_ZOOMED.md (Model Selection), ENGINEERING.md, ENGINEERING_ZOOMED.md
+updated to describe the field+dialog picker, `GET /api/models` never-throw fallback contract, and
+the deliberate no-cache / fetch-on-open design; corrected the prior `<datalist>` descriptions.
+
+**Note:** T-092 (mobile combobox) was already absent from the queue — this ticket absorbed it.

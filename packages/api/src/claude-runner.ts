@@ -422,14 +422,20 @@ ${formatted}
 }
 
 // Shared one-shot spawn: run `claude` headless, collect the final assistant text,
-// resolve on close. Same spawn/parse shape as summarizeMessages.
-function collectAssistantText({ args, cwd, label }: { args: string[]; cwd: string; label: string }): Promise<string> {
+// resolve on close. Same spawn/parse shape as summarizeMessages. `timeoutMs`, when
+// set, kills the child and rejects if it hasn't closed in time (used by the model
+// probe so a hung spawn falls back to the static list rather than hanging the UI).
+function collectAssistantText({ args, cwd, label, timeoutMs }: { args: string[]; cwd: string; label: string; timeoutMs?: number }): Promise<string> {
   return new Promise<string>((resolve, reject) => {
     const child = spawn('claude', args, {
       cwd,
       stdio: ['pipe', 'pipe', 'pipe'],
       env: { ...process.env },
     })
+
+    const timer = timeoutMs
+      ? setTimeout(() => { if (!child.killed) child.kill('SIGTERM'); reject(new Error(`${label} timed out after ${timeoutMs}ms`)) }, timeoutMs)
+      : null
 
     let buffer = ''
     let fullText = ''
@@ -467,6 +473,7 @@ function collectAssistantText({ args, cwd, label }: { args: string[]; cwd: strin
     })
 
     child.on('close', (code) => {
+      if (timer) clearTimeout(timer)
       if (buffer.trim()) extract(buffer)
       if (!fullText) {
         reject(new Error(`${label} failed: no output (exit code ${code})`))
@@ -476,6 +483,7 @@ function collectAssistantText({ args, cwd, label }: { args: string[]; cwd: strin
     })
 
     child.on('error', (err) => {
+      if (timer) clearTimeout(timer)
       reject(new Error(`${label} spawn error: ${err.message}`))
     })
   })
@@ -562,6 +570,40 @@ When the ticket file is written and queue.txt is updated, briefly confirm you ar
   ]
 
   await collectAssistantText({ args, cwd, label: 'draftTicketFromProposal' })
+}
+
+// Pull the JSON string array out of the probe's assistant text: extract the first
+// `[` … last `]` (same tolerance as generateProposals — the model may wrap prose
+// around the array), JSON.parse, validate, dedupe preserving order. Throws on a
+// missing/malformed/empty array so the route can fall back to the static list.
+// Exported so it can be unit-tested without spawning a subprocess.
+const ModelListSchema = z.array(z.string().min(1)).min(1)
+export function parseProbedModels(text: string): string[] {
+  const start = text.indexOf('[')
+  const end = text.lastIndexOf(']')
+  if (start === -1 || end === -1 || end < start) {
+    throw new Error('probeAvailableModels: no JSON array in agent output')
+  }
+  const parsed = ModelListSchema.parse(JSON.parse(text.slice(start, end + 1)))
+  return [...new Set(parsed)]
+}
+
+// Ask Claude which models it can access. One-shot, cheap `haiku` probe with NO
+// file tools — it's pure knowledge, so grant nothing. The route owns the fallback:
+// this throws on timeout / spawn error / parse failure / empty array. No cache —
+// every call spawns fresh (see GET /api/models).
+export async function probeAvailableModels({ cwd }: { cwd: string }): Promise<string[]> {
+  const prompt = 'what models do you have access to? return text as json list of string. your response should only be valid json'
+  const args: string[] = [
+    '--model', 'haiku',
+    '-p', prompt,
+    '--output-format', 'stream-json',
+    '--verbose',
+    '--permission-mode', 'bypassPermissions',
+    '--disallowedTools', 'AskUserQuestion',
+  ]
+  const text = await collectAssistantText({ args, cwd, label: 'probeAvailableModels', timeoutMs: 30_000 })
+  return parseProbedModels(text)
 }
 
 export function stopAllChatProcesses(): void {

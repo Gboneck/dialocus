@@ -18,6 +18,7 @@ import { registerBootstrapRoutes } from './routes/bootstrap.js'
 import { registerProposalRoutes } from './routes/proposals.js'
 import { registerGitRoutes } from './routes/git.js'
 import { registerTranscribeRoutes } from './routes/transcribe.js'
+import { registerModelRoutes } from './routes/models.js'
 import { registerWsRoutes } from './ws.js'
 import { stopAllChatProcesses } from './claude-runner.js'
 import { backfillProjectSlugs, backfillProjectGithubRepos } from './project-paths.js'
@@ -59,6 +60,7 @@ async function start() {
   registerProposalRoutes({ app })
   registerGitRoutes({ app })
   registerTranscribeRoutes({ app })
+  registerModelRoutes({ app })
   registerWsRoutes({ app })
 
   await app.listen({ port, host: '0.0.0.0' })

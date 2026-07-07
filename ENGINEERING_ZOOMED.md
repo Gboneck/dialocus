@@ -206,9 +206,33 @@ global_config collection (single document)
 **Model defaults (T-090):** the four `*Model` fields are the per-spawn-task
 defaults. `getConfig` backfills them to `DEFAULT_MODEL` (`claude-opus-4-8`) for docs
 persisted before T-090, so old singletons keep the prior behavior. The shared source
-of truth — `DEFAULT_MODEL` and `MODEL_SUGGESTIONS` — lives in
-`packages/shared/src/models.ts`; the UI combobox is free text (aliases or full ids),
-so any string is accepted.
+of truth — `DEFAULT_MODEL` and the fallback `MODEL_SUGGESTIONS` — lives in
+`packages/shared/src/models.ts`. The UI picker's field is free text (aliases or full
+ids), so any string is accepted.
+
+**Live model picker (T-093):** the picker's dropdown dialog asks Claude for the
+current models on open rather than reading a static list. `probeAvailableModels({ cwd })`
+in `claude-runner.ts` spawns `claude --model haiku -p '<prompt>' --output-format
+stream-json --verbose --permission-mode bypassPermissions --disallowedTools
+AskUserQuestion` with **no** file tools — the prompt is verbatim `what models do you
+have access to? return text as json list of string. your response should only be
+valid json`. It reuses `collectAssistantText` (now with an optional `timeoutMs`,
+here ~30s). Parsing is factored into the exported, subprocess-free
+`parseProbedModels(text)`: extract first `[`…last `]` (same tolerance as
+`generateProposals`), `JSON.parse`, validate with `z.array(z.string().min(1)).min(1)`,
+dedupe preserving order; it **throws** on a missing/malformed/empty/non-string array.
+`GET /api/models` (`routes/models.ts`, registered in `index.ts`) owns the fallback so
+the UI never errors: on success `{ models, source: 'probe' }`; on any probe throw it
+logs and returns `{ models: [...MODEL_SUGGESTIONS], source: 'fallback' }`. The route
+takes an injectable `probe` seam (defaulting to the real function) so both paths are
+unit-testable without a live spawn, and resolves `cwd` from the same `dialocusRoot()`
+that `routes/server.ts` uses (now exported). There is deliberately **no cache** — no
+catalog collection, TTL, or singleton; each dialog-open pays one cheap probe. The
+frontend `ModelCombobox` fetches with react-query `useQuery({ queryKey: ['models'],
+queryFn: modelsApi.list, enabled: open, staleTime: 0, refetchOnMount: 'always' })`, so
+no request fires until the chevron opens the dialog and every open re-asks (nothing
+reused from a prior open). Picking a row calls `onChange` and closes; the field stays
+the free-text source of truth for custom/pasted ids.
 
 **Ticket-execution model (T-091):** the fifth field, `ticketModel`, is the coding
 agent that `scripts/run-tickets.sh` spawns to implement a queued ticket. Because that

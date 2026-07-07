@@ -15,7 +15,7 @@ import type { SecretsStore } from '../secrets-store.js'
 import { SecretsLockedError } from '../secrets-crypto.js'
 
 // Walk up from this file to find the dialocus repo root (contains scripts/run-tickets.sh)
-function dialocusRoot(): string {
+export function dialocusRoot(): string {
   // This file: packages/api/src/routes/server.ts → root is 4 levels up
   return join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
 }

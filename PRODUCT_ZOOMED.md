@@ -56,14 +56,22 @@ cheaper model mid-conversation is the point of per-thread control. Changing it d
 **not** reset `claudeSessionId`: the next `--resume` turn simply runs under the new
 model.
 
-Models are **free text**, not a closed dropdown — there is no way to enumerate
-models from the `claude` CLI. `--model` accepts an alias (`opus`/`sonnet`/`haiku`,
+The model picker (rewritten in T-093) is an **always-editable text field** — the
+free-text value is the source of truth, and any string the user types or **pastes**
+is passed straight to `--model`. `--model` accepts an alias (`opus`/`sonnet`/`haiku`,
 resolving to the latest of that tier) or a full id (`claude-opus-4-8`, pinning a
-version); any string the user types is passed straight through. The UI seeds a
-combobox with known suggestions. `DEFAULT_MODEL = claude-opus-4-8` equals the
-previously-hardcoded value, so behavior is unchanged until a setting is edited. An
-empty string is invalid (`--model ''` would break the spawn). Provider switching (a
-different vendor entirely) is out of scope — this is model selection within Claude.
+version). Next to the field a dropdown (chevron) opens a **dialog** listing models;
+picking a row fills the field. The list is **fetched only when the dialog opens** —
+`GET /api/models` asks Claude for the current models on demand, with **no caching**
+and no background refresh (each open re-asks). The endpoint returns
+`{ models: string[], source: 'probe' | 'fallback' }`; `source: 'fallback'` means the
+live probe failed (model taken down, offline, malformed output) and the static
+`MODEL_SUGGESTIONS` list was returned instead — the dialog shows a muted
+"showing defaults" note but remains fully selectable. `DEFAULT_MODEL =
+claude-opus-4-8` equals the previously-hardcoded value, so behavior is unchanged
+until a setting is edited. An empty string is invalid (`--model ''` would break the
+spawn). Provider switching (a different vendor entirely) is out of scope — this is
+model selection within Claude.
 
 ---
 
