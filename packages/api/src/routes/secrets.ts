@@ -68,23 +68,27 @@ async function readDeployManifest({ projectDir }: { projectDir: string }): Promi
 }
 
 // Run gh in the project dir. gh resolves the repo from the git remote and uses
-// the host's auth. Value is passed via stdin (gh secret set reads the value from
-// stdin when --body is absent) so it never lands in argv. Never rejects —
-// failures come back as { code, stderr }.
+// the host's auth — or the identity in `env` (`GH_TOKEN`, resolved per chosen
+// account: gh has no per-command account flag — T-097). Value is passed via
+// stdin (gh secret set reads the value from stdin when --body is absent) so it
+// never lands in argv; env values may be secrets and are never logged. Never
+// rejects — failures come back as { code, stderr }.
 type GhResult = { code: number; stdout: string; stderr: string }
-type GhRunner = (opts: { args: string[]; cwd: string; input?: string }) => Promise<GhResult>
+type GhRunner = (opts: { args: string[]; cwd: string; input?: string; env?: Record<string, string> }) => Promise<GhResult>
 
 function runGh({
   args,
   cwd,
   input,
+  env,
 }: {
   args: string[]
   cwd: string
   input?: string
+  env?: Record<string, string>
 }): Promise<GhResult> {
   return new Promise((resolve) => {
-    const child = spawn('gh', args, { cwd })
+    const child = spawn('gh', args, env ? { cwd, env: { ...process.env, ...env } } : { cwd })
     let stdout = ''
     let stderr = ''
     child.stdout.on('data', (d) => { stdout += d.toString() })
@@ -101,20 +105,34 @@ function runGh({
 const DEPLOY_ENV = 'prod'
 
 // Push prod's resolved secret values to GitHub Actions via `gh secret set`
-// (values via stdin, never argv). Optional `keys` selects a subset. Exported so
-// the bootstrap runner (T-059) reuses the same push its `pushSecrets` step needs.
+// (values via stdin, never argv). Optional `keys` selects a subset. Optional
+// `githubAccount` runs the push as that gh login (token resolved once, passed
+// as GH_TOKEN in env — T-097); absent = the active login. Exported so the
+// bootstrap runner (T-059) reuses the same push its `pushSecrets` step needs.
 // Never throws — a gh failure comes back as `{ ok: false }` with what was pushed.
 export async function pushSecretsToGithub({
   projectId,
   dir,
   keys,
+  githubAccount,
   gh = runGh,
 }: {
   projectId: string
   dir: string
   keys?: string[]
+  githubAccount?: string
   gh?: GhRunner
 }): Promise<{ ok: true; pushed: string[] } | { ok: false; error: string; pushed: string[] }> {
+  let ghEnv: Record<string, string> | undefined
+  if (githubAccount) {
+    const token = await gh({ args: ['auth', 'token', '--user', githubAccount], cwd: dir })
+    const value = token.stdout.trim()
+    if (token.code !== 0 || !value) {
+      return { ok: false, error: token.stderr.trim() || `could not resolve a gh token for ${githubAccount}`, pushed: [] }
+    }
+    ghEnv = { GH_TOKEN: value }
+  }
+
   const store = await readSecretsStore({ projectId })
   const prodResolved = resolveEnvironment({ store, env: DEPLOY_ENV })
   const selected = keys ?? Object.keys(prodResolved)
@@ -122,7 +140,7 @@ export async function pushSecretsToGithub({
   const pushed: string[] = []
   for (const key of selected) {
     if (!(key in prodResolved)) continue
-    const result = await gh({ args: ['secret', 'set', key], cwd: dir, input: prodResolved[key] })
+    const result = await gh({ args: ['secret', 'set', key], cwd: dir, input: prodResolved[key], env: ghEnv })
     if (result.code !== 0) {
       return { ok: false, error: result.stderr.trim() || `gh exited with code ${result.code}`, pushed }
     }

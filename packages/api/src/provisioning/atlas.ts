@@ -14,6 +14,13 @@ import type { RunFn, ProvisionResult } from './cli.js'
  * pasted `MONGO_URI`.
  */
 
+// atlas identity is a named PROFILE (`atlas config ls`), not an account — each
+// profile carries its own org/API keys. Per-command flag only; the default
+// profile is never changed (T-097).
+function profileFlag(profile?: string): string[] {
+  return profile ? ['--profile', profile] : []
+}
+
 // `atlas dbusers list --output json` → [{ username }, ...]. True if the user exists.
 export function dbUserExists({ stdout, username }: { stdout: string; username: string }): boolean {
   const parsed = z.array(z.object({ username: z.string() })).safeParse(safeJsonParse(stdout))
@@ -43,9 +50,10 @@ export function parseAtlasClusters(stdout: string): AtlasCluster[] | undefined {
 
 // Read-only: the Atlas projects the user can pick, for the wizard's project select.
 export async function listAtlasProjects({
+  profile,
   run = defaultRun,
-}: { run?: RunFn } = {}): Promise<ProvisionResult & { projects: AtlasProject[] }> {
-  const result = await run({ cmd: 'atlas', args: ['projects', 'list', '--output', 'json'] })
+}: { profile?: string; run?: RunFn } = {}): Promise<ProvisionResult & { projects: AtlasProject[] }> {
+  const result = await run({ cmd: 'atlas', args: ['projects', 'list', '--output', 'json', ...profileFlag(profile)] })
   if (result.code !== 0) return { ok: false, projects: [], error: cliError(result) }
 
   const projects = parseAtlasProjects(result.stdout)
@@ -56,9 +64,10 @@ export async function listAtlasProjects({
 // Read-only: the clusters in one Atlas project, for the wizard's dependent select.
 export async function listAtlasClusters({
   projectId,
+  profile,
   run = defaultRun,
-}: { projectId: string; run?: RunFn }): Promise<ProvisionResult & { clusters: AtlasCluster[] }> {
-  const result = await run({ cmd: 'atlas', args: ['clusters', 'list', '--projectId', projectId, '--output', 'json'] })
+}: { projectId: string; profile?: string; run?: RunFn }): Promise<ProvisionResult & { clusters: AtlasCluster[] }> {
+  const result = await run({ cmd: 'atlas', args: ['clusters', 'list', '--projectId', projectId, '--output', 'json', ...profileFlag(profile)] })
   if (result.code !== 0) return { ok: false, clusters: [], error: cliError(result) }
 
   const clusters = parseAtlasClusters(result.stdout)
@@ -105,15 +114,17 @@ export async function ensureAtlasDbUser({
   clusterName,
   username,
   password,
+  profile,
   run = defaultRun,
 }: {
   atlasProjectId: string
   clusterName: string
   username: string
   password: string
+  profile?: string
   run?: RunFn
 }): Promise<ProvisionResult & { created: boolean }> {
-  const list = await run({ cmd: 'atlas', args: ['dbusers', 'list', '--projectId', atlasProjectId, '--output', 'json'] })
+  const list = await run({ cmd: 'atlas', args: ['dbusers', 'list', '--projectId', atlasProjectId, '--output', 'json', ...profileFlag(profile)] })
   if (list.code === 0 && dbUserExists({ stdout: list.stdout, username })) {
     return { ok: true, created: false }
   }
@@ -127,6 +138,7 @@ export async function ensureAtlasDbUser({
       '--projectId', atlasProjectId,
       '--role', 'readWriteAnyDatabase',
       '--scope', `${clusterName}:CLUSTER`,
+      ...profileFlag(profile),
     ],
     input: `${password}\n`,
   })
@@ -166,15 +178,17 @@ export async function ensureHostAtlasDbUser({
   clusterName,
   username,
   password,
+  profile,
   run = defaultRun,
 }: {
   atlasProjectId: string
   clusterName: string
   username: string
   password: string
+  profile?: string
   run?: RunFn
 }): Promise<ProvisionResult & { created: boolean }> {
-  const list = await run({ cmd: 'atlas', args: ['dbusers', 'list', '--projectId', atlasProjectId, '--output', 'json'] })
+  const list = await run({ cmd: 'atlas', args: ['dbusers', 'list', '--projectId', atlasProjectId, '--output', 'json', ...profileFlag(profile)] })
   if (list.code === 0 && dbUserExists({ stdout: list.stdout, username })) {
     // Existing host user — rotate its password so the host can compose a URI.
     const update = await run({
@@ -184,6 +198,7 @@ export async function ensureHostAtlasDbUser({
         '--projectId', atlasProjectId,
         '--role', 'readWriteAnyDatabase',
         '--scope', `${clusterName}:CLUSTER`,
+        ...profileFlag(profile),
       ],
       input: `${password}\n`,
     })
@@ -199,6 +214,7 @@ export async function ensureHostAtlasDbUser({
       '--projectId', atlasProjectId,
       '--role', 'readWriteAnyDatabase',
       '--scope', `${clusterName}:CLUSTER`,
+      ...profileFlag(profile),
     ],
     input: `${password}\n`,
   })
@@ -214,6 +230,7 @@ export async function composeMongoUri({
   password,
   atlasProjectId,
   dbName,
+  profile,
   run = defaultRun,
 }: {
   clusterName: string
@@ -221,11 +238,12 @@ export async function composeMongoUri({
   password: string
   atlasProjectId: string
   dbName: string
+  profile?: string
   run?: RunFn
 }): Promise<ProvisionResult & { uri?: string }> {
   const describe = await run({
     cmd: 'atlas',
-    args: ['clusters', 'describe', clusterName, '--projectId', atlasProjectId, '--output', 'json'],
+    args: ['clusters', 'describe', clusterName, '--projectId', atlasProjectId, '--output', 'json', ...profileFlag(profile)],
   })
   if (describe.code !== 0) return { ok: false, error: cliError(describe) }
 
@@ -240,15 +258,17 @@ export async function composeMongoUri({
 export async function deleteAtlasDbUser({
   atlasProjectId,
   username,
+  profile,
   run = defaultRun,
 }: {
   atlasProjectId: string
   username: string
+  profile?: string
   run?: RunFn
 }): Promise<ProvisionResult> {
   const result = await run({
     cmd: 'atlas',
-    args: ['dbusers', 'delete', username, '--projectId', atlasProjectId, '--force'],
+    args: ['dbusers', 'delete', username, '--projectId', atlasProjectId, '--force', ...profileFlag(profile)],
   })
   return result.code === 0 ? { ok: true } : { ok: false, error: cliError(result) }
 }

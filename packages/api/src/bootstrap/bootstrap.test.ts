@@ -257,6 +257,90 @@ test('teardown destroys a resource and flips its owning step back to pending', a
   assert.equal(dirStep.createdResource, undefined)
 })
 
+test('chosen identities flow from params into every primitive, onto the project doc, and into teardown (T-097)', async () => {
+  const run = await createBootstrapRun({
+    params: testParams({
+      gcloudAccount: 'g@work.com',
+      firebaseAccount: 'f@work.com',
+      githubAccount: 'work-neal',
+      atlasProfile: 'work',
+    }),
+  })
+
+  // Capture the identity each primitive was invoked with.
+  const identity: Record<string, string | undefined> = {}
+  let insertedProject: Record<string, unknown> | undefined
+  const effects = fakeEffects()
+  const originalInsert = effects.insertProject
+  effects.insertProject = async (p) => { insertedProject = p; await originalInsert(p) }
+  effects.ensureGcpProject = async (a) => { identity.ensureGcpProject = a.account; return { ok: true, created: true } }
+  effects.createServiceAccountKey = async (a) => { identity.createServiceAccountKey = a.account; return { ok: true, key: 'K' } }
+  effects.ensureFirebaseProject = async (a) => { identity.ensureFirebaseProject = a.account; return { ok: true, added: true } }
+  effects.ensureHostingSite = async (a) => { identity.ensureHostingSite = a.account; return { ok: true, created: true } }
+  effects.ensureAtlasDbUser = async (a) => { identity.ensureAtlasDbUser = a.profile; return { ok: true, created: true } }
+  effects.composeMongoUri = async (a) => { identity.composeMongoUri = a.profile; return { ok: true, uri: 'mongodb+srv://u:p@h/db' } }
+  effects.ensureRepo = async (a) => { identity.ensureRepo = a.account; return { ok: true, created: true } }
+  effects.pushInitialCommit = async (a) => { identity.pushInitialCommit = a.account; return { ok: true, pushed: true } }
+  effects.pushSecrets = async (a) => { identity.pushSecrets = a.githubAccount; return { ok: true, pushed: [] } }
+  await executeRun({ projectId: run.projectId, effects, manualSecrets: ANTHROPIC })
+
+  const after = await getBootstrapRun({ projectId: run.projectId })
+  assert.equal(after?.status, 'completed')
+  assert.deepEqual(identity, {
+    ensureGcpProject: 'g@work.com',
+    createServiceAccountKey: 'g@work.com',
+    ensureFirebaseProject: 'f@work.com',
+    ensureHostingSite: 'f@work.com',
+    ensureAtlasDbUser: 'work',
+    composeMongoUri: 'work',
+    ensureRepo: 'work-neal',
+    pushInitialCommit: 'work-neal',
+    pushSecrets: 'work-neal',
+  })
+
+  // The identities land on the project record for post-bootstrap consumers.
+  assert.equal(insertedProject?.gcloudAccount, 'g@work.com')
+  assert.equal(insertedProject?.firebaseAccount, 'f@work.com')
+  assert.equal(insertedProject?.githubAccount, 'work-neal')
+  assert.equal(insertedProject?.atlasProfile, 'work')
+
+  // Teardown replays the same identities from the run's persisted params.
+  const torn: Record<string, string | undefined> = {}
+  const teardownEffects = fakeEffects()
+  teardownEffects.deleteGcpProject = async (a) => { torn.deleteGcpProject = a.account; return { ok: true } }
+  teardownEffects.deleteHostingSite = async (a) => { torn.deleteHostingSite = a.account; return { ok: true } }
+  teardownEffects.deleteAtlasDbUser = async (a) => { torn.deleteAtlasDbUser = a.profile; return { ok: true } }
+  teardownEffects.deleteRepo = async (a) => { torn.deleteRepo = a.account; return { ok: true } }
+  await teardownBootstrapResources({
+    projectId: run.projectId,
+    stepKeys: ['provisionGcp', 'provisionFirebase', 'provisionMongo', 'createGithubRepo'],
+    effects: teardownEffects,
+  })
+  assert.deepEqual(torn, {
+    deleteGcpProject: 'g@work.com',
+    deleteHostingSite: 'f@work.com',
+    deleteAtlasDbUser: 'work',
+    deleteRepo: 'work-neal',
+  })
+})
+
+test('absent identities leave the primitives on the implicit-active login and off the project doc', async () => {
+  const run = await createBootstrapRun({ params: testParams() })
+  let insertedProject: Record<string, unknown> | undefined
+  let gcpAccount: string | undefined = 'sentinel'
+  const effects = fakeEffects()
+  const originalInsert = effects.insertProject
+  effects.insertProject = async (p) => { insertedProject = p; await originalInsert(p) }
+  effects.ensureGcpProject = async (a) => { gcpAccount = a.account; return { ok: true, created: true } }
+  await executeRun({ projectId: run.projectId, effects, manualSecrets: ANTHROPIC })
+
+  assert.equal(gcpAccount, undefined)
+  // Conditionally-spread: absent identities must not land as null/undefined keys
+  // (Mongo would persist undefined as null and fail the schema on read).
+  assert.ok(insertedProject && !('gcloudAccount' in insertedProject))
+  assert.ok(insertedProject && !('githubAccount' in insertedProject))
+})
+
 test('teardown of a GCP project calls deleteGcpProject and resets provisionGcp', async () => {
   const run = await createBootstrapRun({ params: testParams() })
   await executeRun({ projectId: run.projectId, effects: fakeEffects(), manualSecrets: ANTHROPIC })

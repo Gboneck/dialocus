@@ -31,6 +31,14 @@ export const ProjectSchema = z.object({
   deployWorkflow: z.string().optional(), // workflow file, default deploy.yml
   deployRef: z.string().optional(), // git ref to deploy, default main
   productionUrl: z.string().optional(),
+  // Per-project provisioning identities (T-097): which host login each CLI runs
+  // as for this project — a gcloud/firebase email, a gh login, an atlas profile
+  // name. Absent = the host's active login. Persisted by bootstrap from the
+  // run's params; editable in project settings (T-099).
+  gcloudAccount: z.string().optional(),
+  firebaseAccount: z.string().optional(),
+  githubAccount: z.string().optional(),
+  atlasProfile: z.string().optional(),
   // Next Steps proposal engine — opt-in per project. Default treated as false when absent.
   nextStepsEnabled: z.boolean().optional(),
   createdAt: z.string().datetime(),
@@ -63,6 +71,12 @@ export const UpdateProjectSchema = z.object({
   deployWorkflow: z.string().optional().nullable(),
   deployRef: z.string().optional().nullable(),
   productionUrl: z.string().optional().nullable(),
+  // Nullable like the other deploy params so settings (T-099) can clear an
+  // identity back to "host's active login".
+  gcloudAccount: z.string().optional().nullable(),
+  firebaseAccount: z.string().optional().nullable(),
+  githubAccount: z.string().optional().nullable(),
+  atlasProfile: z.string().optional().nullable(),
   nextStepsEnabled: z.boolean().optional().nullable(),
 })
 

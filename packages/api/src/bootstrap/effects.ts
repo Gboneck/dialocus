@@ -35,7 +35,7 @@ export interface BootstrapEffects {
   // --- reused route logic (T-002 sync, deploy scaffold, secrets push) ---
   syncDocs(args: { projectId: string }): Promise<boolean>
   scaffoldDeploy(args: { project: ProjectDoc }): Promise<{ ok: boolean; error?: string }>
-  pushSecrets(args: { projectId: string; dir: string }): Promise<{ ok: boolean; error?: string; pushed?: string[] }>
+  pushSecrets(args: { projectId: string; dir: string; githubAccount?: string }): Promise<{ ok: boolean; error?: string; pushed?: string[] }>
 
   // --- secrets store ---
   readSecretsStore(args: { projectId: string }): Promise<SecretsStore>
@@ -132,7 +132,7 @@ export function buildBootstrapEffects({ signal }: { signal?: AbortSignal } = {})
       return syncProject({ projectId, config: await getConfig() })
     },
     scaffoldDeploy: ({ project }) => scaffoldDeployFiles({ project }),
-    pushSecrets: ({ projectId, dir }) => pushSecretsToGithub({ projectId, dir }),
+    pushSecrets: ({ projectId, dir, githubAccount }) => pushSecretsToGithub({ projectId, dir, githubAccount }),
 
     readSecretsStore,
     writeSecretsStore,

@@ -47,6 +47,16 @@ The HTTP surface is `routes/bootstrap.ts` (registered in `index.ts`):
    the run model, the sequencer, derive, and abort/resume/teardown.
 5. **Teardown is explicit + per-resource.** No auto-rollback. A torn-down step
    flips back to `pending` so a later resume recreates it.
+6. **Identities ride the params (T-097).** `params` optionally carries
+   `gcloudAccount`/`firebaseAccount`/`githubAccount`/`atlasProfile` — which host
+   login each CLI provisions as. Step handlers thread them into every primitive
+   (`account:`/`profile:`; `pushSecrets` → `githubAccount`), `createProjectRecord`
+   copies them onto the project doc (conditionally spread — never as `undefined`,
+   see the Mongo-null gotcha), and teardown replays them from the run's persisted
+   params (a resource created as one account may be invisible to the active
+   login). gh identity works via a `GH_TOKEN` env resolved per invocation, not a
+   flag (see `../provisioning/CLAUDE.md`); the host's global active login is
+   never switched.
 
 ## Testability
 

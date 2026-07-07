@@ -3,13 +3,17 @@ import assert from 'node:assert/strict'
 import type { RunArgs, RunResult, RunFn } from './cli.js'
 import {
   parseGcloudAccount,
+  parseGcloudAccounts,
   parseFirebaseAccount,
+  parseFirebaseAccounts,
   parseGhLogin,
   parseGhScopes,
+  parseGhAccounts,
   parseAtlasAccount,
+  parseAtlasProfiles,
   checkAuthStatus,
 } from './auth.js'
-import { ensureGcpProject, listBillingAccounts, CI_SERVICE_ACCOUNT_ROLES } from './gcloud.js'
+import { ensureGcpProject, listBillingAccounts, createServiceAccountKey, CI_SERVICE_ACCOUNT_ROLES } from './gcloud.js'
 import { ensureHostingSite, hostingSiteExists, firebaseProjectExists } from './firebase.js'
 import {
   buildMongoUri,
@@ -23,7 +27,7 @@ import {
   hostDbUsername,
   ensureHostAtlasDbUser,
 } from './atlas.js'
-import { ensureRepo, pushInitialCommit } from './github.js'
+import { ensureRepo, pushInitialCommit, resolveGhEnv } from './github.js'
 
 const ok = (stdout = ''): RunResult => ({ code: 0, stdout, stderr: '' })
 const fail = (stderr = 'boom', code = 1): RunResult => ({ code, stdout: '', stderr })
@@ -98,29 +102,121 @@ test('parseAtlasAccount pulls the identity', () => {
   assert.equal(parseAtlasAccount('Logged in as me@x.com.'), 'me@x.com')
 })
 
+// --- multi-account parsers (T-097) ---
+
+test('parseGcloudAccounts returns every login plus the active one', () => {
+  const stdout = JSON.stringify([
+    { account: 'work@corp.com', status: '' },
+    { account: 'me@gmail.com', status: 'ACTIVE' },
+    { account: 'team@other.com', status: '' },
+  ])
+  assert.deepEqual(parseGcloudAccounts(stdout), {
+    accounts: ['work@corp.com', 'me@gmail.com', 'team@other.com'],
+    active: 'me@gmail.com',
+  })
+  assert.deepEqual(parseGcloudAccounts('not json'), { accounts: [] })
+})
+
+test('parseFirebaseAccounts returns every email from the array shape', () => {
+  const stdout = JSON.stringify({
+    status: 'success',
+    result: [
+      { user: { email: 'work@corp.com' }, tokens: {} },
+      { user: { email: 'me@gmail.com' }, tokens: {} },
+    ],
+  })
+  assert.deepEqual(parseFirebaseAccounts(stdout), ['work@corp.com', 'me@gmail.com'])
+})
+
+test('parseFirebaseAccounts returns every email from the legacy object shape', () => {
+  const withAll = JSON.stringify({
+    result: { user: { email: 'me@x.com' }, allAccounts: [{ user: { email: 'me@x.com' } }, { user: { email: 'two@x.com' } }] },
+  })
+  assert.deepEqual(parseFirebaseAccounts(withAll), ['me@x.com', 'two@x.com'])
+  // No allAccounts — the single user is all we know about.
+  const userOnly = JSON.stringify({ result: { user: { email: 'me@x.com' } } })
+  assert.deepEqual(parseFirebaseAccounts(userOnly), ['me@x.com'])
+  assert.deepEqual(parseFirebaseAccounts('not json'), [])
+})
+
+test('parseGhAccounts splits per-account blocks with their own scopes and active flag', () => {
+  const output = [
+    'github.com',
+    '  ✓ Logged in to github.com account nealfwilliams (keyring)',
+    '  - Active account: true',
+    '  - Git operations protocol: https',
+    "  - Token scopes: 'gist', 'read:org', 'repo', 'workflow'",
+    '',
+    '  ✓ Logged in to github.com account work-neal (keyring)',
+    '  - Active account: false',
+    "  - Token scopes: 'repo'",
+  ].join('\n')
+  assert.deepEqual(parseGhAccounts(output), [
+    { login: 'nealfwilliams', active: true, scopes: ['gist', 'read:org', 'repo', 'workflow'], hasWorkflowScope: true },
+    { login: 'work-neal', active: false, scopes: ['repo'], hasWorkflowScope: false },
+  ])
+  assert.deepEqual(parseGhAccounts('nothing here'), [])
+})
+
+test('parseAtlasProfiles accepts the JSON array and the plaintext table', () => {
+  // With `output = json` configured (or --output json), config ls prints a JSON array.
+  assert.deepEqual(parseAtlasProfiles('[\n  "default",\n  "work"\n]'), ['default', 'work'])
+  // Plaintext: a PROFILE NAME header then one name per line.
+  assert.deepEqual(parseAtlasProfiles('PROFILE NAME\ndefault\nwork\n'), ['default', 'work'])
+  assert.deepEqual(parseAtlasProfiles(''), [])
+})
+
 // --- checkAuthStatus (injected run) ---
 
-test('checkAuthStatus reports installed + authed + account', async () => {
+test('checkAuthStatus reports installed + authed + account + every login', async () => {
   const { run } = fakeRun((cmd) => {
     if (cmd.startsWith('which')) return ok() // all installed
-    if (cmd.startsWith('gcloud auth list')) return ok(JSON.stringify([{ account: 'g@x.com', status: 'ACTIVE' }]))
+    if (cmd.startsWith('gcloud auth list'))
+      return ok(JSON.stringify([{ account: 'g@x.com', status: 'ACTIVE' }, { account: 'g2@x.com', status: '' }]))
     if (cmd.startsWith('firebase login:list')) return ok(JSON.stringify({ result: { user: { email: 'f@x.com' } } }))
     if (cmd.startsWith('gh auth status'))
-      return ok("Logged in to github.com account neal\n  - Token scopes: 'repo', 'workflow'")
+      return ok("Logged in to github.com account neal\n  - Active account: true\n  - Token scopes: 'repo', 'workflow'")
     if (cmd.startsWith('atlas auth whoami')) return ok('Logged in as a@x.com.')
+    if (cmd.startsWith('atlas config ls')) return ok('["default", "work"]')
     return fail()
   })
   const status = await checkAuthStatus({ run })
-  assert.deepEqual(status.gcloud, { installed: true, authed: true, account: 'g@x.com' })
-  assert.deepEqual(status.firebase, { installed: true, authed: true, account: 'f@x.com' })
+  assert.deepEqual(status.gcloud, { installed: true, authed: true, account: 'g@x.com', accounts: ['g@x.com', 'g2@x.com'] })
+  assert.deepEqual(status.firebase, { installed: true, authed: true, account: 'f@x.com', accounts: ['f@x.com'] })
   assert.deepEqual(status.gh, {
     installed: true,
     authed: true,
     account: 'neal',
+    accounts: ['neal'],
+    accountDetails: [{ login: 'neal', active: true, scopes: ['repo', 'workflow'], hasWorkflowScope: true }],
     scopes: ['repo', 'workflow'],
     hasWorkflowScope: true,
   })
-  assert.deepEqual(status.atlas, { installed: true, authed: true, account: 'a@x.com' })
+  // Atlas: `account` is the whoami identity; `accounts` are the PROFILE names.
+  assert.deepEqual(status.atlas, { installed: true, authed: true, account: 'a@x.com', accounts: ['default', 'work'] })
+})
+
+test('checkAuthStatus gh scopes reflect the ACTIVE account when several are logged in', async () => {
+  const { run } = fakeRun((cmd) => {
+    if (cmd.startsWith('which')) return ok()
+    if (cmd.startsWith('gh auth status'))
+      return ok(
+        [
+          '  ✓ Logged in to github.com account no-workflow (keyring)',
+          '  - Active account: false',
+          "  - Token scopes: 'repo'",
+          '  ✓ Logged in to github.com account neal (keyring)',
+          '  - Active account: true',
+          "  - Token scopes: 'repo', 'workflow'",
+        ].join('\n'),
+      )
+    return fail()
+  })
+  const status = await checkAuthStatus({ run })
+  assert.equal(status.gh.account, 'neal')
+  assert.deepEqual(status.gh.accounts, ['no-workflow', 'neal'])
+  assert.equal(status.gh.hasWorkflowScope, true)
+  assert.equal(status.gh.accountDetails.find((a) => a.login === 'no-workflow')?.hasWorkflowScope, false)
 })
 
 test('checkAuthStatus flags a gh token that lacks the workflow scope', async () => {
@@ -139,7 +235,7 @@ test('checkAuthStatus flags a gh token that lacks the workflow scope', async () 
 test('checkAuthStatus reports not-installed when the binary is off PATH', async () => {
   const { run } = fakeRun((cmd) => (cmd.startsWith('which') ? fail('not found') : fail()))
   const status = await checkAuthStatus({ run })
-  assert.deepEqual(status.gcloud, { installed: false, authed: false })
+  assert.deepEqual(status.gcloud, { installed: false, authed: false, accounts: [] })
 })
 
 test('checkAuthStatus reports installed-but-not-authed', async () => {
@@ -443,4 +539,126 @@ test('ensureHostAtlasDbUser surfaces the CLI error on a non-zero exit', async ()
     atlasProjectId: 'a', clusterName: 'cl', username: 'dialocus-host-box', password: 'pw', run,
   })
   assert.deepEqual(result, { ok: false, created: false, error: 'atlas create denied' })
+})
+
+// --- identity threading (T-097) ---
+
+// Every gcloud/firebase call under a chosen identity carries the per-command
+// flag; the flag is absent when no identity is chosen (implicit-active).
+test('ensureGcpProject passes --account on every gcloud call when set, never when absent', async () => {
+  const withAccount = fakeRun((cmd) => (cmd.includes('projects describe') ? fail('absent', 1) : ok()))
+  await ensureGcpProject({ projectId: 'p', name: 'P', billingAccountId: 'B', account: 'me@x.com', run: withAccount.run })
+  for (const call of withAccount.calls) {
+    const at = call.args.indexOf('--account')
+    assert.notEqual(at, -1, `--account missing from: gcloud ${call.args.join(' ')}`)
+    assert.equal(call.args[at + 1], 'me@x.com')
+  }
+
+  const without = fakeRun(() => ok('{}'))
+  await ensureGcpProject({ projectId: 'p', name: 'P', billingAccountId: 'B', run: without.run })
+  assert.ok(without.calls.every((c) => !c.args.includes('--account')))
+})
+
+test('createServiceAccountKey mints the key as the chosen account', async () => {
+  const { run, calls } = fakeRun(() => ok('{"key":"json"}'))
+  const result = await createServiceAccountKey({ projectId: 'p', serviceAccountId: 'ci', account: 'me@x.com', run })
+  assert.equal(result.ok, true)
+  assert.ok(calls.every((c) => c.args.includes('--account') && c.args.includes('me@x.com')))
+})
+
+test('listBillingAccounts lists the chosen account\'s billing accounts', async () => {
+  const { run, calls } = fakeRun(() => ok('[]'))
+  await listBillingAccounts({ account: 'me@x.com', run })
+  assert.ok(calls[0].args.includes('--account') && calls[0].args.includes('me@x.com'))
+})
+
+test('ensureHostingSite passes --account to firebase when set, never when absent', async () => {
+  const withAccount = fakeRun((cmd) => (cmd.includes('hosting:sites:list') ? ok('{}') : ok()))
+  await ensureHostingSite({ firebaseProjectId: 'p', siteId: 's', account: 'me@x.com', run: withAccount.run })
+  assert.ok(withAccount.calls.every((c) => c.args.includes('--account') && c.args.includes('me@x.com')))
+
+  const without = fakeRun(() => ok('{}'))
+  await ensureHostingSite({ firebaseProjectId: 'p', siteId: 's', run: without.run })
+  assert.ok(without.calls.every((c) => !c.args.includes('--account')))
+})
+
+test('atlas primitives pass --profile when set, never when absent', async () => {
+  const withProfile = fakeRun((cmd) => (cmd.includes('dbusers list') ? ok('[]') : ok()))
+  await ensureAtlasDbUser({
+    atlasProjectId: 'a', clusterName: 'cl', username: 'u', password: 'pw', profile: 'work', run: withProfile.run,
+  })
+  assert.ok(withProfile.calls.every((c) => c.args.includes('--profile') && c.args.includes('work')))
+
+  const list = fakeRun(() => ok(JSON.stringify({ results: [] })))
+  await listAtlasProjects({ profile: 'work', run: list.run })
+  await listAtlasClusters({ projectId: 'a', profile: 'work', run: list.run })
+  assert.ok(list.calls.every((c) => c.args.includes('--profile') && c.args.includes('work')))
+
+  const without = fakeRun((cmd) => (cmd.includes('dbusers list') ? ok('[]') : ok()))
+  await ensureAtlasDbUser({ atlasProjectId: 'a', clusterName: 'cl', username: 'u', password: 'pw', run: without.run })
+  assert.ok(without.calls.every((c) => !c.args.includes('--profile')))
+})
+
+test('resolveGhEnv: no account → empty env; account → GH_TOKEN from gh auth token', async () => {
+  const none = await resolveGhEnv({})
+  assert.deepEqual(none, { ok: true, env: {} })
+
+  const { run, calls } = fakeRun(() => ok('gho_abc123\n'))
+  const resolved = await resolveGhEnv({ account: 'work-neal', run })
+  assert.deepEqual(resolved, { ok: true, env: { GH_TOKEN: 'gho_abc123' } })
+  assert.deepEqual(calls[0].args, ['auth', 'token', '--user', 'work-neal'])
+  assert.ok(!calls[0].args.includes('gho_abc123'), 'token must never be in argv')
+})
+
+test('resolveGhEnv surfaces a token-resolution failure as ok:false, never throws', async () => {
+  const { run } = fakeRun(() => fail('no oauth token found for work-neal', 1))
+  const result = await resolveGhEnv({ account: 'work-neal', run })
+  assert.deepEqual(result, { ok: false, error: 'no oauth token found for work-neal' })
+})
+
+test('ensureRepo runs every gh call with the chosen account\'s GH_TOKEN in env', async () => {
+  const { run, calls } = fakeRun((cmd) => {
+    if (cmd.includes('auth token')) return ok('gho_abc123\n')
+    if (cmd.includes('repo view')) return fail('not found', 1)
+    if (cmd.includes('api user')) return ok('work-neal\n')
+    return ok()
+  })
+  const result = await ensureRepo({ name: 'app', directory: '/tmp/app', visibility: 'private', account: 'work-neal', run })
+  assert.deepEqual(result, { ok: true, created: true, ownerRepo: 'work-neal/app' })
+  const ghCalls = calls.filter((c) => c.cmd === 'gh' && !c.args.includes('token'))
+  assert.ok(ghCalls.length >= 3, 'expected view, create, and api user calls')
+  assert.ok(ghCalls.every((c) => c.env?.GH_TOKEN === 'gho_abc123'), 'every gh call must carry GH_TOKEN')
+})
+
+test('ensureRepo fails cleanly when the chosen account\'s token cannot be resolved', async () => {
+  const { run, calls } = fakeRun((cmd) => (cmd.includes('auth token') ? fail('not authed', 1) : ok()))
+  const result = await ensureRepo({ name: 'app', directory: '/tmp/app', visibility: 'private', account: 'gone', run })
+  assert.deepEqual(result, { ok: false, created: false, error: 'not authed' })
+  assert.ok(!calls.some((c) => c.args.includes('view')), 'must not touch the repo without an identity')
+})
+
+test('pushInitialCommit pushes with GH_TOKEN in env so git authenticates as the chosen account', async () => {
+  let push: RunArgs | undefined
+  const { run } = fakeRun((cmd, args) => {
+    if (cmd.includes('auth token')) return ok('gho_abc123\n')
+    if (cmd.includes('@{upstream}')) return fail('no upstream', 128)
+    if (cmd.includes('rev-parse --verify HEAD')) return ok() // commit exists
+    if (cmd.includes('push')) { push = args; return ok() }
+    return ok()
+  })
+  const result = await pushInitialCommit({ directory: '/tmp/app', ref: 'main', account: 'work-neal', run })
+  assert.deepEqual(result, { ok: true, pushed: true })
+  assert.equal(push?.env?.GH_TOKEN, 'gho_abc123')
+})
+
+test('pushInitialCommit without an account passes no GH_TOKEN (active login)', async () => {
+  let push: RunArgs | undefined
+  const { run, calls } = fakeRun((cmd, args) => {
+    if (cmd.includes('@{upstream}')) return fail('no upstream', 128)
+    if (cmd.includes('push')) { push = args; return ok() }
+    return ok()
+  })
+  await pushInitialCommit({ directory: '/tmp/app', ref: 'main', run })
+  assert.equal(push?.env?.GH_TOKEN, undefined)
+  assert.ok(!calls.some((c) => c.cmd === 'gh'), 'no token resolution without an account')
 })

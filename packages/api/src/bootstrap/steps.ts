@@ -81,6 +81,14 @@ export const STEP_DEFS: StepDef[] = [
         apiServiceName: params.apiServiceName,
         firebaseProject: params.firebaseProject,
         hostingSite: params.hostingSite,
+        // The chosen provisioning identities (T-097) — persisted so post-bootstrap
+        // consumers (settings T-099, gh routes T-100) run as the same logins.
+        // Conditionally spread: Mongo stores an explicit `undefined` as null,
+        // which would fail the optional-field schema on read.
+        ...(params.gcloudAccount ? { gcloudAccount: params.gcloudAccount } : {}),
+        ...(params.firebaseAccount ? { firebaseAccount: params.firebaseAccount } : {}),
+        ...(params.githubAccount ? { githubAccount: params.githubAccount } : {}),
+        ...(params.atlasProfile ? { atlasProfile: params.atlasProfile } : {}),
         createdAt: now,
         updatedAt: now,
       })
@@ -144,12 +152,14 @@ export const STEP_DEFS: StepDef[] = [
         projectId: params.gcpProject,
         name: params.name,
         billingAccountId: params.billingAccountId,
+        account: params.gcloudAccount,
       })
       if (!gcp.ok) return { status: 'failed', error: gcp.error ?? 'gcloud project provisioning failed' }
 
       const key = await effects.createServiceAccountKey({
         projectId: params.gcpProject,
         serviceAccountId: CI_SERVICE_ACCOUNT_ID,
+        account: params.gcloudAccount,
       })
       if (!key.ok || !key.key) return { status: 'failed', error: key.error ?? 'service account key creation failed' }
 
@@ -169,10 +179,14 @@ export const STEP_DEFS: StepDef[] = [
     key: 'provisionFirebase',
     label: 'Provision Firebase + hosting site',
     handler: async ({ params, effects }) => {
-      const fb = await effects.ensureFirebaseProject({ gcpProjectId: params.firebaseProject })
+      const fb = await effects.ensureFirebaseProject({ gcpProjectId: params.firebaseProject, account: params.firebaseAccount })
       if (!fb.ok) return { status: 'failed', error: fb.error ?? 'Firebase provisioning failed' }
 
-      const site = await effects.ensureHostingSite({ firebaseProjectId: params.firebaseProject, siteId: params.hostingSite })
+      const site = await effects.ensureHostingSite({
+        firebaseProjectId: params.firebaseProject,
+        siteId: params.hostingSite,
+        account: params.firebaseAccount,
+      })
       if (!site.ok) return { status: 'failed', error: site.error ?? 'Hosting site creation failed' }
 
       return {
@@ -200,6 +214,7 @@ export const STEP_DEFS: StepDef[] = [
         clusterName: params.clusterName,
         username,
         password,
+        profile: params.atlasProfile,
       })
       if (!user.ok) {
         return { status: 'skipped', detail: `Atlas unusable (${user.error ?? 'unknown'}) — paste MONGO_URI (prod) in the Secrets tab.` }
@@ -211,6 +226,7 @@ export const STEP_DEFS: StepDef[] = [
         password,
         atlasProjectId: params.atlasProjectId,
         dbName,
+        profile: params.atlasProfile,
       })
       if (!uri.ok || !uri.uri) {
         return { status: 'skipped', detail: `Could not compose MONGO_URI (${uri.error ?? 'unknown'}) — paste it (prod) in the Secrets tab.` }
@@ -253,6 +269,7 @@ export const STEP_DEFS: StepDef[] = [
         name: params.githubRepo,
         directory: params.directory,
         visibility: params.githubVisibility,
+        account: params.githubAccount,
       })
       if (!repo.ok) return { status: 'failed', error: repo.error ?? 'GitHub repo creation failed' }
 
@@ -260,7 +277,7 @@ export const STEP_DEFS: StepDef[] = [
       // owner came from `gh api user` here; storing it means clone never needs it.
       if (repo.ownerRepo) await effects.setProjectGithubRepo({ projectId, githubRepo: repo.ownerRepo })
 
-      const push = await effects.pushInitialCommit({ directory: params.directory, ref: 'main' })
+      const push = await effects.pushInitialCommit({ directory: params.directory, ref: 'main', account: params.githubAccount })
       if (!push.ok) return { status: 'failed', error: describePushError(push.error) }
 
       return {
@@ -274,7 +291,7 @@ export const STEP_DEFS: StepDef[] = [
     key: 'pushSecrets',
     label: 'Push secrets to GitHub Actions',
     handler: async ({ projectId, params, effects }) => {
-      const result = await effects.pushSecrets({ projectId, dir: params.directory })
+      const result = await effects.pushSecrets({ projectId, dir: params.directory, githubAccount: params.githubAccount })
       return result.ok
         ? { status: 'succeeded', detail: `Pushed ${result.pushed?.length ?? 0} secrets to GitHub Actions` }
         : { status: 'failed', error: result.error ?? 'Pushing secrets failed' }

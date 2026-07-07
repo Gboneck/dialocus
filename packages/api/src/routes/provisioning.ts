@@ -21,44 +21,58 @@ export function registerProvisioningRoutes({ app }: { app: FastifyInstance }): v
     return checkAuthStatus()
   })
 
-  app.get('/api/provisioning/gcp/billing-accounts', async () => {
-    return listBillingAccounts()
+  // Billing accounts differ per gcloud login — the wizard passes the CHOSEN
+  // account so the picker shows that identity's accounts (T-097).
+  app.get('/api/provisioning/gcp/billing-accounts', async (req) => {
+    const { account } = z.object({ account: z.string().optional() }).parse(req.query ?? {})
+    return listBillingAccounts({ account })
   })
 
-  app.get('/api/provisioning/atlas/projects', async () => {
-    return listAtlasProjects()
+  app.get('/api/provisioning/atlas/projects', async (req) => {
+    const { profile } = z.object({ profile: z.string().optional() }).parse(req.query ?? {})
+    return listAtlasProjects({ profile })
   })
 
   app.get('/api/provisioning/atlas/clusters', async (req) => {
-    const { projectId } = z.object({ projectId: z.string() }).parse(req.query ?? {})
-    return listAtlasClusters({ projectId })
+    const { projectId, profile } = z.object({ projectId: z.string(), profile: z.string().optional() }).parse(req.query ?? {})
+    return listAtlasClusters({ projectId, profile })
   })
 
   app.post('/api/provisioning/gcp/project', async (req) => {
     const body = z
-      .object({ projectId: z.string(), name: z.string(), billingAccountId: z.string() })
+      .object({ projectId: z.string(), name: z.string(), billingAccountId: z.string(), account: z.string().optional() })
       .parse(req.body ?? {})
     return ensureGcpProject(body)
   })
 
   app.post('/api/provisioning/gcp/service-account-key', async (req) => {
-    const body = z.object({ projectId: z.string(), serviceAccountId: z.string() }).parse(req.body ?? {})
+    const body = z
+      .object({ projectId: z.string(), serviceAccountId: z.string(), account: z.string().optional() })
+      .parse(req.body ?? {})
     return createServiceAccountKey(body)
   })
 
   app.post('/api/provisioning/firebase/project', async (req) => {
-    const body = z.object({ gcpProjectId: z.string() }).parse(req.body ?? {})
+    const body = z.object({ gcpProjectId: z.string(), account: z.string().optional() }).parse(req.body ?? {})
     return ensureFirebaseProject(body)
   })
 
   app.post('/api/provisioning/firebase/hosting-site', async (req) => {
-    const body = z.object({ firebaseProjectId: z.string(), siteId: z.string() }).parse(req.body ?? {})
+    const body = z
+      .object({ firebaseProjectId: z.string(), siteId: z.string(), account: z.string().optional() })
+      .parse(req.body ?? {})
     return ensureHostingSite(body)
   })
 
   app.post('/api/provisioning/atlas/db-user', async (req) => {
     const body = z
-      .object({ atlasProjectId: z.string(), clusterName: z.string(), username: z.string(), password: z.string() })
+      .object({
+        atlasProjectId: z.string(),
+        clusterName: z.string(),
+        username: z.string(),
+        password: z.string(),
+        profile: z.string().optional(),
+      })
       .parse(req.body ?? {})
     return ensureAtlasDbUser(body)
   })
@@ -71,6 +85,7 @@ export function registerProvisioningRoutes({ app }: { app: FastifyInstance }): v
         password: z.string(),
         atlasProjectId: z.string(),
         dbName: z.string(),
+        profile: z.string().optional(),
       })
       .parse(req.body ?? {})
     return composeMongoUri(body)
@@ -78,13 +93,20 @@ export function registerProvisioningRoutes({ app }: { app: FastifyInstance }): v
 
   app.post('/api/provisioning/github/repo', async (req) => {
     const body = z
-      .object({ name: z.string(), directory: z.string(), visibility: z.enum(['private', 'public']) })
+      .object({
+        name: z.string(),
+        directory: z.string(),
+        visibility: z.enum(['private', 'public']),
+        account: z.string().optional(),
+      })
       .parse(req.body ?? {})
     return ensureRepo(body)
   })
 
   app.post('/api/provisioning/github/push', async (req) => {
-    const body = z.object({ directory: z.string(), ref: z.string() }).parse(req.body ?? {})
+    const body = z
+      .object({ directory: z.string(), ref: z.string(), account: z.string().optional() })
+      .parse(req.body ?? {})
     return pushInitialCommit(body)
   })
 }

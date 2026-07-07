@@ -79,6 +79,14 @@ export const BootstrapParamsSchema = z.object({
   atlasProjectId: z.string().optional(),
   clusterName: z.string().optional(),
   dbName: z.string().optional(),
+  // The host identities each CLI provisions as (T-097): a gcloud/firebase email,
+  // a gh login, an atlas profile name. Absent = the host's active login. Because
+  // the run record persists params, resume and teardown automatically replay
+  // under the same identities.
+  gcloudAccount: z.string().optional(),
+  firebaseAccount: z.string().optional(),
+  githubAccount: z.string().optional(),
+  atlasProfile: z.string().optional(),
 })
 
 export type BootstrapParams = z.infer<typeof BootstrapParamsSchema>

@@ -21,6 +21,11 @@ export type RunArgs = {
   args: string[]
   cwd?: string
   input?: string
+  // Extra env vars merged over process.env for the child (T-097: `GH_TOKEN` is
+  // how gh commands run as a chosen account — gh has no per-command flag).
+  // Values may be secrets: env is process-local and not visible in the process
+  // list, so this respects the secrets-never-in-argv contract. Never logged.
+  env?: Record<string, string>
   // When provided and aborted, the child is killed (SIGTERM). The bootstrap
   // runner (T-059) wires its run-scoped AbortSignal in so an aborted run halts
   // any in-flight CLI instead of waiting for it to finish.
@@ -29,9 +34,9 @@ export type RunArgs = {
 
 export type RunFn = (args: RunArgs) => Promise<RunResult>
 
-export const run: RunFn = ({ cmd, args, cwd, input, signal }) => {
+export const run: RunFn = ({ cmd, args, cwd, input, env, signal }) => {
   return new Promise((resolve) => {
-    const child = spawn(cmd, args, { cwd })
+    const child = spawn(cmd, args, env ? { cwd, env: { ...process.env, ...env } } : { cwd })
     let stdout = ''
     let stderr = ''
     const onAbort = () => child.kill('SIGTERM')

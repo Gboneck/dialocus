@@ -35,6 +35,14 @@ function serviceAccountEmail({ projectId, serviceAccountId }: { projectId: strin
   return `${serviceAccountId}@${projectId}.iam.gserviceaccount.com`
 }
 
+// gcloud runs as the host's globally ACTIVE login unless `account` names another
+// logged-in identity. The flag is per-command — we NEVER switch the global
+// active account (`gcloud config set account`), so concurrent work under other
+// identities is undisturbed (T-097).
+function accountFlag(account?: string): string[] {
+  return account ? ['--account', account] : []
+}
+
 /**
  * Ensure the GCP project exists, is billing-linked, and has the deploy APIs on.
  * Create is skipped if the project already exists; billing-link and API-enable
@@ -44,29 +52,31 @@ export async function ensureGcpProject({
   projectId,
   name,
   billingAccountId,
+  account,
   run = defaultRun,
 }: {
   projectId: string
   name: string
   billingAccountId: string
+  account?: string
   run?: RunFn
 }): Promise<ProvisionResult & { created: boolean }> {
-  const describe = await run({ cmd: 'gcloud', args: ['projects', 'describe', projectId, '--format=json'] })
+  const describe = await run({ cmd: 'gcloud', args: ['projects', 'describe', projectId, '--format=json', ...accountFlag(account)] })
   const created = describe.code !== 0
   if (created) {
-    const create = await run({ cmd: 'gcloud', args: ['projects', 'create', projectId, '--name', name] })
+    const create = await run({ cmd: 'gcloud', args: ['projects', 'create', projectId, '--name', name, ...accountFlag(account)] })
     if (create.code !== 0) return { ok: false, created: false, error: cliError(create) }
   }
 
   const billing = await run({
     cmd: 'gcloud',
-    args: ['billing', 'projects', 'link', projectId, '--billing-account', billingAccountId],
+    args: ['billing', 'projects', 'link', projectId, '--billing-account', billingAccountId, ...accountFlag(account)],
   })
   if (billing.code !== 0) return { ok: false, created, error: cliError(billing) }
 
   const apis = await run({
     cmd: 'gcloud',
-    args: ['services', 'enable', ...REQUIRED_GCP_APIS, '--project', projectId],
+    args: ['services', 'enable', ...REQUIRED_GCP_APIS, '--project', projectId, ...accountFlag(account)],
   })
   if (apis.code !== 0) return { ok: false, created, error: cliError(apis) }
 
@@ -76,10 +86,13 @@ export async function ensureGcpProject({
 export type BillingAccount = { id: string; name: string; open: boolean }
 
 // Read-only: the open billing accounts the user can link, for the wizard picker.
+// Billing accounts differ per gcloud login, so the wizard passes the CHOSEN
+// account here (T-097).
 export async function listBillingAccounts({
+  account,
   run = defaultRun,
-}: { run?: RunFn } = {}): Promise<ProvisionResult & { accounts: BillingAccount[] }> {
-  const result = await run({ cmd: 'gcloud', args: ['billing', 'accounts', 'list', '--format=json'] })
+}: { account?: string; run?: RunFn } = {}): Promise<ProvisionResult & { accounts: BillingAccount[] }> {
+  const result = await run({ cmd: 'gcloud', args: ['billing', 'accounts', 'list', '--format=json', ...accountFlag(account)] })
   if (result.code !== 0) return { ok: false, accounts: [], error: cliError(result) }
 
   const parsed = z
@@ -105,22 +118,24 @@ export async function listBillingAccounts({
 export async function createServiceAccountKey({
   projectId,
   serviceAccountId,
+  account,
   run = defaultRun,
 }: {
   projectId: string
   serviceAccountId: string
+  account?: string
   run?: RunFn
 }): Promise<ProvisionResult & { key?: string }> {
   const email = serviceAccountEmail({ projectId, serviceAccountId })
 
   const describe = await run({
     cmd: 'gcloud',
-    args: ['iam', 'service-accounts', 'describe', email, '--project', projectId],
+    args: ['iam', 'service-accounts', 'describe', email, '--project', projectId, ...accountFlag(account)],
   })
   if (describe.code !== 0) {
     const create = await run({
       cmd: 'gcloud',
-      args: ['iam', 'service-accounts', 'create', serviceAccountId, '--project', projectId, '--display-name', 'Dialocus CI deploy'],
+      args: ['iam', 'service-accounts', 'create', serviceAccountId, '--project', projectId, '--display-name', 'Dialocus CI deploy', ...accountFlag(account)],
     })
     if (create.code !== 0) return { ok: false, error: cliError(create) }
   }
@@ -133,6 +148,7 @@ export async function createServiceAccountKey({
         '--member', `serviceAccount:${email}`,
         '--role', role,
         '--condition=None',
+        ...accountFlag(account),
       ],
     })
     if (bind.code !== 0) return { ok: false, error: cliError(bind) }
@@ -141,7 +157,7 @@ export async function createServiceAccountKey({
   // `keys create -` writes the JSON key to stdout instead of a file on disk.
   const mint = await run({
     cmd: 'gcloud',
-    args: ['iam', 'service-accounts', 'keys', 'create', '-', '--iam-account', email, '--project', projectId],
+    args: ['iam', 'service-accounts', 'keys', 'create', '-', '--iam-account', email, '--project', projectId, ...accountFlag(account)],
   })
   if (mint.code !== 0) return { ok: false, error: cliError(mint) }
   return { ok: true, key: mint.stdout }
@@ -152,28 +168,32 @@ export async function createServiceAccountKey({
 
 export async function deleteGcpProject({
   projectId,
+  account,
   run = defaultRun,
 }: {
   projectId: string
+  account?: string
   run?: RunFn
 }): Promise<ProvisionResult> {
-  const result = await run({ cmd: 'gcloud', args: ['projects', 'delete', projectId, '--quiet'] })
+  const result = await run({ cmd: 'gcloud', args: ['projects', 'delete', projectId, '--quiet', ...accountFlag(account)] })
   return result.code === 0 ? { ok: true } : { ok: false, error: cliError(result) }
 }
 
 export async function deleteServiceAccount({
   projectId,
   serviceAccountId,
+  account,
   run = defaultRun,
 }: {
   projectId: string
   serviceAccountId: string
+  account?: string
   run?: RunFn
 }): Promise<ProvisionResult> {
   const email = serviceAccountEmail({ projectId, serviceAccountId })
   const result = await run({
     cmd: 'gcloud',
-    args: ['iam', 'service-accounts', 'delete', email, '--project', projectId, '--quiet'],
+    args: ['iam', 'service-accounts', 'delete', email, '--project', projectId, '--quiet', ...accountFlag(account)],
   })
   return result.code === 0 ? { ok: true } : { ok: false, error: cliError(result) }
 }
@@ -182,17 +202,19 @@ export async function deleteServiceAccountKey({
   projectId,
   serviceAccountId,
   keyId,
+  account,
   run = defaultRun,
 }: {
   projectId: string
   serviceAccountId: string
   keyId: string
+  account?: string
   run?: RunFn
 }): Promise<ProvisionResult> {
   const email = serviceAccountEmail({ projectId, serviceAccountId })
   const result = await run({
     cmd: 'gcloud',
-    args: ['iam', 'service-accounts', 'keys', 'delete', keyId, '--iam-account', email, '--project', projectId, '--quiet'],
+    args: ['iam', 'service-accounts', 'keys', 'delete', keyId, '--iam-account', email, '--project', projectId, '--quiet', ...accountFlag(account)],
   })
   return result.code === 0 ? { ok: true } : { ok: false, error: cliError(result) }
 }

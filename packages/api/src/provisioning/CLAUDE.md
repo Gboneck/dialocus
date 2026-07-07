@@ -11,11 +11,17 @@ UI. T-059 sequences these into a resumable run; T-060 is the wizard.
 
 ## Key files
 
-- `cli.ts` — the shared `run({ cmd, args, cwd?, input? })` child-process helper
-  (the same one deploy/secrets use), plus `cliError`, `isOnPath`, `safeJsonParse`,
-  and the `ProvisionResult`/`RunFn` types.
+- `cli.ts` — the shared `run({ cmd, args, cwd?, input?, env? })` child-process
+  helper (the same one deploy/secrets use), plus `cliError`, `isOnPath`,
+  `safeJsonParse`, and the `ProvisionResult`/`RunFn` types. `env` merges over
+  `process.env` for the child; values may be secrets (`GH_TOKEN`) — env is
+  process-local, not in the process list, and never logged.
 - `auth.ts` — read-only login-status checks for all four CLIs → `AuthStatus`.
-  Pure stdout parsers (`parseGcloudAccount`, …) split out for unit tests.
+  Pure stdout parsers (`parseGcloudAccount`, …) split out for unit tests. Each
+  `CliStatus` carries `account` (the ACTIVE identity, display) and `accounts`
+  (EVERY logged-in identity — for atlas, every profile name — for the T-097
+  identity pickers); gh additionally carries per-account scopes in
+  `accountDetails` because scope gating is per login.
 - `gcloud.ts` — GCP project + billing + APIs + CI service-account key.
 - `firebase.ts` — add Firebase to the GCP project + hosting site.
 - `atlas.ts` — per-project DB user + `MONGO_URI` assembly (`buildMongoUri` pure),
@@ -32,6 +38,27 @@ UI. T-059 sequences these into a resumable run; T-060 is the wizard.
 
 The HTTP surface is `routes/provisioning.ts` (registered in `index.ts`). Routes
 are thin — parse body, call a primitive, return its result.
+
+## Identity selection (T-097)
+
+Every primitive takes an optional identity — `account?` (gcloud/firebase/github)
+or `profile?` (atlas) — so a host logged into several accounts provisions each
+project as a *chosen* login. Absent = the implicit-active behavior.
+
+- **Never switch the global login.** No `gcloud config set account`,
+  `firebase login:use`, or `gh auth switch` — identity is per-command only, so
+  nothing else running on the host is disturbed.
+- **gcloud / firebase**: global `--account <email>` flag. **atlas**: global
+  `--profile <name>` flag (atlas identity is a named profile, not an account).
+- **gh differs**: it has NO per-command account flag. `resolveGhEnv({ account,
+  run })` resolves the login's token via `gh auth token --user <login>` and
+  returns `{ env: { GH_TOKEN } }`, threaded into every gh call AND `git push`
+  — both gh and `gh auth git-credential` (git's HTTPS credential helper, T-064)
+  resolve env tokens ahead of the keyring, so the push follows the same
+  identity. Token resolution failure → `{ ok: false, error }`, never a throw.
+  The token is a secret: env only, never argv, never logged, never stored.
+- `listBillingAccounts({ account? })` matters because billing accounts differ
+  per gcloud login; the wizard queries with the chosen account.
 
 ## Contracts (every primitive obeys these)
 
@@ -78,4 +105,4 @@ terminal: `gh auth refresh -h github.com -s workflow`.
 
 ## Status
 
-Stable primitives; no consumers yet (T-059 wires orchestration, T-060 the UI).
+Stable primitives; consumed by the bootstrap run (T-059) and wizard (T-060).
