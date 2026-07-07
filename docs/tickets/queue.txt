@@ -90,3 +90,4 @@
 ✅ T-090-configurable-model.md
 ✅ T-091-configurable-ticket-runner-model.md
 ✅ T-093-model-suggestions-from-claude-probe.md
+✅ T-094-dev-serves-tailscale.md

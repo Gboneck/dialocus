@@ -292,10 +292,22 @@ Thin fetch wrapper in `api.ts`. `fetchJSON<T>()` handles content-type, error ext
 
 ```bash
 pnpm install
-pnpm dev          # Starts API (:3061) + frontend (:3060) in parallel
+pnpm dev          # scripts/dev.mjs: auto tailscale serve (when available) + API (:3061) + frontend (:3060) in parallel
 ```
 
 **Prerequisites:** Node.js >= 22, pnpm, MongoDB on localhost:27017, `claude` CLI on PATH.
+
+### Tailscale dev serving (T-094)
+
+`pnpm dev` = `node scripts/dev.mjs`: detect a running Tailscale → spawn `tailscale serve --https=443 http://localhost:3060` as a **foreground child** → spawn the previous `pnpm --parallel -r run dev` with inherited stdio. Sharp edges:
+
+- **macOS app-bundle CLI fallback.** The Mac App Store install does not put `tailscale` on `PATH`; the wrapper falls back to `/Applications/Tailscale.app/Contents/MacOS/Tailscale`. Both candidates are probed with `status --json`; usable only when `BackendState === "Running"` and `Self.DNSName` is present (trailing dot stripped — MagicDNS names come back FQDN-style). The pure parse lives in `scripts/dev-tailscale.mjs` (`evaluateTailscaleStatus`/`tailscaleAppUrl`), covered by `scripts/dev-tailscale.test.mjs` (`node --test`).
+- **Foreground serve IS the teardown.** No `--bg`: the HTTPS:443 → :3060 mapping exists only while the child lives, so killing dev (SIGINT/SIGTERM or dev exiting) removes it — verified: no leftover process, `tailscale serve status` shows no config. Never use `tailscale serve reset`; it would clobber unrelated serve config on the machine.
+- **Never fatal.** CLI missing / not running / serve dying mid-session → one `WARN:` line and a normal localhost-only session (dev's exit code propagates). Escape hatch: `DIALOCUS_NO_TAILSCALE=1`.
+- **One-time tailnet toggle.** On a tailnet where Serve/HTTPS was never enabled, `tailscale serve` prints "Serve is not enabled on your tailnet" + an enable URL **to stdout and waits** (it binds once the toggle is flipped in the admin console). The wrapper watches for this and surfaces it as a `WARN:` — otherwise the printed HTTPS URL would just be dead. Note Tailscale HTTPS certs put the machine name in public CT logs (their flow says so).
+- **Vite 6 `allowedHosts` is required.** The DNS-rebind guard 403s the MagicDNS `Host` header; `server.allowedHosts: ['.ts.net']` in `packages/app/vite.config.ts` allows it (leading dot = any subdomain). Verified: ts.net Host header → 200, `/api` and a `/ws/turns/:key` 101 upgrade work through the chain.
+- **HMR needs no config** (verified from the injected `/@vite/client` constants): with `server.hmr` unset, `socketProtocol = null || (https ? "wss" : "ws")` and host/port derive from the page origin — so the ts.net page uses `wss://<host>.ts.net` (443, proxied by serve, which passes websockets) while `localhost:3060` keeps plain `ws://localhost:3060`. Do not hardcode `clientPort: 443`; it would break the localhost origin.
+- The `/events` vite proxy entry (and the SW denylist entry) is **vestigial** — no `/events` route exists in the API anymore; streaming rides `/api` fetch-streamed responses and `/ws/turns/:turnKey`.
 
 **Environment** (`packages/api/.env`):
 ```

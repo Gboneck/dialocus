@@ -2,7 +2,7 @@
   "name": "dialocus",
   "private": true,
   "scripts": {
-    "dev": "pnpm --parallel -r run dev",
+    "dev": "node scripts/dev.mjs",
     "bootstrap": "pnpm --filter @dialocus/api bootstrap-host",
     "build": "pnpm -r run build",
     "typecheck": "pnpm -r run typecheck"

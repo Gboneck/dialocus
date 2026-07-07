@@ -4,7 +4,7 @@
 
 A conversational IDE for Claude Code. Projects map to filesystem directories; threads are Claude CLI sessions with enforced permission boundaries. The app doesn't call any AI API — it spawns `claude` CLI processes and manages their lifecycle.
 
-Single-user (Neal), local-only, no auth. Runs natively on the Pixel 10's Android VM and is used on-device in the browser over `localhost`.
+Single-user (Neal), no auth — the tailnet is the perimeter. The dev server runs on a host machine and is used from other devices (primarily the phone) over Tailscale HTTPS (`https://<host>.<tailnet>.ts.net`, exposed automatically by `pnpm dev` — T-094); `localhost` still works on the host itself.
 
 ---
 
@@ -224,7 +224,7 @@ Each project's secrets get one durable home so agents stop setting values into G
 
 **Values live in the shared DB, encrypted at rest** (collection `project_secrets`, one doc per project) so they're portable across machines (T-072). Hard rules:
 - **Encrypted, not plaintext, in Mongo.** Every secret **value** is AES-256-GCM ciphertext; key **names** and the environment/scope structure are plaintext. The encryption key is a passphrase that is the *same* secret on every machine (it decrypts the shared ciphertext). A DB compromise alone never exposes plaintext.
-- **The key has two sources, env winning (T-074).** It comes from `DIALOCUS_SECRETS_KEY` if set, otherwise from a per-host `~/.dialocus/secrets-key` file (raw key, mode `0600`, outside the git tree). The file is **settable from the UI** (Global Settings → Secrets Encryption) — *generate* a strong key server-side for first-time setup, or *paste* machine #1's key to unlock machine #2. Contract: **set refuses when a key is already active** (env set, or the file exists) — `409`, no overwrite; **rotation is out of scope** (it would orphan all existing ciphertext — change the key by deleting the file yourself). The active key can be **revealed** through the UI to copy it to another machine. **Setting it runs the local→DB migration immediately**, so legacy local secrets land in the encrypted DB with no restart. Acknowledged tradeoff: the master key sits in cleartext on disk and is set/revealed through a no-auth endpoint — acceptable for this single-user, local, on-device app, matching the existing `.env` posture.
+- **The key has two sources, env winning (T-074).** It comes from `DIALOCUS_SECRETS_KEY` if set, otherwise from a per-host `~/.dialocus/secrets-key` file (raw key, mode `0600`, outside the git tree). The file is **settable from the UI** (Global Settings → Secrets Encryption) — *generate* a strong key server-side for first-time setup, or *paste* machine #1's key to unlock machine #2. Contract: **set refuses when a key is already active** (env set, or the file exists) — `409`, no overwrite; **rotation is out of scope** (it would orphan all existing ciphertext — change the key by deleting the file yourself). The active key can be **revealed** through the UI to copy it to another machine. **Setting it runs the local→DB migration immediately**, so legacy local secrets land in the encrypted DB with no restart. Acknowledged tradeoff: the master key sits in cleartext on disk and is set/revealed through a no-auth endpoint — acceptable for this single-user app whose only exposure is the tailnet perimeter (no public origin, no other users), matching the existing `.env` posture.
 - **Locked without the key.** A host with neither source can't read/write secrets: the Secrets tab shows a "locked" message (pointing to Global Settings → Secrets Encryption) and the rest of the app works normally. Set the key there (or via the env var) to unlock.
 - **Local files are a migration source + backup, not the source of truth.** The legacy per-machine `~/.dialocus/projects/<projectId>.json` files are migrated into the encrypted DB once at startup and **retained as backup**; they're no longer read for live values.
 - **Never committed.** Writing a project's `.env` also appends `.env` to its `.gitignore` if missing.
@@ -335,7 +335,7 @@ A mic button in the composer dictates a message instead of typing it. The behavi
 - **Never auto-sends:** dictation only populates the textarea — the user still presses Enter/Send. Because of this it's allowed even while a Claude response is streaming (unlike the attach button).
 - **Audio is never persisted:** the clip streams browser → `/api/transcribe` → OpenAI and is never written to disk or Mongo. No threadId is involved — transcription is stateless.
 - **Self-locks without the key:** when `OPENAI_API_KEY` is unset the route returns a 400 "Transcription not configured" and the button surfaces it as an inline error; the rest of the app is unaffected.
-- **Secure-context limitation:** `getUserMedia` only works in a secure context. It works on `localhost`/HTTPS but **not** on a non-secure origin (plain HTTP that isn't `localhost`), where the browser leaves `navigator.mediaDevices` undefined — the hook detects this and shows "Microphone needs HTTPS or localhost" rather than crashing.
+- **Secure-context limitation:** `getUserMedia` only works in a secure context. Both supported origins qualify — `localhost` on the host and the Tailscale HTTPS origin (`https://<host>.ts.net`, T-094) — so mic input works from the phone. On any other, non-secure origin the browser leaves `navigator.mediaDevices` undefined — the hook detects this and shows "Microphone needs HTTPS or localhost" rather than crashing.
 
 ---
 
@@ -348,7 +348,7 @@ When a turn finishes while the tab/PWA is backgrounded, an OS notification fires
 - **`tag = threadId` dedupe:** the notification is tagged with the threadId, so a second completed turn in the same thread replaces the earlier notification rather than stacking.
 - **Click focuses the app:** clicking the notification calls `window.focus()` and closes it.
 - **Feature-detected:** if the browser lacks the Notification API (older/embedded webviews) every path is a safe no-op.
-- **Explicit non-goal — no closed-app delivery:** this is a foreground `new Notification()` from the running page, **not** the Push API. It does not require VAPID keys, a service-worker push handler, or any backend change, and does **not** notify when the app is fully closed (the on-device server is required to do anything anyway).
+- **Explicit non-goal — no closed-app delivery:** this is a foreground `new Notification()` from the running page, **not** the Push API. It does not require VAPID keys, a service-worker push handler, or any backend change, and does **not** notify when the app is fully closed (the dev server is required to do anything anyway).
 
 ---
 

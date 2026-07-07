@@ -42,6 +42,12 @@ export default defineConfig({
   ],
   server: {
     port: 3060,
+    // Vite's DNS-rebind guard 403s unknown Host headers; scripts/dev.mjs
+    // proxies the tailnet's MagicDNS origin (https://<host>.<tailnet>.ts.net)
+    // to this server, so allow it. HMR needs no config: the client derives
+    // wss://<page-host>:443 from the https page origin (and stays ws://localhost:3060
+    // on localhost), and tailscale serve proxies websockets.
+    allowedHosts: ['.ts.net'],
     proxy: {
       '/api': 'http://localhost:3061',
       '/ws': {
