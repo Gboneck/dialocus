@@ -388,6 +388,19 @@ An opt-in, per-project engine (`nextStepsEnabled` on the project) that turns a p
 
 ---
 
+## Composer Enter Key (T-103)
+
+What Enter does in the chat composer depends on viewport width, because what submits the message depends on viewport width:
+
+- **Below `md` (< 768px):** Enter inserts a newline. The Send button — which only exists below `md` — is the sole way to submit. Shift+Enter also inserts a newline.
+- **At `md` and above (>= 768px):** Enter sends, Shift+Enter inserts a newline.
+
+**The governing invariant:** Enter-to-send is disabled at exactly the widths where a visible Send button is the submit affordance. That is why the breakpoint is 768px and not a "phone-sized" guess — it must be the same boundary the composer's layout switches on, or some width would have either two submit affordances or none. Behavior follows the *viewport*, not the device: a resized desktop window narrower than 768px behaves like a phone, and a rotated tablet re-evaluates live rather than keeping whatever was true when the thread opened.
+
+Independently of width, Enter never submits while an IME composition is in progress — on a CJK or autocomplete keyboard, Enter confirms the candidate word, and sending there would truncate what the user was typing mid-word.
+
+---
+
 ## Voice Input (Composer Dictation)
 
 A mic button in the composer dictates a message instead of typing it. The behavior contract:

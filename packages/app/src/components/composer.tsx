@@ -2,7 +2,9 @@ import { useState, useRef, useCallback } from 'react'
 import { Layers, Loader2, Mic, Paperclip, Send, Square, X } from 'lucide-react'
 import type { Attachment } from '@dialocus/shared'
 import { chatApi } from '../api.js'
+import { useIsDesktopWidth } from '../hooks/use-desktop-width.js'
 import { useVoiceRecorder } from '../hooks/use-voice-recorder.js'
+import { shouldSubmitOnEnter } from './composer-keys.js'
 
 function shortId(): string {
   return Math.random().toString(36).slice(2, 9)
@@ -45,6 +47,7 @@ export function Composer({ threadId, onSend, onStop, onCompress, disabled, isStr
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const recorder = useVoiceRecorder()
+  const isDesktopWidth = useIsDesktopWidth()
 
   const isUploading = pendingAttachments.some((a) => a.uploading)
   const canSend = !disabled && !isUploading
@@ -99,10 +102,16 @@ export function Composer({ threadId, onSend, onStop, onCompress, disabled, isStr
   }, [recorder])
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      handleSend()
-    }
+    const submits = shouldSubmitOnEnter({
+      key: e.key,
+      shiftKey: e.shiftKey,
+      isComposing: e.nativeEvent.isComposing,
+      isDesktopWidth,
+    })
+    // Otherwise the keypress falls through to the textarea, which inserts a newline.
+    if (!submits) return
+    e.preventDefault()
+    handleSend()
   }
 
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
