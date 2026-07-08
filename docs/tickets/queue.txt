@@ -99,5 +99,5 @@
 ✅ T-100-thread-github-account-post-bootstrap.md
 ✅ T-101-per-thread-chat-effort.md
 ✅ T-102-configurable-ticket-runner-effort.md
-T-103-mobile-enter-newline.md
+✅ T-103-mobile-enter-newline.md
 T-104-backlog-ticket-queue.md

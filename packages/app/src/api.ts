@@ -18,6 +18,21 @@ export type RunStep = {
   status: 'pending' | 'running' | 'done' | 'failed'
 }
 
+// A line of docs/tickets/queue.txt or docs/tickets/backlog.txt, resolved against
+// the ticket file and its run logs.
+export type TicketRow = {
+  filename: string
+  ticketId: string
+  title: string
+  completed: boolean
+  // A plain, unmarked line — what the runner executes next, and the only kind of
+  // line that can move between the lists. Not `!completed`: a ❌ failed line is
+  // neither completed nor pending, and is immutable run history.
+  pending: boolean
+  runStatus: { phase: string; iteration: number } | null
+  effort: Effort | null
+}
+
 async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { ...options?.headers as Record<string, string> }
   if (options?.body) headers['Content-Type'] = 'application/json'
@@ -63,8 +78,17 @@ export const projectsApi = {
   serverLogs: (id: string) =>
     fetchJSON<{ content: string }>(`${BASE}/projects/${id}/server/logs`),
   // `effort` is the ticket file's per-ticket `Effort:` marker (T-102), null when absent.
+  // `backlog` holds parked tickets (T-104) — same row shape, but the runner never
+  // executes them, so they are always `completed: false, runStatus: null`.
   ticketQueue: (id: string) =>
-    fetchJSON<{ tickets: { filename: string; ticketId: string; title: string; completed: boolean; runStatus: { phase: string; iteration: number } | null; effort: Effort | null }[]; isRunning: boolean }>(`${BASE}/projects/${id}/tickets/queue`),
+    fetchJSON<{ tickets: TicketRow[]; backlog: TicketRow[]; isRunning: boolean }>(`${BASE}/projects/${id}/tickets/queue`),
+  // Promote a backlog ticket into the queue (`to: 'queue'`), or park a pending
+  // queue ticket (`to: 'backlog'`). 409s while a ticket run holds the lockfile.
+  ticketMove: (id: string, body: { filename: string; to: 'queue' | 'backlog' }) =>
+    fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/tickets/move`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   runLockDelete: (id: string) =>
     fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/tickets/run-lock`, { method: 'DELETE' }),
   ticketRunStatus: (id: string, ticketId: string) =>

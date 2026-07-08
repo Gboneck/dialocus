@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
 import { spawn, execSync } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import { openSync, closeSync, mkdirSync } from 'node:fs'
@@ -13,6 +14,7 @@ import { resolveProjectDir } from '../project-paths.js'
 import { readSecretsStore, resolveEnvironment } from '../secrets-store.js'
 import type { SecretsStore } from '../secrets-store.js'
 import { SecretsLockedError } from '../secrets-crypto.js'
+import { appendTicket, isPlainTicketLine, removeMovableTicket, removeTicket, renameTicket, ticketFilenameOnLine } from './ticket-lists.js'
 
 // Walk up from this file to find the dialocus repo root (contains scripts/run-tickets.sh)
 export function dialocusRoot(): string {
@@ -112,6 +114,99 @@ export function resolveTicketRunEnv({
 export function parseTicketEffort({ content }: { content: string }): Effort | null {
   const match = content.match(/^Effort: (low|medium|high|xhigh|max)$/m)
   return match ? (match[1] as Effort) : null
+}
+
+// `to` names the destination list: 'queue' promotes a parked ticket into the
+// runner's path, 'backlog' parks a pending one (T-104).
+const TicketMoveBody = z.object({
+  filename: z.string(),
+  to: z.enum(['queue', 'backlog']),
+})
+
+type TicketRow = {
+  filename: string
+  ticketId: string
+  title: string
+  completed: boolean
+  // A plain, unmarked line: what the runner will execute next, and the only
+  // kind of line that can move between the queue and the backlog. Not the same
+  // as `!completed` — a ❌ line is neither completed nor pending.
+  pending: boolean
+  runStatus: { phase: string; iteration: number } | null
+  effort: Effort | null
+}
+
+// One row per ticket line of a list file (queue.txt or backlog.txt); a missing
+// list file is an empty list, never an error. `runStatusDir` is the logs dir
+// holding <ticketId>-status.json, or null for a list the runner never executes
+// — no row of such a list can carry run history, so both the ✅ marker and any
+// leftover status file from a previous stint in the queue are ignored there.
+export async function readTicketListRows({
+  listPath,
+  ticketsDir,
+  runStatusDir,
+}: {
+  listPath: string
+  ticketsDir: string
+  runStatusDir: string | null
+}): Promise<TicketRow[]> {
+  let content: string
+  try {
+    content = await readFile(listPath, 'utf-8')
+  } catch {
+    return []
+  }
+
+  const lines = content.split('\n').filter((l) => l.trim() !== '' && !l.trim().startsWith('#'))
+  return Promise.all(lines.map(async (line) => {
+    const completed = runStatusDir !== null && line.trimStart().startsWith('✅')
+    const pending = isPlainTicketLine(line)
+    const filename = ticketFilenameOnLine(line)
+    const ticketId = ticketIdFromFilename(filename)
+    const title = filename.replace(/^T-\d+-/, '').replace(/^\d+-/, '').replace(/\.md$/, '').replace(/-/g, ' ')
+
+    let runStatus: { phase: string; iteration: number } | null = null
+    if (runStatusDir) {
+      try {
+        const statusRaw = await readFile(join(runStatusDir, `${ticketId}-status.json`), 'utf-8')
+        const parsed = JSON.parse(statusRaw)
+        runStatus = { phase: parsed.phase, iteration: parsed.iteration }
+      } catch {
+        // no status file yet
+      }
+    }
+
+    // Per-ticket effort marker (T-102), so the UI can badge the row. A
+    // missing/unreadable ticket file is a null override, never a failed row.
+    let effort: Effort | null = null
+    try {
+      const ticketContent = await readFile(join(ticketsDir, filename), 'utf-8')
+      effort = parseTicketEffort({ content: ticketContent })
+    } catch {
+      // ticket file missing or unreadable
+    }
+
+    return { filename, ticketId, title, completed, pending, runStatus, effort }
+  }))
+}
+
+// Apply the same line rewrite to both ticket lists — how a rename or delete of
+// a ticket reaches whichever list happens to hold it. A missing list file is
+// skipped, not created.
+async function rewriteTicketLists({
+  ticketsDir,
+  rewrite,
+}: {
+  ticketsDir: string
+  rewrite: (content: string) => string
+}): Promise<void> {
+  for (const listName of ['queue.txt', 'backlog.txt']) {
+    const listPath = join(ticketsDir, listName)
+    try {
+      const content = await readFile(listPath, 'utf-8')
+      await writeFile(listPath, rewrite(content), 'utf-8')
+    } catch { /* list file doesn't exist */ }
+  }
 }
 
 export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
@@ -245,14 +340,15 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     }
   })
 
-  // Get ticket queue (structured)
+  // Get ticket queue + backlog (structured). Both lists have the same row
+  // shape; only the queue is ever executed by the runner (T-104).
   app.get('/api/projects/:id/tickets/queue', async (req, reply) => {
     const { id } = req.params as { id: string }
     const project = await getDb().collection('projects').findOne({ id })
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
     const dir = await resolveProjectDir({ project })
-    const queuePath = join(dir, 'docs', 'tickets', 'queue.txt')
+    const ticketsDir = join(dir, 'docs', 'tickets')
     const logsDir = join(dir, 'logs')
 
     const lockPath = join(logsDir, '.running')
@@ -262,40 +358,60 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
       isRunning = true
     } catch { /* no lock */ }
 
+    const [tickets, backlog] = await Promise.all([
+      readTicketListRows({ listPath: join(ticketsDir, 'queue.txt'), ticketsDir, runStatusDir: logsDir }),
+      // A backlog ticket has never run — a stale status file from before it was
+      // demoted must not make it look Coding/Done, so it reads no run status.
+      readTicketListRows({ listPath: join(ticketsDir, 'backlog.txt'), ticketsDir, runStatusDir: null }),
+    ])
+    return { tickets, backlog, isRunning }
+  })
+
+  // New endpoint: promote a backlog ticket into the queue, or demote a pending
+  // queue ticket into the backlog (T-104).
+  app.post('/api/projects/:id/tickets/move', async (req, reply) => {
+    const { id } = req.params as { id: string }
+    const { filename, to } = TicketMoveBody.parse(req.body)
+    const project = await getDb().collection('projects').findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const dir = await resolveProjectDir({ project })
+
+    // The runner rewrites queue.txt itself (mark_complete/mark_failed), so a
+    // move during a run would race it and could clobber a ✅.
     try {
-      const content = await readFile(queuePath, 'utf-8')
-      const lines = content.split('\n').filter((l) => l.trim() !== '' && !l.trim().startsWith('#'))
-      const tickets = await Promise.all(lines.map(async (line) => {
-        const isCompleted = line.trimStart().startsWith('✅')
-        const filename = line.replace(/^[✅❌]\s*/, '').trim()
-        const ticketId = ticketIdFromFilename(filename)
-        const title = filename.replace(/^T-\d+-/, '').replace(/^\d+-/, '').replace(/\.md$/, '').replace(/-/g, ' ')
+      await access(join(dir, 'logs', '.running'))
+      return reply.code(409).send({ error: 'Ticket run in progress' })
+    } catch { /* no lock — safe to rewrite the lists */ }
 
-        let runStatus: { phase: string; iteration: number } | null = null
-        try {
-          const statusRaw = await readFile(join(logsDir, `${ticketId}-status.json`), 'utf-8')
-          const parsed = JSON.parse(statusRaw)
-          runStatus = { phase: parsed.phase, iteration: parsed.iteration }
-        } catch {
-          // no status file yet
-        }
+    const ticketsDir = join(dir, 'docs', 'tickets')
+    const sourcePath = join(ticketsDir, to === 'queue' ? 'backlog.txt' : 'queue.txt')
+    const destPath = join(ticketsDir, to === 'queue' ? 'queue.txt' : 'backlog.txt')
 
-        // Per-ticket effort marker (T-102), so the UI can badge the row. A
-        // missing/unreadable ticket file is a null override, never a failed row.
-        let effort: Effort | null = null
-        try {
-          const ticketContent = await readFile(join(dir, 'docs', 'tickets', filename), 'utf-8')
-          effort = parseTicketEffort({ content: ticketContent })
-        } catch {
-          // ticket file missing or unreadable
-        }
-
-        return { filename, ticketId, title, completed: isCompleted, runStatus, effort }
-      }))
-      return { tickets, isRunning }
+    let sourceContent: string
+    try {
+      sourceContent = await readFile(sourcePath, 'utf-8')
     } catch {
-      return { tickets: [], isRunning }
+      return reply.code(404).send({ error: 'Ticket not found in source list' })
     }
+
+    // Only plain lines move; ✅/❌ run history stays in queue.txt forever.
+    const { content: strippedSource, removed } = removeMovableTicket({ content: sourceContent, filename })
+    if (!removed) return reply.code(404).send({ error: 'Ticket not found in source list' })
+
+    // Remove before append. If the second write fails the ticket is listed
+    // nowhere (its .md file still exists) — recoverable. The other order could
+    // leave it in both lists, which for a demote means the runner still executes
+    // a ticket the user just parked.
+    await writeFile(sourcePath, strippedSource, 'utf-8')
+
+    let destContent = ''
+    try {
+      destContent = await readFile(destPath, 'utf-8')
+    } catch { /* destination list doesn't exist yet — create it */ }
+    await writeFile(destPath, appendTicket({ content: destContent, filename }), 'utf-8')
+
+    return { ok: true }
   })
 
   // Get ticket run status (phase + steps)
@@ -425,22 +541,12 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
       const oldPath = join(ticketsDir, filename)
       try { await unlink(oldPath) } catch { /* already gone */ }
 
-      // Update queue.txt — replace old filename with new one
-      const queuePath = join(ticketsDir, 'queue.txt')
-      try {
-        const queueContent = await readFile(queuePath, 'utf-8')
-        const updatedQueue = queueContent
-          .split('\n')
-          .map((line) => {
-            const trimmed = line.replace(/^✅\s*/, '').trim()
-            if (trimmed === filename) {
-              return line.replace(filename, newFilename)
-            }
-            return line
-          })
-          .join('\n')
-        await writeFile(queuePath, updatedQueue, 'utf-8')
-      } catch { /* no queue.txt */ }
+      // Re-point whichever list holds the ticket. It lives in exactly one of
+      // them, but the editor opens rows from both, so rewrite both.
+      await rewriteTicketLists({
+        ticketsDir,
+        rewrite: (content) => renameTicket({ content, filename, newFilename }),
+      })
     }
 
     return { ok: true }
@@ -459,19 +565,10 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const ticketPath = join(ticketsDir, filename)
     try { await unlink(ticketPath) } catch { /* already gone */ }
 
-    // Remove from queue.txt
-    const queuePath = join(ticketsDir, 'queue.txt')
-    try {
-      const queueContent = await readFile(queuePath, 'utf-8')
-      const updatedQueue = queueContent
-        .split('\n')
-        .filter((line) => {
-          const trimmed = line.replace(/^✅\s*/, '').trim()
-          return trimmed !== filename
-        })
-        .join('\n')
-      await writeFile(queuePath, updatedQueue, 'utf-8')
-    } catch { /* no queue.txt */ }
+    await rewriteTicketLists({
+      ticketsDir,
+      rewrite: (content) => removeTicket({ content, filename }),
+    })
 
     return { ok: true }
   })

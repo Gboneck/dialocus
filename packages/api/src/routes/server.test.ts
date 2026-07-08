@@ -1,6 +1,8 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { connectDb, closeDb, getDb } from '../db.js'
@@ -8,7 +10,7 @@ import { writeSecretsStore } from '../secrets-store.js'
 import { SecretsLockedError } from '../secrets-crypto.js'
 import type { GlobalConfig } from '@dialocus/shared'
 import { EFFORT_LEVELS } from '@dialocus/shared'
-import { ticketIdFromFilename, resolveLaunchEnv, resolveTicketRunEnv, parseTicketEffort } from './server.js'
+import { ticketIdFromFilename, resolveLaunchEnv, resolveTicketRunEnv, parseTicketEffort, readTicketListRows } from './server.js'
 
 // The id must match scripts/run-tickets.sh ticket_id_from_filename(): `T-NNN`
 // when present, else the basename without `.md`. The caller strips ✅/❌ first.
@@ -164,4 +166,63 @@ test('resolveLaunchEnv: locked store falls back to process.env without throwing'
 
   assert.equal(env.LOCKED_SENTINEL, 'still-here')
   assert.equal(env.DIALOCUS_SECRETS_KEY, process.env.DIALOCUS_SECRETS_KEY)
+})
+
+// --- readTicketListRows: the shared row reader behind queue + backlog (T-104) ---
+
+test('readTicketListRows: a missing list file is an empty list, not an error', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ticket-list-'))
+  const rows = await readTicketListRows({
+    listPath: join(dir, 'backlog.txt'),
+    ticketsDir: dir,
+    runStatusDir: null,
+  })
+  assert.deepEqual(rows, [])
+})
+
+test('readTicketListRows: skips comments and blanks, badges the Effort: marker', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ticket-list-'))
+  await writeFile(join(dir, 'queue.txt'), '# header\n\n✅ T-001-done.md\nT-002-pending.md\n')
+  await writeFile(join(dir, 'T-002-pending.md'), 'Effort: high\n')
+
+  const rows = await readTicketListRows({ listPath: join(dir, 'queue.txt'), ticketsDir: dir, runStatusDir: dir })
+
+  assert.deepEqual(rows.map((r) => r.ticketId), ['T-001', 'T-002'])
+  assert.equal(rows[0].completed, true)
+  assert.equal(rows[0].pending, false)
+  assert.equal(rows[1].completed, false)
+  assert.equal(rows[1].pending, true)
+  assert.equal(rows[1].effort, 'high')
+  assert.equal(rows[0].effort, null) // ticket file absent → no override, not a failed row
+})
+
+// A demoted ticket keeps its <id>-status.json in logs/. The backlog is read with
+// runStatusDir: null precisely so that stale file can't make a parked ticket
+// render as Coding/Done in the UI.
+test('readTicketListRows: backlog rows carry no run history even with a stale status file', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ticket-list-'))
+  await writeFile(join(dir, 'backlog.txt'), '✅ T-003-parked.md\n')
+  await writeFile(join(dir, 'T-003-status.json'), JSON.stringify({ phase: 'coding', iteration: 2 }))
+
+  const rows = await readTicketListRows({ listPath: join(dir, 'backlog.txt'), ticketsDir: dir, runStatusDir: null })
+
+  assert.equal(rows[0].runStatus, null)
+  assert.equal(rows[0].completed, false)
+
+  // Same line read as a queue row does surface the run status.
+  const asQueue = await readTicketListRows({ listPath: join(dir, 'backlog.txt'), ticketsDir: dir, runStatusDir: dir })
+  assert.deepEqual(asQueue[0].runStatus, { phase: 'coding', iteration: 2 })
+  assert.equal(asQueue[0].completed, true)
+})
+
+// Run Next must not light up for a queue whose only unfinished line is ❌:
+// next_ticket() skips it, so the runner would immediately report an empty queue.
+test('readTicketListRows: a ❌ row is neither completed nor pending', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'ticket-list-'))
+  await writeFile(join(dir, 'queue.txt'), '❌ T-004-failed.md\n')
+
+  const [row] = await readTicketListRows({ listPath: join(dir, 'queue.txt'), ticketsDir: dir, runStatusDir: dir })
+
+  assert.equal(row.completed, false)
+  assert.equal(row.pending, false)
 })

@@ -20,7 +20,9 @@ You are a thinking partner. You read code to understand context. You do NOT writ
 When work is identified:
 - Write a clear ticket spec to docs/tickets/
 - Add the filename to docs/tickets/queue.txt
-- The ticket will be executed by a coding agent separately`
+- The ticket will be executed by a coding agent separately
+
+There are two ticket lists. The runner only ever executes docs/tickets/queue.txt. A ticket that should be specced but deliberately not scheduled — risky work, someday-maybes, anything awaiting a decision — goes in docs/tickets/backlog.txt instead, and runs only once a human promotes it into the queue.`
 
 const DEV_FLOW_REMINDER = `[Remember: ALWAYS conduct a dialogue with the user before writing a ticket. The only time to skip dialogue is if explicitly instructed by the user. You spec, you don't implement. Save tickets to docs/tickets/. Never edit a ticket marked ✅ done — new work = new ticket.]`
 
@@ -76,6 +78,8 @@ export function buildClaudeArgs({ message, mode, model, effort, sessionId, prior
 Before speccing any work, read STANDARDS.md in full. Before speccing any UI work, also read FRONTEND.md in full. Do not write a ticket without having done this.
 
 Tickets marked ✅ in docs/tickets/queue.txt, or already implemented/committed, are DONE and immutable — never edit a completed ticket. Before creating or editing any ticket, check its ✅ status in queue.txt. New work on a shipped feature means a NEW ticket, never an edit to the old one.
+
+List a new ticket in docs/tickets/queue.txt when it should run next, or in docs/tickets/backlog.txt when it should stay parked until a human promotes it. If the user says a ticket is risky, speculative, or not ready to execute, put it in the backlog and say so.
 
 When writing tickets, use docs/tickets/TEMPLATE.md as the base. The ## Doc Changes and ## Changes sections in the template are mandatory — the executing agent must fill in ## Changes before closing the ticket.`
     : 'You are in Product Design mode. Focus on product strategy, UX decisions, and analysis. Read code only when needed for context.'

@@ -502,6 +502,33 @@ the meta-hazard: the runner greps the ticket file being run, so any *documentati
 of the marker (TEMPLATE.md, a ticket describing this feature) must keep example
 lines indented or inline-coded, never at column 0.
 
+**Queue vs backlog (T-104).** `docs/tickets/backlog.txt` is a second list in the same
+format. `next_ticket()` reads `$QUEUE_FILE` only, so backlog tickets are structurally
+unreachable by the runner — **the runner was deliberately left unmodified, and that is
+the entire safety property.** Do not add a backlog read to `run-tickets.sh`; a future
+"just let Run All fall through to the backlog" change silently defeats the feature (and
+would force a re-sync of the script into every managed project). All pure line rewriting
+for both lists lives in `packages/api/src/routes/ticket-lists.ts` —
+`removeMovableTicket` / `appendTicket` (the two halves of a move) and `renameTicket` /
+`removeTicket` (applied to *both* lists by `rewriteTicketLists` in `server.ts`, since a
+ticket lives in exactly one of them but the editor modal opens rows from either).
+
+Three sharp edges around the row shape returned by `GET /tickets/queue`:
+
+1. **`pending` is not `!completed`.** `completed` means the line starts with `✅`.
+   `pending` (`isPlainTicketLine`) means it carries *no* marker — the exact predicate
+   `next_ticket()` uses. A `❌` line is **neither**. Deriving "can this run / can this
+   move" from `!completed` re-enables Run Next on an exhausted queue and offers a
+   Backlog button the server 404s. Use `pending` for both.
+2. **Backlog rows are read with `runStatusDir: null`.** A demoted ticket keeps its
+   `logs/<id>-status.json`, so reading run status for backlog rows would render a parked
+   ticket as "Coding (2)". The same guard forces `completed: false` there.
+3. **The move endpoint writes the source first, then the destination.** If the second
+   write fails the ticket is listed in neither file (its `.md` survives) — recoverable.
+   The other order can leave it in *both*, which for a demote means the runner still
+   executes the ticket the user just parked. It also 409s while `logs/.running` exists,
+   because `mark_complete`/`mark_failed` rewrite `queue.txt` from under it.
+
 At each phase transition, `run_ticket` writes `$LOG_DIR/<ticket_id>-status.json`:
 ```json
 {

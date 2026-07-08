@@ -66,4 +66,12 @@ If nothing needed updating, say why. (This ticket adds a workflow convention —
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Created:** `docs/tickets/backlog.txt` (header comment only — no occupant yet; the long-lived-Claude-process refactor has no ticket file written), `packages/api/src/routes/ticket-lists.ts` (pure line rewriting), `packages/api/src/routes/ticket-lists.test.ts` (16 tests).
+
+**Modified:** `packages/api/src/routes/server.ts` — `GET /tickets/queue` now returns `{tickets, backlog, isRunning}` via a shared `readTicketListRows()`; new `POST /tickets/move`; rename + delete handlers rewrite both lists via `rewriteTicketLists()`. `packages/app/src/api.ts` — `TicketRow` type + `ticketMove()`. `packages/app/src/components/project-settings.tsx` — Backlog section, Promote / Backlog row actions, `hasPending` now derives from `pending`. `packages/api/src/claude-runner.ts` — backlog convention in `DEV_FLOW_PREAMBLE` + the tech-lead mode prompt. `packages/api/src/routes/server.test.ts` — 4 tests for `readTicketListRows`.
+
+**`scripts/run-tickets.sh` intentionally untouched** — the runner never reading `backlog.txt` is the entire safety property, and leaving it unchanged means no re-sync into managed projects.
+
+**Docs:** PRODUCT.md (two-list clause in What's Built), PRODUCT_ZOOMED.md (new `## Ticket Queue vs Backlog (T-104)` with the completed/pending/movable table), ENGINEERING.md (new subsystem bullet — this adds an endpoint, a module, and a load-bearing invariant), ENGINEERING_ZOOMED.md (three sharp edges: `pending` ≠ `!completed`, backlog rows read with `runStatusDir: null`, source-write-before-destination ordering).
+
+**One deliberate deviation from the spec.** The ticket asks for a "Backlog" action on each *incomplete* queue row. It's implemented on each *pending* row instead: `completed` only tracks `✅`, so `!completed` is also true for a `❌` failed line — which the server refuses to move (404) and the runner refuses to run. I added `pending: boolean` (a plain, unmarked line) to the row shape, mirroring `next_ticket()`'s predicate exactly, and used it for both the Backlog button and `hasPending`. That also fixes a pre-existing bug: Run Next / Run All were enabled when the only unfinished rows were `❌`, so the runner would spawn and immediately die with "No remaining tickets in queue".

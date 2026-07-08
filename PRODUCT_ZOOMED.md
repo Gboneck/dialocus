@@ -339,6 +339,33 @@ The lockfile is created by the **API** before spawning the script (not by the sc
 
 ---
 
+## Ticket Queue vs Backlog (T-104)
+
+A project has **two** ticket lists, both plain text, one ticket filename per line, `#` comments allowed. The `.md` files themselves all live in `docs/tickets/` regardless of which list names them.
+
+- **`docs/tickets/queue.txt`** — the work the runner will do. Run Next takes the first plain line; Run All walks them in order.
+- **`docs/tickets/backlog.txt`** — tickets deliberately parked: risky work, someday-maybes, anything awaiting a decision. Written down, specced, and **never executed**.
+
+The safety property is structural, not a flag: `next_ticket()` in `run-tickets.sh` reads `queue.txt` and nothing else, so a backlog ticket is *unreachable* by Run Next / Run All. Nothing teaches the runner about `backlog.txt`. A ticket becomes runnable only by being **promoted**.
+
+**Promote** moves a line from `backlog.txt` to the **end** of `queue.txt` (so it runs after everything already pending). **Demote** ("Backlog" on a queue row) moves it the other way. Both are the same `POST /api/projects/:id/tickets/move` with `to: 'queue' | 'backlog'`.
+
+**Only plain, unmarked lines move.** A line prefixed `✅` (done) or `❌` (failed) is run history written by the runner; it stays in `queue.txt` forever and a move of it is refused (404). This is why a queue row has three states, and why `pending` is *not* `!completed`:
+
+| line | `completed` | `pending` | runner runs it? | movable? |
+|---|---|---|---|---|
+| `T-042-foo.md` | false | **true** | yes | yes |
+| `✅ T-042-foo.md` | true | false | no | no |
+| `❌ T-042-foo.md` | **false** | **false** | no | no |
+
+A ❌ line is neither completed nor pending. Treating it as pending (the natural `!completed` reading) would both light up Run Next on a queue the runner considers exhausted and offer a Backlog button the server rejects.
+
+Moves are refused with **409** while a run holds `logs/.running`: the runner rewrites `queue.txt` itself in `mark_complete`/`mark_failed`, and a concurrent move would race it and could clobber a `✅`. The UI mirrors this by disabling both actions while `isRunning`.
+
+Renaming or deleting a ticket updates whichever list holds it (both are rewritten), so a backlog ticket renamed in the editor modal stays in the Backlog under its new name. The tech-lead agent knows the convention: a ticket it judges risky or not-ready is written to `backlog.txt` instead of `queue.txt`.
+
+---
+
 ## Project Bootstrap State Machine
 
 A bootstrap run (`bootstrap_runs`, one per project being created) is the backbone for turning a project name into a deploy-ready project. The **New project wizard** (T-060) is its UI — a four-step modal (Login → Review → Secrets → Build) opened from the sidebar. The wizard draft auto-persists (so a premature close doesn't lose progress), and because the run itself is persisted server-side, reopening the wizard for a project mid-run jumps straight to the live progress view. The required CLI login gate (`gcloud`/`firebase`/`gh`) blocks **Next** until authed; `atlas` not-authed is allowed with a warning. When a CLI holds more than one host login (or atlas more than one profile), its row shows an **account dropdown** choosing which identity the project provisions as (T-098, on the T-097 backend): gcloud defaults to the active account, firebase follows the gcloud pick while untouched (same Google identity is the common case — a hand-picked firebase account never follows), gh defaults to the active login, atlas to the default profile; with one login per CLI the wizard looks exactly as before. The picks ride the run's params, so resume/teardown replay under the same identities, and the Review step lists them read-only ("Created as") for confirmation. `gh` must additionally hold the `repo` + `workflow` token scopes (the run pushes a GitHub Actions workflow file) — evaluated against the **selected** gh login, not the active one; a selected login missing a scope keeps **Next** blocked and shows the exact fix (`gh auth refresh -h github.com -s workflow`, prefixed with `gh auth switch --user <login> && ` when the selected login isn't the active one, because refresh only acts on the active login), then Re-check. Once started, the Build step polls the run (fast while a step is `running`, idle otherwise) and exposes **Abort** (running only), **Resume** (paused/aborted/failed), per-step **Tear down** (only steps that recorded a `createdResource`, behind a destructive confirm), and **Open project** on completion. Secret values are never persisted in the draft and never echoed back.

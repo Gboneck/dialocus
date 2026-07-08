@@ -1,0 +1,8 @@
+# Ticket backlog — parked tickets, one filename per line
+#
+# Tickets here are written down but deliberately NOT scheduled: risky work,
+# someday-maybes, things awaiting a decision. The ticket runner never reads this
+# file, so nothing listed here can be executed by Run Next / Run All.
+#
+# To run a ticket, promote it: move its line to the end of queue.txt (use the
+# Promote button in the Tickets tab, or move the line by hand).

@@ -127,6 +127,18 @@ export function ProjectSettings() {
     },
   })
 
+  // Promote (backlog → queue) and demote (queue → backlog). Disabled while a run
+  // holds the lockfile, mirroring the server's 409 (T-104).
+  const ticketMoveMutation = useMutation({
+    mutationFn: (move: { filename: string; to: 'queue' | 'backlog' }) =>
+      projectsApi.ticketMove(params.projectId, move),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['ticketQueue', params.projectId] })
+    },
+  })
+  const movingFilename = ticketMoveMutation.isPending ? ticketMoveMutation.variables.filename : null
+  const isRunning = ticketQueue?.isRunning ?? false
+
   const { data: runStatus } = useQuery({
     queryKey: ['ticketRunStatus', params.projectId, progressTicketId],
     queryFn: () => projectsApi.ticketRunStatus(params.projectId, progressTicketId!),
@@ -486,8 +498,11 @@ export function ProjectSettings() {
             <div className="space-y-2">
               <div className="flex items-center gap-3">
                 {(() => {
-                  const isRunning = ticketQueue?.isRunning ?? false
-                  const hasPending = ticketQueue?.tickets.some((t) => !t.completed) ?? false
+                  // Only queue tickets are runnable — a non-empty backlog must never
+                  // enable the Run buttons, since the runner can't see it (T-104).
+                  // `pending`, not `!completed`: run-tickets.sh next_ticket() skips ❌
+                  // lines too, so a queue of only ✅/❌ rows has nothing left to run.
+                  const hasPending = ticketQueue?.tickets.some((t) => t.pending) ?? false
                   return (
                     <>
                       <button
@@ -607,6 +622,22 @@ export function ProjectSettings() {
                                   </svg>
                                 </button>
                               )}
+                              {/* ✅ and ❌ rows are immutable run history — only a
+                                  plain, pending line can be parked. Mirrors the
+                                  server, which 404s a move of a marked line. */}
+                              {ticket.pending && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    ticketMoveMutation.mutate({ filename: ticket.filename, to: 'backlog' })
+                                  }}
+                                  disabled={isRunning || ticketMoveMutation.isPending}
+                                  className="px-2 py-1 text-xs text-gray-400 rounded hover:text-gray-200 hover:bg-gray-700/50 disabled:opacity-50 transition-colors"
+                                  title="Move to backlog — the runner will skip it"
+                                >
+                                  {movingFilename === ticket.filename ? 'Moving...' : 'Backlog'}
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -616,6 +647,57 @@ export function ProjectSettings() {
                 </table>
               ) : (
                 <p className="text-sm text-gray-500">No tickets in queue</p>
+              )}
+            </div>
+
+            {/* Backlog — parked tickets. Never executed by Run Next / Run All;
+                a ticket runs only once promoted into the queue above (T-104). */}
+            <div>
+              <label className="block text-sm font-medium text-gray-300 mb-2">Backlog</label>
+              {ticketQueue && ticketQueue.backlog.length > 0 ? (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-gray-400 border-b border-gray-700">
+                      <th className="py-1.5 pr-3 font-medium">ID</th>
+                      <th className="py-1.5 pr-3 font-medium">Title</th>
+                      <th className="py-1.5 font-medium"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ticketQueue.backlog.map((ticket) => (
+                      <tr
+                        key={ticket.ticketId}
+                        className="border-b border-gray-700/50 cursor-pointer hover:bg-gray-700/30"
+                        onClick={() => setEditingTicketFilename(ticket.filename)}
+                      >
+                        <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketId}</td>
+                        <td className="py-1.5 pr-3 text-gray-300">
+                          {ticket.title}
+                          {ticket.effort && (
+                            <span className="ml-2 text-xs text-gray-500" title="Per-ticket effort override (Effort: marker in the ticket file)">
+                              {ticket.effort}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-1.5">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              ticketMoveMutation.mutate({ filename: ticket.filename, to: 'queue' })
+                            }}
+                            disabled={isRunning || ticketMoveMutation.isPending}
+                            className="px-2 py-1 text-xs border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
+                            title="Move to the end of the ticket queue"
+                          >
+                            {movingFilename === ticket.filename ? 'Moving...' : 'Promote'}
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p className="text-sm text-gray-500">No parked tickets</p>
               )}
             </div>
 
