@@ -359,12 +359,15 @@ export const chatApi = {
   },
 }
 
-// Model picker — the dialog fetches this when it opens (never on page load). The
-// list is Claude's live answer; `source: 'fallback'` means the probe failed and
-// the static defaults were returned. Never errors — worst case it's the fallback.
-export type ModelsResponse = { models: string[]; source: 'probe' | 'fallback' }
+// Model picker — the dialog fetches this when it opens (never on page load). The list
+// is Claude's answer, cached in server memory after the first probe: `source: 'probe'`
+// is a live answer, `'cache'` was remembered from an earlier probe, `'fallback'` means
+// the probe failed with nothing cached and the static defaults were returned. Never
+// errors — worst case it's the fallback. `refresh` re-probes, bypassing that cache.
+export type ModelsResponse = { models: string[]; source: 'probe' | 'cache' | 'fallback' }
 export const modelsApi = {
-  list: () => fetchJSON<ModelsResponse>(`${BASE}/models`),
+  list: ({ refresh }: { refresh?: boolean } = {}) =>
+    fetchJSON<ModelsResponse>(`${BASE}/models${refresh ? '?refresh=1' : ''}`),
 }
 
 // Global Config

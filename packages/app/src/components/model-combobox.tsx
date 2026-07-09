@@ -1,15 +1,15 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, Loader2 } from 'lucide-react'
-import { modelsApi } from '../api.js'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ChevronDown, Loader2, RefreshCw } from 'lucide-react'
+import { modelsApi, type ModelsResponse } from '../api.js'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog.js'
 
 // Picker for a `claude --model` value, used everywhere the model is chosen. The
 // field is ALWAYS an editable plain-text input — typing or pasting any id (e.g. a
 // fresh one copied from a changelog) is the source of truth, passed straight to
-// --model. The trailing chevron opens a dialog listing models fetched live by
-// asking Claude — and only when the dialog opens (no fetch on load, no cache). If
-// that probe fails the dialog shows a static fallback so a pick is always possible.
+// --model. The trailing chevron opens a dialog listing models the server got by
+// asking Claude, fetched only when the dialog opens. If that probe fails with
+// nothing cached, the dialog shows a static fallback so a pick is always possible.
 export function ModelCombobox({ value, onChange, placeholder, disabled, className }: {
   value: string
   onChange: (value: string) => void
@@ -18,19 +18,36 @@ export function ModelCombobox({ value, onChange, placeholder, disabled, classNam
   className?: string
 }) {
   const [open, setOpen] = useState(false)
+  const queryClient = useQueryClient()
 
-  // Fetch only while the dialog is open, and re-ask on every open — nothing is
-  // cached (staleTime: 0, refetchOnMount: 'always'), matching "don't keep options
-  // cached". No request fires until the chevron is tapped.
+  // Fetch only while the dialog is open, and re-ask on every open. That re-ask is
+  // cheap because the server caches the probe for its lifetime (T-105) — it costs a
+  // round-trip, and it keeps a long-lived tab converged with one that just refreshed.
+  // No request fires until the chevron is tapped.
   const { data, isLoading, isError } = useQuery({
     queryKey: ['models'],
-    queryFn: modelsApi.list,
+    queryFn: () => modelsApi.list(),
     enabled: open,
     staleTime: 0,
     refetchOnMount: 'always',
   })
 
+  // The escape hatch for a model that shipped mid-session: re-probe, bypassing the
+  // server's cache. Its result becomes the query's data, so ['models'] stays the one
+  // source. A refresh that comes back `cache` means the probe failed and the server
+  // kept serving the last list it knew — worth saying, since the list looks unchanged.
+  const refresh = useMutation({
+    mutationFn: () => modelsApi.list({ refresh: true }),
+    onSuccess: (result: ModelsResponse) => queryClient.setQueryData(['models'], result),
+  })
+
+  const showDialog = (next: boolean) => {
+    setOpen(next)
+    if (!next) refresh.reset() // a stale "couldn't refresh" note shouldn't greet the next open
+  }
+
   const isFallback = isError || data?.source === 'fallback'
+  const refreshFellBackToCache = refresh.data?.source === 'cache'
   const models = data?.models ?? []
 
   const pick = (model: string) => {
@@ -61,7 +78,7 @@ export function ModelCombobox({ value, onChange, placeholder, disabled, classNam
         <ChevronDown size={16} />
       </button>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={showDialog}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Choose a model</DialogTitle>
@@ -79,6 +96,11 @@ export function ModelCombobox({ value, onChange, placeholder, disabled, classNam
                   Couldn't reach the live model list — showing defaults.
                 </p>
               )}
+              {refreshFellBackToCache && (
+                <p className="mb-2 text-xs text-gray-500">
+                  Couldn't refresh — showing the last fetched list.
+                </p>
+              )}
               <div className="flex flex-col max-h-80 overflow-y-auto">
                 {models.map((model) => (
                   <button
@@ -93,6 +115,17 @@ export function ModelCombobox({ value, onChange, placeholder, disabled, classNam
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                onClick={() => refresh.mutate()}
+                disabled={refresh.isPending}
+                className="mt-4 self-start flex items-center gap-2 min-h-[40px] px-3 py-2 text-xs text-gray-400 rounded-md hover:text-white hover:bg-gray-700 focus:outline-none focus:text-white disabled:opacity-50 disabled:hover:bg-transparent"
+              >
+                {refresh.isPending
+                  ? <Loader2 size={14} className="animate-spin" />
+                  : <RefreshCw size={14} />}
+                {refresh.isPending ? 'Asking Claude…' : 'Refresh'}
+              </button>
             </div>
           )}
         </DialogContent>

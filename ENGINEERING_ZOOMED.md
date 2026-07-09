@@ -243,17 +243,46 @@ here ~30s). Parsing is factored into the exported, subprocess-free
 `generateProposals`), `JSON.parse`, validate with `z.array(z.string().min(1)).min(1)`,
 dedupe preserving order; it **throws** on a missing/malformed/empty/non-string array.
 `GET /api/models` (`routes/models.ts`, registered in `index.ts`) owns the fallback so
-the UI never errors: on success `{ models, source: 'probe' }`; on any probe throw it
-logs and returns `{ models: [...MODEL_SUGGESTIONS], source: 'fallback' }`. The route
-takes an injectable `probe` seam (defaulting to the real function) so both paths are
-unit-testable without a live spawn, and resolves `cwd` from the same `dialocusRoot()`
-that `routes/server.ts` uses (now exported). There is deliberately **no cache** — no
-catalog collection, TTL, or singleton; each dialog-open pays one cheap probe. The
-frontend `ModelCombobox` fetches with react-query `useQuery({ queryKey: ['models'],
-queryFn: modelsApi.list, enabled: open, staleTime: 0, refetchOnMount: 'always' })`, so
-no request fires until the chevron opens the dialog and every open re-asks (nothing
-reused from a prior open). Picking a row calls `onChange` and closes; the field stays
-the free-text source of truth for custom/pasted ids.
+the UI never errors. The route takes an injectable `probe` seam (defaulting to the real
+function) so every path is unit-testable without a live spawn, and resolves `cwd` from
+the same `dialocusRoot()` that `routes/server.ts` uses (now exported).
+
+**Model-probe cache (T-105) — this reverses T-093's explicit no-cache decision.** The
+old design made every dialog-open pay a seconds-long probe; the route now remembers the
+**last successful probe** for the life of the process. Still no catalog collection, no
+TTL, no singleton — just a `let cachedModels: string[] | null` held in the
+`registerModelRoutes` **closure**, not at module scope, so test instances (and the
+injected `probe` seam) stay isolated from each other. A dev-server restart clears it,
+which is fine: the list changes rarely. The querystring is Zod-parsed
+(`{ refresh?: string }`); `refresh` present bypasses the cache. Semantics, exactly:
+
+- cache hit and no `refresh` → return it as `source: 'cache'`, no spawn.
+- miss, or `?refresh=1` → probe. Success **writes the cache** → `source: 'probe'`.
+- probe throw → log, and **never write or clear** the cache. Cached list present (only
+  reachable via `refresh`, since a non-refresh hit returned early) → serve it as
+  `source: 'cache'`. Otherwise → `{ models: [...MODEL_SUGGESTIONS], source: 'fallback' }`.
+
+Two consequences worth holding onto: `source` is a **three-value enum** (`'probe'` means
+a live answer *this request*, and is the only thing that populates the cache), and a
+**transient failure never sticks until restart** — because failure leaves the cache empty,
+the next non-refresh request re-probes rather than serving `fallback` forever.
+`probeAvailableModels` itself is unchanged and stays cache-free; the cache lives entirely
+in the route.
+
+The frontend `ModelCombobox` fetches with react-query `useQuery({ queryKey: ['models'],
+queryFn: () => modelsApi.list(), enabled: open, staleTime: 0, refetchOnMount: 'always' })`,
+so no request fires until the chevron opens the dialog. `staleTime: 0` is now kept for a
+*different* reason than T-093's: the per-open re-ask is a cheap cache hit on the server,
+and it keeps a long-lived tab converged with one that just hit Refresh. That **Refresh**
+button is a `useMutation(() => modelsApi.list({ refresh: true }))` whose `onSuccess` does
+`setQueryData(['models'], result)` — `['models']` stays the single source, so the list
+updates in place with no refetch. It's a ghost button (the rows are the main affordance),
+disabled with a spinner while re-probing. If a refresh returns `source: 'cache'` the probe
+failed and the server kept the last known list, which looks like nothing happened — so the
+dialog shows a muted "Couldn't refresh — showing the last fetched list." note, reset when
+the dialog closes so a stale note doesn't greet the next open. The separate
+`source === 'fallback'` note is unchanged. Picking a row calls `onChange` and closes; the
+field stays the free-text source of truth for custom/pasted ids.
 
 **Ticket-execution model (T-091):** the fifth field, `ticketModel`, is the coding
 agent that `scripts/run-tickets.sh` spawns to implement a queued ticket. Because that

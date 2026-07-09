@@ -62,12 +62,23 @@ is passed straight to `--model`. `--model` accepts an alias (`opus`/`sonnet`/`ha
 resolving to the latest of that tier) or a full id (`claude-opus-4-8`, pinning a
 version). Next to the field a dropdown (chevron) opens a **dialog** listing models;
 picking a row fills the field. The list is **fetched only when the dialog opens** —
-`GET /api/models` asks Claude for the current models on demand, with **no caching**
-and no background refresh (each open re-asks). The endpoint returns
-`{ models: string[], source: 'probe' | 'fallback' }`; `source: 'fallback'` means the
-live probe failed (model taken down, offline, malformed output) and the static
+`GET /api/models` asks Claude for the current models on demand, and since **T-105**
+**caches** that answer in server memory for the life of the process (there is still no
+background refresh; the dialog re-asks the *endpoint* on every open, which is a cache
+hit after the first). So the first open of a session waits on the probe and the rest
+are instant. A **Refresh** action in the dialog (`?refresh=1`) re-probes, bypassing the
+cache — the escape hatch for a model that ships mid-session; it shows a busy state and
+updates the list in place. The endpoint returns
+`{ models: string[], source: 'probe' | 'cache' | 'fallback' }`: `'probe'` is a live
+answer, `'cache'` is the remembered one, and `'fallback'` means the probe failed
+(model taken down, offline, malformed output) **with nothing cached**, so the static
 `MODEL_SUGGESTIONS` list was returned instead — the dialog shows a muted
-"showing defaults" note but remains fully selectable. `DEFAULT_MODEL =
+"showing defaults" note but remains fully selectable. A failed probe never discards a
+cached list: a **Refresh** that fails keeps the last known list (`source: 'cache'`, with
+its own muted "Couldn't refresh" note), and because failure also never *writes* the
+cache, a transient outage doesn't persist until restart — the next open re-probes. A
+dev-server restart clears the cache, which is fine: the model list changes rarely.
+`DEFAULT_MODEL =
 claude-opus-4-8` equals the previously-hardcoded value, so behavior is unchanged
 until a setting is edited. An empty string is invalid (`--model ''` would break the
 spawn). Provider switching (a different vendor entirely) is out of scope — this is

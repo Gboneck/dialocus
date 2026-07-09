@@ -597,8 +597,8 @@ export function parseProbedModels(text: string): string[] {
 
 // Ask Claude which models it can access. One-shot, cheap `haiku` probe with NO
 // file tools — it's pure knowledge, so grant nothing. The route owns the fallback:
-// this throws on timeout / spawn error / parse failure / empty array. No cache —
-// every call spawns fresh (see GET /api/models).
+// this throws on timeout / spawn error / parse failure / empty array. Every call here
+// spawns fresh; `GET /api/models` owns the process-lifetime cache in front of it.
 export async function probeAvailableModels({ cwd }: { cwd: string }): Promise<string[]> {
   const prompt = 'what models do you have access to? return text as json list of string. your response should only be valid json'
   const args: string[] = [
