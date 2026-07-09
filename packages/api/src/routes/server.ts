@@ -575,6 +575,15 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     if (!project) return reply.code(404).send({ error: 'Project not found' })
 
     const dir = await resolveProjectDir({ project })
+
+    // Same race as the move endpoint: the runner rewrites queue.txt itself
+    // (mark_complete/mark_failed). A delete mid-run could clobber that rewrite,
+    // or unlink the very ticket file the runner is executing.
+    try {
+      await access(join(dir, 'logs', '.running'))
+      return reply.code(409).send({ error: 'Ticket run in progress' })
+    } catch { /* no lock — safe to unlink and rewrite the lists */ }
+
     const ticketsDir = join(dir, 'docs', 'tickets')
 
     // Delete the ticket file

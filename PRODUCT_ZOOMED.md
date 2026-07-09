@@ -404,9 +404,11 @@ The safety property is structural, not a flag: `next_ticket()` in `run-tickets.s
 
 A ❌ line is neither completed nor pending. Treating it as pending (the natural `!completed` reading) would both light up Run Next on a queue the runner considers exhausted and offer a Backlog button the server rejects.
 
-Moves are refused with **409** while a run holds `logs/.running`: the runner rewrites `queue.txt` itself in `mark_complete`/`mark_failed`, and a concurrent move would race it and could clobber a `✅`. The UI mirrors this by disabling both actions while `isRunning`.
+Moves **and deletes** are refused with **409** while a run holds `logs/.running`: the runner rewrites `queue.txt` itself in `mark_complete`/`mark_failed`, and a concurrent move would race it and could clobber a `✅` — a concurrent delete could do the same, and could additionally unlink the very ticket file the runner is executing (T-108). The UI mirrors this by disabling the row actions, and the editor modal's Delete button, while `isRunning`.
 
 Renaming or deleting a ticket updates whichever list holds it (both are rewritten), so a backlog ticket renamed in the editor modal stays in the Backlog under its new name. The tech-lead agent knows the convention: a ticket it judges risky or not-ready is written to `backlog.txt` instead of `queue.txt`.
+
+**Where a ticket can be deleted from is deliberately asymmetric (T-108).** A *pending queue row* and a *backlog row* each carry a row-level Delete, so parked and not-yet-run tickets are removable in place. A *completed* `✅`/`❌` row carries none: deleting one erases its run-history line along with the file (`removeTicket`'s deliberate semantics — the file is gone, so its history is meaningless), and that destruction should not be one accidental tap away on a history row. Completed tickets are still deletable, but only by opening the ticket in the editor modal and using the Delete button there. Both paths confirm with a `window.confirm` naming the filename.
 
 ### Tickets tab layout (T-106)
 

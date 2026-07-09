@@ -1,16 +1,18 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { readFileSync, existsSync } from 'node:fs'
+import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import Fastify, { type FastifyInstance } from 'fastify'
+import { v4 as uuid } from 'uuid'
 import { connectDb, closeDb, getDb } from '../db.js'
 import { writeSecretsStore } from '../secrets-store.js'
 import { SecretsLockedError } from '../secrets-crypto.js'
 import type { GlobalConfig } from '@dialocus/shared'
 import { EFFORT_LEVELS } from '@dialocus/shared'
-import { ticketIdFromFilename, resolveLaunchEnv, resolveTicketRunEnv, parseTicketEffort, parseTicketModel, readTicketListRows } from './server.js'
+import { ticketIdFromFilename, resolveLaunchEnv, resolveTicketRunEnv, parseTicketEffort, parseTicketModel, readTicketListRows, registerServerRoutes } from './server.js'
 
 // The id must match scripts/run-tickets.sh ticket_id_from_filename(): `T-NNN`
 // when present, else the basename without `.md`. The caller strips ✅/❌ first.
@@ -268,4 +270,116 @@ test('readTicketListRows: a ❌ row is neither completed nor pending', async () 
 
   assert.equal(row.completed, false)
   assert.equal(row.pending, false)
+})
+
+// --- DELETE /api/projects/:id/tickets/:filename (T-108) ---
+//
+// Real Fastify + real Mongo (projects.test.ts pattern), real files on disk. The
+// project directory is reached exactly the way production reaches it —
+// DIALOCUS_PROJECTS_ROOT joined to the record's slug — so the handler's own
+// resolveProjectDir is under test. No runner is spawned: `logs/.running` is the
+// whole contract, so the test writes it by hand.
+// Each test gets a fresh project id, so fixture records simply accumulate in the
+// throwaway `dialocus_test_server` DB. Sweeping them needs a live connection, and
+// neither hook can have one: root `before` hooks are not ordered after the
+// connectDb one above, and the first-registered `after` already called closeDb().
+const FIXTURE_SLUG = 'ticket-delete-fixture'
+
+let ticketApp: FastifyInstance
+before(async () => {
+  ticketApp = Fastify()
+  registerServerRoutes({ app: ticketApp })
+  await ticketApp.ready()
+})
+after(async () => {
+  await ticketApp.close()
+})
+
+const QUEUE_WITH_HISTORY = '# tickets\n✅ T-001-done.md\nT-002-pending.md\n'
+const BACKLOG = 'T-003-parked.md\n'
+
+async function makeTicketProject({ running }: { running: boolean }): Promise<{
+  projectId: string
+  ticketsDir: string
+  logsDir: string
+}> {
+  const projectsRoot = await mkdtemp(join(tmpdir(), 'projects-root-'))
+  process.env.DIALOCUS_PROJECTS_ROOT = projectsRoot
+
+  const projectSlug = FIXTURE_SLUG
+  const projectDir = join(projectsRoot, projectSlug)
+  const ticketsDir = join(projectDir, 'docs', 'tickets')
+  const logsDir = join(projectDir, 'logs')
+  await mkdir(ticketsDir, { recursive: true })
+  await mkdir(logsDir, { recursive: true })
+
+  await writeFile(join(ticketsDir, 'queue.txt'), QUEUE_WITH_HISTORY)
+  await writeFile(join(ticketsDir, 'backlog.txt'), BACKLOG)
+  for (const name of ['T-001-done.md', 'T-002-pending.md', 'T-003-parked.md']) {
+    await writeFile(join(ticketsDir, name), `# ${name}\n`)
+  }
+  if (running) await writeFile(join(logsDir, '.running'), '')
+
+  const projectId = uuid()
+  const now = new Date().toISOString()
+  await getDb().collection('projects').insertOne({
+    id: projectId, name: 'P', slug: projectSlug, createdAt: now, updatedAt: now,
+  })
+  return { projectId, ticketsDir, logsDir }
+}
+
+function deleteTicket({ projectId, filename }: { projectId: string; filename: string }) {
+  return ticketApp.inject({ method: 'DELETE', url: `/api/projects/${projectId}/tickets/${filename}` })
+}
+
+const exists = (path: string): boolean => existsSync(path)
+const read = (path: string): string => readFileSync(path, 'utf-8')
+
+// The runner rewrites queue.txt itself (mark_complete/mark_failed) and is executing
+// one of these very files. A delete mid-run must not touch anything at all.
+test('DELETE ticket: 409 while a run holds the lockfile, and nothing is touched', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: true })
+
+  const res = await deleteTicket({ projectId, filename: 'T-002-pending.md' })
+
+  assert.equal(res.statusCode, 409)
+  assert.equal(res.json().error, 'Ticket run in progress')
+  assert.equal(exists(join(ticketsDir, 'T-002-pending.md')), true, 'ticket file must survive')
+  assert.equal(read(join(ticketsDir, 'queue.txt')), QUEUE_WITH_HISTORY, 'queue.txt byte-identical')
+  assert.equal(read(join(ticketsDir, 'backlog.txt')), BACKLOG, 'backlog.txt byte-identical')
+})
+
+test('DELETE ticket: unlocked pending queue ticket → file unlinked, queue line dropped', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: false })
+
+  const res = await deleteTicket({ projectId, filename: 'T-002-pending.md' })
+
+  assert.equal(res.statusCode, 200)
+  assert.equal(exists(join(ticketsDir, 'T-002-pending.md')), false)
+  assert.equal(read(join(ticketsDir, 'queue.txt')), '# tickets\n✅ T-001-done.md\n')
+  assert.equal(read(join(ticketsDir, 'backlog.txt')), BACKLOG, 'the other list is untouched')
+})
+
+test('DELETE ticket: unlocked backlog ticket → file unlinked, backlog line dropped', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: false })
+
+  const res = await deleteTicket({ projectId, filename: 'T-003-parked.md' })
+
+  assert.equal(res.statusCode, 200)
+  assert.equal(exists(join(ticketsDir, 'T-003-parked.md')), false)
+  assert.equal(read(join(ticketsDir, 'backlog.txt')), '')
+  assert.equal(read(join(ticketsDir, 'queue.txt')), QUEUE_WITH_HISTORY, 'the other list is untouched')
+})
+
+// Reachable only from the editor modal (rows offer no delete on ✅/❌ history),
+// and it still erases the run-history line along with the file — removeTicket's
+// deliberate semantics: "the file is gone, so its history is meaningless".
+test('DELETE ticket: unlocked ✅-marked ticket → file and its history line both gone', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: false })
+
+  const res = await deleteTicket({ projectId, filename: 'T-001-done.md' })
+
+  assert.equal(res.statusCode, 200)
+  assert.equal(exists(join(ticketsDir, 'T-001-done.md')), false)
+  assert.equal(read(join(ticketsDir, 'queue.txt')), '# tickets\nT-002-pending.md\n')
 })

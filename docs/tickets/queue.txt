@@ -103,4 +103,5 @@
 ✅ T-104-backlog-ticket-queue.md
 ✅ T-105-cache-model-probe.md
 ✅ T-106-tickets-tab-toggle-and-collapse.md
-T-107-per-ticket-and-per-project-runner-model.md
+✅ T-107-per-ticket-and-per-project-runner-model.md
+T-108-row-level-ticket-delete.md

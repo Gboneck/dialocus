@@ -164,7 +164,42 @@ export function ProjectSettings() {
     },
   })
   const movingFilename = ticketMoveMutation.isPending ? ticketMoveMutation.variables.filename : null
+
+  // Shared by the editor modal's footer and the row Delete actions, so it takes the
+  // filename as a variable rather than reading `editingTicketFilename` — a row deletes
+  // with no modal open, where that state is null. Closing a closed modal is a no-op.
+  // Guarded server-side by the same run-lock 409 as the move endpoint (T-108).
+  const ticketDeleteMutation = useMutation({
+    mutationFn: (filename: string) => projectsApi.ticketDelete(params.projectId, filename),
+    onSuccess: () => setEditingTicketFilename(null),
+    // Refetch even on failure: a 409 means a run started since this render, so
+    // flipping `isRunning` is what disables the action the user just tried.
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['ticketQueue', params.projectId] })
+    },
+  })
+  const deletingFilename = ticketDeleteMutation.isPending ? ticketDeleteMutation.variables : null
+
   const isRunning = ticketQueue?.isRunning ?? false
+  // A run rewrites both lists, and one in-flight rewrite must not overlap another.
+  const rowActionsDisabled = isRunning || ticketMoveMutation.isPending || ticketDeleteMutation.isPending
+
+  // Offered on pending queue rows and backlog rows only. A completed ✅/❌ row deletes
+  // its run-history line along with the file, so it stays behind the editor modal
+  // rather than sitting one accidental tap away on a history row (T-108).
+  const renderTicketDeleteButton = (filename: string) => (
+    <button
+      onClick={(e) => {
+        e.stopPropagation()
+        if (window.confirm(`Delete ${filename}?`)) ticketDeleteMutation.mutate(filename)
+      }}
+      disabled={rowActionsDisabled}
+      className="px-2 py-1 text-xs text-gray-400 rounded hover:text-red-400 hover:bg-red-400/10 disabled:opacity-50 transition-colors"
+      title={isRunning ? 'Ticket run in progress' : 'Delete this ticket'}
+    >
+      {deletingFilename === filename ? 'Deleting...' : 'Delete'}
+    </button>
+  )
 
   // ✅ rows are immutable run history — they fold away behind an expander. ❌ failed
   // rows stay with the pending/running ones: they're the "needs attention" signal.
@@ -244,17 +279,20 @@ export function ProjectSettings() {
                 plain, pending line can be parked. Mirrors the
                 server, which 404s a move of a marked line. */}
             {ticket.pending && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation()
-                  ticketMoveMutation.mutate({ filename: ticket.filename, to: 'backlog' })
-                }}
-                disabled={isRunning || ticketMoveMutation.isPending}
-                className="px-2 py-1 text-xs text-gray-400 rounded hover:text-gray-200 hover:bg-gray-700/50 disabled:opacity-50 transition-colors"
-                title="Move to backlog — the runner will skip it"
-              >
-                {movingFilename === ticket.filename ? 'Moving...' : 'Backlog'}
-              </button>
+              <>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    ticketMoveMutation.mutate({ filename: ticket.filename, to: 'backlog' })
+                  }}
+                  disabled={rowActionsDisabled}
+                  className="px-2 py-1 text-xs text-gray-400 rounded hover:text-gray-200 hover:bg-gray-700/50 disabled:opacity-50 transition-colors"
+                  title="Move to backlog — the runner will skip it"
+                >
+                  {movingFilename === ticket.filename ? 'Moving...' : 'Backlog'}
+                </button>
+                {renderTicketDeleteButton(ticket.filename)}
+              </>
             )}
           </div>
         </td>
@@ -339,14 +377,6 @@ export function ProjectSettings() {
       content: editorContent,
       filename: editorFilename,
     }),
-    onSuccess: () => {
-      setEditingTicketFilename(null)
-      queryClient.invalidateQueries({ queryKey: ['ticketQueue', params.projectId] })
-    },
-  })
-
-  const ticketDeleteMutation = useMutation({
-    mutationFn: () => projectsApi.ticketDelete(params.projectId, editingTicketFilename!),
     onSuccess: () => {
       setEditingTicketFilename(null)
       queryClient.invalidateQueries({ queryKey: ['ticketQueue', params.projectId] })
@@ -743,17 +773,20 @@ export function ProjectSettings() {
                           <TicketMarkerBadges effort={ticket.effort} model={ticket.model} />
                         </td>
                         <td className="py-1.5">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              ticketMoveMutation.mutate({ filename: ticket.filename, to: 'queue' })
-                            }}
-                            disabled={isRunning || ticketMoveMutation.isPending}
-                            className="px-2 py-1 text-xs border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
-                            title="Move to the end of the ticket queue"
-                          >
-                            {movingFilename === ticket.filename ? 'Moving...' : 'Promote'}
-                          </button>
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                ticketMoveMutation.mutate({ filename: ticket.filename, to: 'queue' })
+                              }}
+                              disabled={rowActionsDisabled}
+                              className="px-2 py-1 text-xs border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
+                              title="Move to the end of the ticket queue"
+                            >
+                              {movingFilename === ticket.filename ? 'Moving...' : 'Promote'}
+                            </button>
+                            {renderTicketDeleteButton(ticket.filename)}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -874,10 +907,11 @@ export function ProjectSettings() {
                     <button
                       onClick={() => {
                         if (window.confirm(`Delete ${editingTicketFilename}?`)) {
-                          ticketDeleteMutation.mutate()
+                          ticketDeleteMutation.mutate(editingTicketFilename)
                         }
                       }}
-                      disabled={ticketDeleteMutation.isPending}
+                      disabled={isRunning || ticketDeleteMutation.isPending}
+                      title={isRunning ? 'Ticket run in progress' : undefined}
                       className="px-3 py-1.5 text-sm text-red-400 border border-red-400/50 rounded hover:bg-red-400/10 disabled:opacity-50 transition-colors"
                     >
                       {ticketDeleteMutation.isPending ? 'Deleting...' : 'Delete'}

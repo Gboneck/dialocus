@@ -586,6 +586,12 @@ Three sharp edges around the row shape returned by `GET /tickets/queue`:
    The other order can leave it in *both*, which for a demote means the runner still
    executes the ticket the user just parked. It also 409s while `logs/.running` exists,
    because `mark_complete`/`mark_failed` rewrite `queue.txt` from under it.
+4. **The delete endpoint carries the same run-lock 409 (T-108).** `DELETE
+   /tickets/:filename` checks `logs/.running` *before* it unlinks or rewrites anything,
+   so a refused delete leaves the file and both lists byte-identical. Without it a delete
+   raced the same `queue.txt` rewrite the move guard protects — and could unlink the
+   ticket file the runner was mid-execution on. Any future handler that rewrites a list
+   file needs this guard; the two are mirror images and should stay that way.
 
 At each phase transition, `run_ticket` writes `$LOG_DIR/<ticket_id>-status.json`:
 ```json
