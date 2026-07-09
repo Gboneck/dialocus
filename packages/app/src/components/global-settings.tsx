@@ -77,7 +77,7 @@ function ModelsSection() {
       label: 'Ticket execution',
       value: ticketModel,
       onChange: setTicketModel,
-      hint: 'The coding agent that implements queued tickets (run-tickets.sh) — usually the model you most want to get right.',
+      hint: 'The coding agent that implements queued tickets (run-tickets.sh) — usually the model you most want to get right. A project or an individual ticket may override it.',
     },
   ]
 

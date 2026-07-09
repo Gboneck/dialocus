@@ -1,11 +1,14 @@
 # T-NNN: Title
 
-<!-- Optional: pin this ticket's runner effort by adding a line reading
+<!-- Optional: pin this ticket's runner effort and/or model by adding lines reading
        Effort: <level>
-     (one of low/medium/high/xhigh/max) at column 0, conventionally directly
-     under the title. Without it, the project / global ticket-effort setting
-     applies. The example above is indented on purpose — the runner greps for
-     the marker at column 0, so an unedited template never matches. -->
+       Model: <model-id>
+     at column 0, conventionally directly under the title. Effort is one of
+     low/medium/high/xhigh/max; model is any single whitespace-free id (e.g.
+     claude-sonnet-5). Without them, the project / global ticket-effort and
+     ticket-model settings apply. The examples above are indented on purpose —
+     the runner greps for each marker at column 0, so an unedited template
+     never matches. -->
 
 ## Goal
 What this ticket accomplishes and why.

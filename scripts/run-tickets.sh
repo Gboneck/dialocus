@@ -9,7 +9,8 @@ TICKETS_DIR="$REPO_ROOT/docs/tickets"
 LOG_DIR="$REPO_ROOT/logs"
 
 # The model every `claude` agent in this script runs under (T-091). The API sets
-# DIALOCUS_TICKET_MODEL from GlobalConfig.ticketModel when it spawns the run; a
+# DIALOCUS_TICKET_MODEL from Project.ticketModel ?? GlobalConfig.ticketModel when it
+# spawns the run; a per-ticket `Model:` marker overrides it (see ticket_model). A
 # direct invocation (script run by hand) falls back to the prior hardcoded model.
 TICKET_MODEL="${DIALOCUS_TICKET_MODEL:-claude-opus-4-8}"
 
@@ -229,6 +230,28 @@ ticket_effort() {
     echo "Warning: invalid Effort marker in $(basename "$ticket_file") — using $TICKET_EFFORT" >&2
   fi
   echo "$TICKET_EFFORT"
+}
+
+ticket_model() {
+  # The model a ticket's agents run under: the id from the first line in the ticket
+  # file exactly matching `Model: <id>` at column 0, else $TICKET_MODEL. Any
+  # whitespace-free token is accepted — model ids can't be enumerated like effort
+  # levels, so a well-formed but nonexistent id fails at spawn instead of here.
+  # Must always emit an id and must NEVER exit non-zero (set -e would abort the run
+  # at the assignment site). Keep the marker pattern identical to parseTicketModel()
+  # in packages/api/src/routes/server.ts.
+  local ticket_file="$1" marker
+  marker="$(grep -m1 -E '^Model: [^[:space:]]+$' "$ticket_file" 2>/dev/null || true)"
+  if [ -n "$marker" ]; then
+    echo "${marker#Model: }"
+    return 0
+  fi
+  # A marker-shaped line that isn't the full shape (e.g. spaces in the value) must
+  # leave a trace rather than silently running on the fallback.
+  if grep -q -E '^Model:' "$ticket_file" 2>/dev/null; then
+    echo "Warning: invalid Model marker in $(basename "$ticket_file") — using $TICKET_MODEL" >&2
+  fi
+  echo "$TICKET_MODEL"
 }
 
 ticket_title_from_filename() {
@@ -487,7 +510,7 @@ will use this to fix the issue.
 QAPROMPT
 )"
 
-  claude --model "$TICKET_MODEL" --effort "$CURRENT_TICKET_EFFORT" --permission-mode bypassPermissions --disallowedTools AskUserQuestion --print \
+  claude --model "$CURRENT_TICKET_MODEL" --effort "$CURRENT_TICKET_EFFORT" --permission-mode bypassPermissions --disallowedTools AskUserQuestion --print \
     "$qa_prompt" > "$qa_output_file" 2>&1
 
   if grep -q '^RESULT: PASS' "$qa_output_file"; then
@@ -560,12 +583,13 @@ run_ticket() {
 
   [ -f "$ticket_file" ] || die "Ticket file not found: $ticket_file"
 
-  # Resolved once per ticket (so --all gives each ticket its own effort).
-  # Script-level, not local: run_qa_agent reads it the same way it reads QA_APP_URL.
+  # Resolved once per ticket (so --all gives each ticket its own model + effort).
+  # Script-level, not local: run_qa_agent reads them the same way it reads QA_APP_URL.
   CURRENT_TICKET_EFFORT="$(ticket_effort "$ticket_file")"
+  CURRENT_TICKET_MODEL="$(ticket_model "$ticket_file")"
 
   echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-  echo "Running: $ticket_id — $ticket_title (effort: $CURRENT_TICKET_EFFORT)"
+  echo "Running: $ticket_id — $ticket_title (model: $CURRENT_TICKET_MODEL, effort: $CURRENT_TICKET_EFFORT)"
   echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
   # Assemble and write prompt
@@ -589,7 +613,7 @@ run_ticket() {
   echo "[$(date '+%H:%M:%S')] Starting $ticket_id (Coding 1)" > "$coding_log"
 
   set +o pipefail
-  cd "$REPO_ROOT" && claude --model "$TICKET_MODEL" --effort "$CURRENT_TICKET_EFFORT" --permission-mode bypassPermissions --disallowedTools AskUserQuestion --output-format stream-json --verbose \
+  cd "$REPO_ROOT" && claude --model "$CURRENT_TICKET_MODEL" --effort "$CURRENT_TICKET_EFFORT" --permission-mode bypassPermissions --disallowedTools AskUserQuestion --output-format stream-json --verbose \
     -p "$(cat "$prompt_file")" 2>>"$coding_log" | \
     tee "$log_file" | \
     node "$FORMATTER" "$coding_log"
@@ -613,7 +637,7 @@ run_ticket() {
 
   if [ "$handoff_before" = "$handoff_after" ]; then
     echo "Handoff not updated — running recovery..."
-    cd "$REPO_ROOT" && claude --model "$TICKET_MODEL" --effort "$CURRENT_TICKET_EFFORT" --permission-mode bypassPermissions --disallowedTools AskUserQuestion --print \
+    cd "$REPO_ROOT" && claude --model "$CURRENT_TICKET_MODEL" --effort "$CURRENT_TICKET_EFFORT" --permission-mode bypassPermissions --disallowedTools AskUserQuestion --print \
       "Read the git diff (run git diff) and write a handoff entry to docs/HANDOFF.md following this format:
 
 ## ${ticket_id}: ${ticket_title}
@@ -690,7 +714,7 @@ Prepend the entry to the top of docs/HANDOFF.md (create it if it doesn't exist).
         local retry_coding_log="$LOG_DIR/${ticket_id}-coding-${next_iter}.log"
         echo "[$(date '+%H:%M:%S')] Starting $ticket_id (Coding ${next_iter})" > "$retry_coding_log"
         set +o pipefail
-        cd "$REPO_ROOT" && claude --model "$TICKET_MODEL" --effort "$CURRENT_TICKET_EFFORT" --permission-mode bypassPermissions --disallowedTools AskUserQuestion \
+        cd "$REPO_ROOT" && claude --model "$CURRENT_TICKET_MODEL" --effort "$CURRENT_TICKET_EFFORT" --permission-mode bypassPermissions --disallowedTools AskUserQuestion \
           --output-format stream-json --verbose \
           -p "$(cat "$retry_prompt_file")" \
           2>>"$retry_coding_log" | tee -a "$log_file" | \

@@ -102,4 +102,5 @@
 ✅ T-103-mobile-enter-newline.md
 ✅ T-104-backlog-ticket-queue.md
 ✅ T-105-cache-model-probe.md
-T-106-tickets-tab-toggle-and-collapse.md
+✅ T-106-tickets-tab-toggle-and-collapse.md
+T-107-per-ticket-and-per-project-runner-model.md

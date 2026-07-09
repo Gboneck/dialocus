@@ -211,7 +211,7 @@ global_config collection (single document)
 ├── frontendMd / backendMd: string
 ├── tools: Array<{ name, description, path }>
 ├── chatModel / summarizeModel / proposalModel / draftTicketModel: string (T-090; per-spawn-task model defaults, each ≥1 char, default DEFAULT_MODEL)
-├── ticketModel: string (T-091; ticket-execution agent model, ≥1 char, default DEFAULT_MODEL)
+├── ticketModel: string (T-091; ticket-execution agent model, ≥1 char, default DEFAULT_MODEL; Project.ticketModel and a per-ticket marker override it — T-107)
 ├── chatEffort: 'low'|'medium'|'high'|'xhigh'|'max' (T-101; chat-spawn effort default, default DEFAULT_EFFORT = 'xhigh')
 ├── ticketEffort: 'low'|'medium'|'high'|'xhigh'|'max' (T-102; ticket-runner effort default, default DEFAULT_EFFORT = 'xhigh')
 ├── updatedAt: ISO datetime
@@ -284,25 +284,50 @@ the dialog closes so a stale note doesn't greet the next open. The separate
 `source === 'fallback'` note is unchanged. Picking a row calls `onChange` and closes; the
 field stays the free-text source of truth for custom/pasted ids.
 
-**Ticket-execution model (T-091):** the fifth field, `ticketModel`, is the coding
-agent that `scripts/run-tickets.sh` spawns to implement a queued ticket. Because that
-runner is a bash script distributed into each managed project at run time (it can't
-import `GlobalConfig`), the value reaches it through the process **environment**, not
-a config read. The ticket-run route in `packages/api/src/routes/server.ts` resolves
-`getConfig()` and spawns the script with `resolveTicketRunEnv({ config, project })`, a
-pure, exported (thus unit-testable) helper that returns the process env plus
-`DIALOCUS_TICKET_MODEL: config.ticketModel` and `DIALOCUS_TICKET_EFFORT` (T-102,
-below). This deliberately keeps the runner's env free of project secrets (the T-077
-blast-radius choice) while adding exactly these two variables — mirroring
-`resolveLaunchEnv` for the dev server.
-The script reads `TICKET_MODEL="${DIALOCUS_TICKET_MODEL:-claude-opus-4-8}"` near the
-top and passes `--model "$TICKET_MODEL"` to all **four** of its `claude` call sites:
-the **coding** agent, the **coding-retry** iteration, the **QA** check, and the
-**handoff-recovery** call. All four share the one configured model (QA/recovery are
-not split onto a separate setting), and the `:-claude-opus-4-8` fallback means a
+**Ticket-execution model (T-091, three-layered by T-107):** the fifth field,
+`ticketModel`, is the coding agent that `scripts/run-tickets.sh` spawns to implement a
+queued ticket. Because that runner is a bash script distributed into each managed
+project at run time (it can't import `GlobalConfig`), the value reaches it through the
+process **environment**, not a config read. The ticket-run route in
+`packages/api/src/routes/server.ts` resolves `getConfig()` and spawns the script with
+`resolveTicketRunEnv({ config, project })`, a pure, exported (thus unit-testable)
+helper that returns the process env plus `DIALOCUS_TICKET_MODEL` and
+`DIALOCUS_TICKET_EFFORT` (T-102, below). This deliberately keeps the runner's env free
+of project secrets (the T-077 blast-radius choice) while adding exactly these two
+variables — mirroring `resolveLaunchEnv` for the dev server.
+
+Since **T-107** the model resolves in the same **three layers** as effort, split the
+same way between API and script:
+
+```
+effective ticket model = ticket marker ?? Project.ticketModel ?? GlobalConfig.ticketModel
+```
+
+`resolveTicketRunEnv` collapses `project.ticketModel ?? config.ticketModel` into
+`DIALOCUS_TICKET_MODEL` at spawn time; the script reads
+`TICKET_MODEL="${DIALOCUS_TICKET_MODEL:-claude-opus-4-8}"` near the top, then
+`ticket_model()` resolves the **per-ticket marker** over it into the script-level
+`CURRENT_TICKET_MODEL` (which `run_qa_agent` also reads, like `CURRENT_TICKET_EFFORT`).
+All **four** `claude` call sites — the **coding** agent, the **coding-retry**
+iteration, the **QA** check, and the **handoff-recovery** call — pass
+`--model "$CURRENT_TICKET_MODEL"`. All four share the one resolved model (QA/recovery
+are not split onto a separate setting), and the `:-claude-opus-4-8` fallback means a
 script invoked directly (outside the app) still runs on the prior hardcoded model.
-`getConfig` backfills `ticketModel` to `DEFAULT_MODEL` for pre-T-091 singletons — no
-migration.
+`$TICKET_MODEL` survives *only* as that env-fed fallback inside `ticket_model()`.
+
+Unlike effort, the model is **free text at every layer** — model ids can't be
+enumerated the way effort levels can, so `Project.ticketModel` is `z.string().min(1)`
+and the marker accepts any whitespace-free token. A well-formed but nonexistent id
+fails at spawn, exactly as it would if typed into the global setting; validating
+against a probed list would make a freshly-shipped model unusable. `ticket_model()`
+must never exit non-zero (`set -e`) and warns on stderr for a marker-shaped line that
+isn't the full shape (e.g. spaces in the value), so a malformed marker leaves a trace
+instead of silently running on the fallback. Its pattern is a **mirror contract** with
+`parseTicketModel()` in `server.ts`, which the queue endpoint uses to report each row's
+`model` (null when absent or unreadable — never a failed row). `getConfig` backfills
+`ticketModel` to `DEFAULT_MODEL` for pre-T-091 singletons — no migration;
+`Project.ticketModel` is simply absent on old records, and `??` treats absent and
+stored-null alike.
 
 **Ticket-runner effort (T-102):** the same four `claude` call sites also always pass
 `--effort`, resolved in three layers: per-ticket marker → `Project.ticketEffort` →
@@ -320,8 +345,9 @@ spawn). `ticket_effort()` must never exit non-zero (`set -e`, same caveat as
 invalid level (a typo must leave a trace). The marker pattern is a **mirror
 contract** with `parseTicketEffort()` in `server.ts`, which the queue endpoint uses
 to report each ticket's `effort` (null when absent or the file is unreadable —
-never a failed row) so the UI can badge the row. Ticket **model** stays global-only
-(no per-project model field — explicitly out of scope in T-102). UI:
+never a failed row) so the UI can badge the row. T-102 scoped the ticket **model**
+out of the project layer; **T-107 reversed that** — model and effort now share the
+same three-layer shape, and the queue row badges both markers. UI:
 "Ticket effort (default)" select in Global Settings → Models; a ghost-text select
 on the Tickets tab next to Run Next / Run All whose "default" option is labeled
 with the live global value (picking it saves `ticketEffort: null`); per-ticket

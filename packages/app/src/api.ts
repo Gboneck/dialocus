@@ -30,7 +30,10 @@ export type TicketRow = {
   // neither completed nor pending, and is immutable run history.
   pending: boolean
   runStatus: { phase: string; iteration: number } | null
+  // Per-ticket `Effort:` / `Model:` markers in the ticket file, if present — each
+  // wins over the project and global setting for this ticket's runs (T-102/T-107).
   effort: Effort | null
+  model: string | null
 }
 
 async function fetchJSON<T>(url: string, options?: RequestInit): Promise<T> {

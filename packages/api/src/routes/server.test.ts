@@ -10,7 +10,7 @@ import { writeSecretsStore } from '../secrets-store.js'
 import { SecretsLockedError } from '../secrets-crypto.js'
 import type { GlobalConfig } from '@dialocus/shared'
 import { EFFORT_LEVELS } from '@dialocus/shared'
-import { ticketIdFromFilename, resolveLaunchEnv, resolveTicketRunEnv, parseTicketEffort, readTicketListRows } from './server.js'
+import { ticketIdFromFilename, resolveLaunchEnv, resolveTicketRunEnv, parseTicketEffort, parseTicketModel, readTicketListRows } from './server.js'
 
 // The id must match scripts/run-tickets.sh ticket_id_from_filename(): `T-NNN`
 // when present, else the basename without `.md`. The caller strips ✅/❌ first.
@@ -35,6 +35,25 @@ test('resolveTicketRunEnv: sets DIALOCUS_TICKET_MODEL from config over the base 
 
   assert.equal(env.DIALOCUS_TICKET_MODEL, 'claude-sonnet-5') // configured model passed through
   assert.equal(env.PATH_SENTINEL, 'from-base') // base env preserved (no project secrets layered)
+})
+
+test('resolveTicketRunEnv: project ticketModel override wins over the global default (T-107)', () => {
+  const config = { ticketModel: 'claude-sonnet-5', ticketEffort: 'xhigh' } as GlobalConfig
+  const env = resolveTicketRunEnv({ config, project: { ticketModel: 'claude-opus-4-8' }, baseEnv: {} })
+
+  assert.equal(env.DIALOCUS_TICKET_MODEL, 'claude-opus-4-8')
+  assert.equal(env.DIALOCUS_TICKET_EFFORT, 'xhigh') // effort still resolved alongside
+})
+
+test('resolveTicketRunEnv: falls back to config.ticketModel when the project has none (T-107)', () => {
+  const config = { ticketModel: 'claude-sonnet-5', ticketEffort: 'medium' } as GlobalConfig
+
+  // Absent and stored-null (the PUT route $sets null to clear) behave identically.
+  const absent = resolveTicketRunEnv({ config, project: {}, baseEnv: {} })
+  assert.equal(absent.DIALOCUS_TICKET_MODEL, 'claude-sonnet-5')
+
+  const nulled = resolveTicketRunEnv({ config, project: { ticketModel: null }, baseEnv: {} })
+  assert.equal(nulled.DIALOCUS_TICKET_MODEL, 'claude-sonnet-5')
 })
 
 test('resolveTicketRunEnv: project ticketEffort override wins over the global default (T-102)', () => {
@@ -80,19 +99,40 @@ test('parseTicketEffort: headings and indented/inline-coded examples do NOT matc
   assert.equal(parseTicketEffort({ content: 'Effort: low and more trailing text\n' }), null) // not the whole line
 })
 
+// parseTicketModel mirrors the marker grep in scripts/run-tickets.sh
+// ticket_model() — only an exact `Model: <single-token>` line at column 0 counts.
+// Any whitespace-free token is a model id; there is no enum to validate against.
+test('parseTicketModel: a single-token marker parses, at the top or mid-file (T-107)', () => {
+  assert.equal(parseTicketModel({ content: '# T-999: x\nModel: claude-sonnet-5\n\n## Goal\n' }), 'claude-sonnet-5')
+  assert.equal(parseTicketModel({ content: '# T-999: x\n\n## Goal\nstuff\nModel: opus\nmore\n' }), 'opus')
+})
+
+test('parseTicketModel: no marker returns null (T-107)', () => {
+  assert.equal(parseTicketModel({ content: '# T-999: x\n\n## Goal\nstuff\n' }), null)
+})
+
+test('parseTicketModel: headings, indented/inline examples and spaced values do NOT match (T-107)', () => {
+  assert.equal(parseTicketModel({ content: '## Model\nopus\n' }), null) // heading
+  assert.equal(parseTicketModel({ content: '    Model: opus\n' }), null) // indented example
+  assert.equal(parseTicketModel({ content: 'use `Model: opus` to pin it\n' }), null) // inline code
+  assert.equal(parseTicketModel({ content: 'Model: claude sonnet 5\n' }), null) // value has spaces
+})
+
 // The runner reads DIALOCUS_TICKET_MODEL into TICKET_MODEL (falling back to the
-// prior hardcoded model for a direct invocation) and uses it at every `claude`
-// call. A grep-style check is enough given it's bash — no bats harness (T-091).
+// prior hardcoded model for a direct invocation), resolves the per-ticket marker
+// over it into CURRENT_TICKET_MODEL, and uses that at every `claude` call. A
+// grep-style check is enough given it's bash — no bats harness (T-091/T-107).
 test('run-tickets.sh wires DIALOCUS_TICKET_MODEL into every claude call', () => {
   // This file: packages/api/src/routes/server.test.ts → repo root is 4 levels up.
   const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..')
   const script = readFileSync(join(root, 'scripts', 'run-tickets.sh'), 'utf-8')
 
   assert.match(script, /TICKET_MODEL="\$\{DIALOCUS_TICKET_MODEL:-claude-opus-4-8\}"/)
-  // Every `claude` call runs on the configured model — none left hardcoded.
+  assert.match(script, /^ticket_model\(\) \{/m) // the per-ticket marker resolver (T-107)
+  // Every `claude` call runs on the resolved model — none left hardcoded.
   const claudeModelFlags = script.match(/claude --model \S+/g) ?? []
   assert.equal(claudeModelFlags.length, 4)
-  assert.ok(claudeModelFlags.every((line) => line.includes('--model "$TICKET_MODEL"')))
+  assert.ok(claudeModelFlags.every((line) => line.includes('--model "$CURRENT_TICKET_MODEL"')))
 })
 
 // Same wiring contract for effort (T-102): the env default line exists (its
@@ -180,10 +220,10 @@ test('readTicketListRows: a missing list file is an empty list, not an error', a
   assert.deepEqual(rows, [])
 })
 
-test('readTicketListRows: skips comments and blanks, badges the Effort: marker', async () => {
+test('readTicketListRows: skips comments and blanks, badges the Effort:/Model: markers', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ticket-list-'))
   await writeFile(join(dir, 'queue.txt'), '# header\n\n✅ T-001-done.md\nT-002-pending.md\n')
-  await writeFile(join(dir, 'T-002-pending.md'), 'Effort: high\n')
+  await writeFile(join(dir, 'T-002-pending.md'), 'Effort: high\nModel: claude-sonnet-5\n')
 
   const rows = await readTicketListRows({ listPath: join(dir, 'queue.txt'), ticketsDir: dir, runStatusDir: dir })
 
@@ -193,7 +233,10 @@ test('readTicketListRows: skips comments and blanks, badges the Effort: marker',
   assert.equal(rows[1].completed, false)
   assert.equal(rows[1].pending, true)
   assert.equal(rows[1].effort, 'high')
-  assert.equal(rows[0].effort, null) // ticket file absent → no override, not a failed row
+  assert.equal(rows[1].model, 'claude-sonnet-5')
+  // Ticket file absent → both overrides null, not a failed row.
+  assert.equal(rows[0].effort, null)
+  assert.equal(rows[0].model, null)
 })
 
 // A demoted ticket keeps its <id>-status.json in logs/. The backlog is read with

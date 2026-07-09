@@ -84,3 +84,48 @@ test('PUT null clears the override; resolution falls back to the global default'
   const env = resolveTicketRunEnv({ config, project: stored!, baseEnv: {} })
   assert.equal(env.DIALOCUS_TICKET_EFFORT, 'high')
 })
+
+// --- PUT /api/projects/:id ticketModel (T-107) ---
+// Free text, unlike effort: any non-empty id is accepted and passed to --model.
+
+test('PUT accepts a ticketModel string and persists it', async () => {
+  const id = await insertProject()
+  const res = await app.inject({
+    method: 'PUT', url: `/api/projects/${id}`,
+    payload: { ticketModel: 'claude-sonnet-5' }, headers: { 'content-type': 'application/json' },
+  })
+  assert.equal(res.statusCode, 200)
+  assert.equal(res.json().ticketModel, 'claude-sonnet-5')
+
+  const stored = await getDb().collection('projects').findOne({ id })
+  assert.equal(stored?.ticketModel, 'claude-sonnet-5')
+})
+
+test('PUT rejects an empty ticketModel and leaves the field unchanged', async () => {
+  const id = await insertProject()
+  await getDb().collection('projects').updateOne({ id }, { $set: { ticketModel: 'claude-opus-4-8' } })
+  const res = await app.inject({
+    method: 'PUT', url: `/api/projects/${id}`,
+    payload: { ticketModel: '' }, headers: { 'content-type': 'application/json' },
+  })
+  assert.notEqual(res.statusCode, 200) // zod min(1) — `--model ''` is not a model
+
+  const stored = await getDb().collection('projects').findOne({ id })
+  assert.equal(stored?.ticketModel, 'claude-opus-4-8') // unchanged
+})
+
+test('PUT null clears the ticketModel override; resolution falls back to the global model', async () => {
+  const id = await insertProject()
+  await getDb().collection('projects').updateOne({ id }, { $set: { ticketModel: 'claude-haiku-4-5' } })
+  const res = await app.inject({
+    method: 'PUT', url: `/api/projects/${id}`,
+    payload: { ticketModel: null }, headers: { 'content-type': 'application/json' },
+  })
+  assert.equal(res.statusCode, 200)
+
+  const stored = await getDb().collection('projects').findOne({ id })
+  assert.equal(stored?.ticketModel, null)
+  const config = { ticketModel: 'claude-sonnet-5', ticketEffort: 'high' } as GlobalConfig
+  const env = resolveTicketRunEnv({ config, project: stored!, baseEnv: {} })
+  assert.equal(env.DIALOCUS_TICKET_MODEL, 'claude-sonnet-5')
+})

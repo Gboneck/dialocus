@@ -10,9 +10,15 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog.js
 // --model. The trailing chevron opens a dialog listing models the server got by
 // asking Claude, fetched only when the dialog opens. If that probe fails with
 // nothing cached, the dialog shows a static fallback so a pick is always possible.
-export function ModelCombobox({ value, onChange, placeholder, disabled, className }: {
+//
+// `onChange` fires per keystroke; `onCommit` fires when the user is *done* choosing
+// — on blur, on Enter, or on picking a row from the dialog. A caller that saves on
+// every change (the Global Settings fields, which have their own Save button) can
+// ignore it; one that persists per edit (TicketModelControl) saves on onCommit.
+export function ModelCombobox({ value, onChange, onCommit, placeholder, disabled, className }: {
   value: string
   onChange: (value: string) => void
+  onCommit?: (value: string) => void
   placeholder?: string
   disabled?: boolean
   className?: string
@@ -52,6 +58,7 @@ export function ModelCombobox({ value, onChange, placeholder, disabled, classNam
 
   const pick = (model: string) => {
     onChange(model)
+    onCommit?.(model)
     setOpen(false)
   }
 
@@ -61,6 +68,10 @@ export function ModelCombobox({ value, onChange, placeholder, disabled, classNam
         type="text"
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={(e) => onCommit?.(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') onCommit?.(e.currentTarget.value)
+        }}
         placeholder={placeholder}
         disabled={disabled}
         className={

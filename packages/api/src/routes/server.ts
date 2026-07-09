@@ -80,29 +80,30 @@ export async function resolveLaunchEnv({
 }
 
 // The environment the ticket runner (`scripts/run-tickets.sh`) is spawned with:
-// the API's own process env plus two variables — `DIALOCUS_TICKET_MODEL` carrying
-// the configured ticket-execution model (T-091), and `DIALOCUS_TICKET_EFFORT`
-// carrying the project's effort override collapsed over the global default
-// (T-102; a per-ticket `Effort:` marker is resolved by the script itself, see
-// parseTicketEffort below). Unlike the dev server above, project secrets are
-// deliberately NOT layered in — the coding/QA agents get a bigger blast radius
-// from runtime secrets, so the runner stays on the API's env. The runner is a
-// distributed bash script that can't import GlobalConfig, so both values have to
-// reach it through the process env rather than a config read. `project` is typed
-// structurally so the route's raw Mongo doc passes without casting the document
-// (the Record intersection defeats TS's weak-type check, like resolveProjectDir).
+// the API's own process env plus two variables — `DIALOCUS_TICKET_MODEL` (T-091)
+// and `DIALOCUS_TICKET_EFFORT` (T-102). Both now carry the project's override
+// collapsed over the global default (model: T-107); a per-ticket `Effort:` /
+// `Model:` marker is resolved by the script itself, per ticket (see
+// parseTicketEffort / parseTicketModel below). Unlike the dev server above,
+// project secrets are deliberately NOT layered in — the coding/QA agents get a
+// bigger blast radius from runtime secrets, so the runner stays on the API's env.
+// The runner is a distributed bash script that can't import GlobalConfig, so both
+// values have to reach it through the process env rather than a config read.
+// `project` is typed structurally so the route's raw Mongo doc passes without
+// casting the document (the Record intersection defeats TS's weak-type check,
+// like resolveProjectDir).
 export function resolveTicketRunEnv({
   config,
   project,
   baseEnv = process.env,
 }: {
   config: GlobalConfig
-  project: { ticketEffort?: Effort | null } & Record<string, unknown>
+  project: { ticketEffort?: Effort | null; ticketModel?: string | null } & Record<string, unknown>
   baseEnv?: NodeJS.ProcessEnv
 }): NodeJS.ProcessEnv {
   return {
     ...baseEnv,
-    DIALOCUS_TICKET_MODEL: config.ticketModel,
+    DIALOCUS_TICKET_MODEL: project.ticketModel ?? config.ticketModel,
     DIALOCUS_TICKET_EFFORT: project.ticketEffort ?? config.ticketEffort,
   }
 }
@@ -114,6 +115,17 @@ export function resolveTicketRunEnv({
 export function parseTicketEffort({ content }: { content: string }): Effort | null {
   const match = content.match(/^Effort: (low|medium|high|xhigh|max)$/m)
   return match ? (match[1] as Effort) : null
+}
+
+// A ticket file's per-ticket model override (T-107): the id from the first line
+// exactly matching `Model: <id>` at column 0, else null. Model ids can't be
+// enumerated like effort levels, so any whitespace-free token is accepted — a
+// well-formed but nonexistent id fails at spawn, exactly as it would if typed
+// into the global setting. The pattern MUST stay identical to the marker grep in
+// ticket_model() in scripts/run-tickets.sh.
+export function parseTicketModel({ content }: { content: string }): string | null {
+  const match = content.match(/^Model: (\S+)$/m)
+  return match ? match[1] : null
 }
 
 // `to` names the destination list: 'queue' promotes a parked ticket into the
@@ -134,6 +146,7 @@ type TicketRow = {
   pending: boolean
   runStatus: { phase: string; iteration: number } | null
   effort: Effort | null
+  model: string | null
 }
 
 // One row per ticket line of a list file (queue.txt or backlog.txt); a missing
@@ -176,17 +189,19 @@ export async function readTicketListRows({
       }
     }
 
-    // Per-ticket effort marker (T-102), so the UI can badge the row. A
-    // missing/unreadable ticket file is a null override, never a failed row.
+    // Per-ticket effort (T-102) and model (T-107) markers, so the UI can badge
+    // the row. A missing/unreadable ticket file leaves both null, never a failed row.
     let effort: Effort | null = null
+    let model: string | null = null
     try {
       const ticketContent = await readFile(join(ticketsDir, filename), 'utf-8')
       effort = parseTicketEffort({ content: ticketContent })
+      model = parseTicketModel({ content: ticketContent })
     } catch {
       // ticket file missing or unreadable
     }
 
-    return { filename, ticketId, title, completed, pending, runStatus, effort }
+    return { filename, ticketId, title, completed, pending, runStatus, effort, model }
   }))
 }
 
@@ -484,9 +499,10 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
 
     const args = mode === 'all' ? ['scripts/run-tickets.sh', '--all'] : ['scripts/run-tickets.sh']
     // The runner is a distributed bash script that can't import GlobalConfig, so the
-    // configured ticket-execution model (T-091) and effort (T-102) reach it through
-    // the env. Effort is fixed at spawn — a project/global change applies from the
-    // next run, while a per-ticket marker is read by the script per ticket.
+    // ticket-execution model (T-091/T-107) and effort (T-102) reach it through the
+    // env, each collapsed from project over global. Both are fixed at spawn — a
+    // project/global change applies from the next run, while a per-ticket marker is
+    // read by the script per ticket.
     const config = await getConfig()
     try {
       const child = spawn('bash', args, {

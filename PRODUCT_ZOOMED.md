@@ -37,11 +37,15 @@ agent `scripts/run-tickets.sh` spawns to implement a queued ticket. That runner 
 bash script distributed into each managed project at run time (never committed
 there), so it can't import the config — the API passes the model to it through the
 `DIALOCUS_TICKET_MODEL` environment variable when it spawns the run. The script
-reads it into `TICKET_MODEL` and applies it to **all four** of its `claude` calls
-(coding, coding-retry, QA, and handoff-recovery) — the user's mental model is "the
+applies the resolved model to **all four** of its `claude` calls (coding,
+coding-retry, QA, and handoff-recovery) — the user's mental model is "the
 run-ticket agent," so QA/recovery are not split onto a separate model. A **direct**
 script invocation (run by hand, outside the app) falls back to
 `claude-opus-4-8` — the prior hardcoded value — so it works unchanged.
+
+Since **T-107** this global model is only the *last* of three layers: a per-project
+override and a per-ticket marker sit above it, exactly mirroring ticket effort (see
+below). The two knobs are now shaped identically.
 
 A thread additionally carries an optional **chat model override** (`Thread.model`).
 The resolution rule for a chat turn is:
@@ -143,8 +147,37 @@ and retry coding — one knob per ticket run, exactly like the ticket model. The
 project/global value reaches the script via the `DIALOCUS_TICKET_EFFORT` env var,
 fixed when a run spawns (a settings change applies from the **next** run), while
 the marker is read by the script per ticket — so a `Run All` batch gives each
-ticket its own effort. The ticket **model** remains global-only; there is
-deliberately no per-project model field.
+ticket its own effort.
+
+### Ticket-runner model: the same three layers (T-107)
+
+T-102 left the ticket **model** global-only. **T-107 reversed that decision**: the
+model now resolves through the identical chain, with the identical delivery split.
+
+```
+effective ticket model = ticket marker ?? Project.ticketModel ?? GlobalConfig.ticketModel
+```
+
+- **Global default** — "Ticket execution" in Global Settings → Models (T-091).
+- **Per-project override** — a free-text model field on the Tickets tab, next to the
+  effort select. Empty means follow-global, and its placeholder names the value it
+  would follow (e.g. `default (claude-opus-4-8)`); typing commits on blur/Enter,
+  picking from the model dialog commits immediately, clearing it saves null.
+- **Per-ticket marker** — a line in the ticket file exactly matching `Model: <id>` at
+  column 0 (conventionally under the title, like the `Effort:` marker; the ticket
+  TEMPLATE documents both). No per-row editor — the queue/backlog row shows a muted
+  badge beside the effort badge when a marker is present.
+
+Unlike effort's five fixed levels, a model is **free text** at every layer: ids can't
+be enumerated, so any single whitespace-free token is accepted and passed straight to
+`--model`. A well-formed but nonexistent id fails when the run spawns — the same
+failure as typing it into the global setting. A marker-shaped line that isn't the full
+shape (spaces in the value, say) is ignored *with a warning on the runner's stderr*,
+never silently.
+
+All four spawns run on the one resolved model, the project/global value is fixed at
+spawn while the marker is read per ticket — so a `Run All` batch gives each ticket its
+own model as well as its own effort.
 
 ## Session Lifecycle
 

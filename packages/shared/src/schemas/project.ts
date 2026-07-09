@@ -45,6 +45,11 @@ export const ProjectSchema = z.object({
   // must read it with `??`, which treats null and absent identically. A per-ticket
   // `Effort:` marker in the ticket file wins over both.
   ticketEffort: EffortSchema.optional(),
+  // Per-project ticket-runner model override (T-107), same shape and resolution
+  // chain as ticketEffort: a per-ticket `Model:` marker in the ticket file wins
+  // over this, which wins over GlobalConfig.ticketModel. Free text — model ids
+  // can't be enumerated, so the value is passed straight to `claude --model`.
+  ticketModel: z.string().min(1).optional(),
   // Next Steps proposal engine — opt-in per project. Default treated as false when absent.
   nextStepsEnabled: z.boolean().optional(),
   createdAt: z.string().datetime(),
@@ -86,6 +91,9 @@ export const UpdateProjectSchema = z.object({
   // Null clears the override back to "follow global" (the PUT route $sets null
   // rather than $unset-ing, like the account fields — `??` treats both alike).
   ticketEffort: EffortSchema.optional().nullable(),
+  // Null clears the override back to "follow global", like ticketEffort. An empty
+  // string is rejected rather than treated as "clear" — `--model ''` is not a model.
+  ticketModel: z.string().min(1).optional().nullable(),
   nextStepsEnabled: z.boolean().optional().nullable(),
 })
 

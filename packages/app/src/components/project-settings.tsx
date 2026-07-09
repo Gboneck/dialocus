@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams, useNavigate } from '@tanstack/react-router'
 import { projectsApi } from '../api.js'
-import type { RunStep } from '../api.js'
+import type { RunStep, TicketRow } from '../api.js'
 import { MarkdownEditor } from './markdown-editor.js'
 import { SecretsSettings } from './secrets-settings.js'
 import { DeploySettings } from './deploy-settings.js'
@@ -11,6 +11,7 @@ import { ThisMachineSettings } from './this-machine-settings.js'
 import { GitTools } from './git-tools.js'
 import { PullLatestButton } from './pull-latest-button.js'
 import { TicketEffortControl } from './ticket-effort-control.js'
+import { TicketModelControl } from './ticket-model-control.js'
 
 type SettingsTab = 'overview' | 'git' | 'tickets' | 'context' | 'next-steps' | 'secrets' | 'deploy'
 
@@ -23,6 +24,27 @@ const SETTINGS_TABS: [SettingsTab, string][] = [
   ['secrets', 'Secrets'],
   ['deploy', 'Deploy'],
 ]
+
+// The marker lines a ticket file can carry (T-102/T-107), shown muted after the
+// title on both the queue and backlog rows. Each wins over the project and global
+// setting for that ticket's runs; neither is editable here — you set it in the
+// ticket file, like everything else about a ticket.
+function TicketMarkerBadges({ effort, model }: Pick<TicketRow, 'effort' | 'model'>) {
+  return (
+    <>
+      {effort && (
+        <span className="ml-2 text-xs text-gray-500" title="Per-ticket effort override (Effort: marker in the ticket file)">
+          {effort}
+        </span>
+      )}
+      {model && (
+        <span className="ml-2 text-xs text-gray-500" title="Per-ticket model override (Model: marker in the ticket file)">
+          {model}
+        </span>
+      )}
+    </>
+  )
+}
 
 export function ProjectSettings() {
   const params = useParams({ strict: false }) as { projectId: string }
@@ -196,13 +218,7 @@ export function ProjectSettings() {
         <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketId}</td>
         <td className={`py-1.5 pr-3 ${ticket.completed ? 'text-gray-500' : 'text-gray-300'}`}>
           {ticket.title}
-          {/* Per-ticket Effort: marker in the ticket file (T-102) — wins
-              over the project/global setting for this ticket's runs. */}
-          {ticket.effort && (
-            <span className="ml-2 text-xs text-gray-500" title="Per-ticket effort override (Effort: marker in the ticket file)">
-              {ticket.effort}
-            </span>
-          )}
+          <TicketMarkerBadges effort={ticket.effort} model={ticket.model} />
         </td>
         <td className="py-1.5">
           <div className="flex items-center gap-2">
@@ -607,7 +623,9 @@ export function ProjectSettings() {
                   the Run buttons, since the runner can't see it (T-104). `pending`, not
                   `!completed`: run-tickets.sh next_ticket() skips ❌ lines too, so a queue
                   of only ✅/❌ rows has nothing left to run. */}
-              <div className="flex items-center gap-3">
+              {/* Four controls — Run Next / Run All / effort / model — wrap onto a
+                  second line rather than overflow at phone widths. */}
+              <div className="flex flex-wrap items-center gap-3">
                 <button
                   onClick={() => runTicketsMutation.mutate('next')}
                   disabled={isRunning || runTicketsMutation.isPending || pendingTicketCount === 0}
@@ -623,6 +641,7 @@ export function ProjectSettings() {
                   {isRunning || runTicketsMutation.isPending ? 'Running...' : 'Run All'}
                 </button>
                 {project && <TicketEffortControl projectId={params.projectId} project={project} />}
+                {project && <TicketModelControl projectId={params.projectId} project={project} />}
               </div>
               {(ticketQueue?.isRunning) && (
                 <div className="flex items-center gap-2 text-sm text-yellow-400">
@@ -721,11 +740,7 @@ export function ProjectSettings() {
                         <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketId}</td>
                         <td className="py-1.5 pr-3 text-gray-300">
                           {ticket.title}
-                          {ticket.effort && (
-                            <span className="ml-2 text-xs text-gray-500" title="Per-ticket effort override (Effort: marker in the ticket file)">
-                              {ticket.effort}
-                            </span>
-                          )}
+                          <TicketMarkerBadges effort={ticket.effort} model={ticket.model} />
                         </td>
                         <td className="py-1.5">
                           <button
