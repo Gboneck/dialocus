@@ -101,5 +101,5 @@
 ✅ T-102-configurable-ticket-runner-effort.md
 ✅ T-103-mobile-enter-newline.md
 ✅ T-104-backlog-ticket-queue.md
-T-105-cache-model-probe.md
+✅ T-105-cache-model-probe.md
 T-106-tickets-tab-toggle-and-collapse.md

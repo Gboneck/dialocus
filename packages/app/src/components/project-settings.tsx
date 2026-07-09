@@ -99,8 +99,13 @@ export function ProjectSettings() {
   const [progressTicketId, setProgressTicketId] = useState<string | null>(null)
   const [editingTicketFilename, setEditingTicketFilename] = useState<string | null>(null)
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null)
+  // Which list the Tickets tab shows, and whether the ✅ run history is unfolded.
+  // Ephemeral like `settingsTab` — a reload lands back on Queue/collapsed.
+  const [ticketList, setTicketList] = useState<'queue' | 'backlog'>('queue')
+  const [showCompletedTickets, setShowCompletedTickets] = useState(false)
 
   type TicketQueueData = Awaited<ReturnType<typeof projectsApi.ticketQueue>>
+  type QueueTicket = TicketQueueData['tickets'][number]
 
   const { data: ticketQueue } = useQuery({
     queryKey: ['ticketQueue', params.projectId],
@@ -138,6 +143,108 @@ export function ProjectSettings() {
   })
   const movingFilename = ticketMoveMutation.isPending ? ticketMoveMutation.variables.filename : null
   const isRunning = ticketQueue?.isRunning ?? false
+
+  // ✅ rows are immutable run history — they fold away behind an expander. ❌ failed
+  // rows stay with the pending/running ones: they're the "needs attention" signal.
+  const completedTickets = ticketQueue?.tickets.filter((t) => t.completed) ?? []
+  const unfinishedTickets = ticketQueue?.tickets.filter((t) => !t.completed) ?? []
+  // The toggle counts what's schedulable, not what's listed: `pending` is the number
+  // that means "work the runner will pick up" (it skips ✅ and ❌ alike).
+  const pendingTicketCount = ticketQueue?.tickets.filter((t) => t.pending).length ?? 0
+  const backlogTicketCount = ticketQueue?.backlog.length ?? 0
+
+  const renderQueueRow = (ticket: QueueTicket) => {
+    const phase = ticket.runStatus?.phase ?? null
+    const iter = ticket.runStatus?.iteration ?? 0
+    const hasRun = phase !== null || ticket.completed
+
+    let badgeText: string
+    let badgeColor: string
+    if (ticket.completed || phase === 'done') {
+      badgeText = 'Done'
+      badgeColor = 'text-green-400'
+    } else if (phase === 'failed') {
+      badgeText = 'Failed'
+      badgeColor = 'text-red-400'
+    } else if (phase === 'coding') {
+      badgeText = `Coding (${iter})`
+      badgeColor = 'text-yellow-400'
+    } else if (phase === 'testing') {
+      badgeText = `Testing (${iter})`
+      badgeColor = 'text-blue-400'
+    } else {
+      badgeText = 'Pending'
+      badgeColor = 'text-gray-500'
+    }
+
+    const dotColor = ticket.completed || phase === 'done'
+      ? 'bg-green-400'
+      : phase === 'failed'
+        ? 'bg-red-400'
+        : phase === 'coding'
+          ? 'bg-yellow-400'
+          : phase === 'testing'
+            ? 'bg-blue-400'
+            : 'bg-gray-600'
+
+    return (
+      <tr
+        key={ticket.ticketId}
+        className="border-b border-gray-700/50 cursor-pointer hover:bg-gray-700/30"
+        onClick={() => setEditingTicketFilename(ticket.filename)}
+      >
+        <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketId}</td>
+        <td className={`py-1.5 pr-3 ${ticket.completed ? 'text-gray-500' : 'text-gray-300'}`}>
+          {ticket.title}
+          {/* Per-ticket Effort: marker in the ticket file (T-102) — wins
+              over the project/global setting for this ticket's runs. */}
+          {ticket.effort && (
+            <span className="ml-2 text-xs text-gray-500" title="Per-ticket effort override (Effort: marker in the ticket file)">
+              {ticket.effort}
+            </span>
+          )}
+        </td>
+        <td className="py-1.5">
+          <div className="flex items-center gap-2">
+            <span className={`inline-flex items-center gap-1 text-xs ${badgeColor}`}>
+              <span className={`inline-block w-1.5 h-1.5 rounded-full ${dotColor}`} />
+              {badgeText}
+            </span>
+            {hasRun && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setProgressTicketId(ticket.ticketId)
+                }}
+                className="flex items-center justify-center w-11 h-11 -my-3 -ml-1 text-gray-400 hover:text-gray-200 transition-colors"
+                title="View run logs"
+              >
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
+                  <path d="M2 2.5A1.5 1.5 0 013.5 1h9A1.5 1.5 0 0114 2.5v11a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 13.5v-11zM3.5 2a.5.5 0 00-.5.5v11a.5.5 0 00.5.5h9a.5.5 0 00.5-.5v-11a.5.5 0 00-.5-.5h-9zM4.5 5a.5.5 0 000 1h7a.5.5 0 000-1h-7zm0 2.5a.5.5 0 000 1h7a.5.5 0 000-1h-7zm0 2.5a.5.5 0 000 1h4a.5.5 0 000-1h-4z"/>
+                </svg>
+              </button>
+            )}
+            {/* ✅ and ❌ rows are immutable run history — only a
+                plain, pending line can be parked. Mirrors the
+                server, which 404s a move of a marked line. */}
+            {ticket.pending && (
+              <button
+                onClick={(e) => {
+                  e.stopPropagation()
+                  ticketMoveMutation.mutate({ filename: ticket.filename, to: 'backlog' })
+                }}
+                disabled={isRunning || ticketMoveMutation.isPending}
+                className="px-2 py-1 text-xs text-gray-400 rounded hover:text-gray-200 hover:bg-gray-700/50 disabled:opacity-50 transition-colors"
+                title="Move to backlog — the runner will skip it"
+              >
+                {movingFilename === ticket.filename ? 'Moving...' : 'Backlog'}
+              </button>
+            )}
+          </div>
+        </td>
+      </tr>
+    )
+  }
 
   const { data: runStatus } = useQuery({
     queryKey: ['ticketRunStatus', params.projectId, progressTicketId],
@@ -496,32 +603,25 @@ export function ProjectSettings() {
           <div className="space-y-6">
             {/* Run Tickets */}
             <div className="space-y-2">
+              {/* Only queue tickets are runnable — a non-empty backlog must never enable
+                  the Run buttons, since the runner can't see it (T-104). `pending`, not
+                  `!completed`: run-tickets.sh next_ticket() skips ❌ lines too, so a queue
+                  of only ✅/❌ rows has nothing left to run. */}
               <div className="flex items-center gap-3">
-                {(() => {
-                  // Only queue tickets are runnable — a non-empty backlog must never
-                  // enable the Run buttons, since the runner can't see it (T-104).
-                  // `pending`, not `!completed`: run-tickets.sh next_ticket() skips ❌
-                  // lines too, so a queue of only ✅/❌ rows has nothing left to run.
-                  const hasPending = ticketQueue?.tickets.some((t) => t.pending) ?? false
-                  return (
-                    <>
-                      <button
-                        onClick={() => runTicketsMutation.mutate('next')}
-                        disabled={isRunning || runTicketsMutation.isPending || !hasPending}
-                        className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
-                      >
-                        {isRunning || runTicketsMutation.isPending ? 'Running...' : 'Run Next'}
-                      </button>
-                      <button
-                        onClick={() => runTicketsMutation.mutate('all')}
-                        disabled={isRunning || runTicketsMutation.isPending || !hasPending}
-                        className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
-                      >
-                        {isRunning || runTicketsMutation.isPending ? 'Running...' : 'Run All'}
-                      </button>
-                    </>
-                  )
-                })()}
+                <button
+                  onClick={() => runTicketsMutation.mutate('next')}
+                  disabled={isRunning || runTicketsMutation.isPending || pendingTicketCount === 0}
+                  className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
+                >
+                  {isRunning || runTicketsMutation.isPending ? 'Running...' : 'Run Next'}
+                </button>
+                <button
+                  onClick={() => runTicketsMutation.mutate('all')}
+                  disabled={isRunning || runTicketsMutation.isPending || pendingTicketCount === 0}
+                  className="px-3 py-1.5 text-sm border border-gray-600 text-gray-300 rounded hover:border-gray-400 hover:text-white disabled:opacity-50 transition-colors"
+                >
+                  {isRunning || runTicketsMutation.isPending ? 'Running...' : 'Run All'}
+                </button>
                 {project && <TicketEffortControl projectId={params.projectId} project={project} />}
               </div>
               {(ticketQueue?.isRunning) && (
@@ -538,10 +638,31 @@ export function ProjectSettings() {
               )}
             </div>
 
-            {/* Ticket Queue */}
             <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">Ticket Queue</label>
-              {ticketQueue && ticketQueue.tickets.length > 0 ? (
+            {/* Queue / Backlog toggle — one list at a time. The counts double as the
+                feedback for a move: demoting a ticket flips them even though the row
+                leaves the list you're looking at. */}
+            <div className="flex items-center gap-1 mb-1">
+              {([
+                ['queue', `Queue (${pendingTicketCount})`],
+                ['backlog', `Backlog (${backlogTicketCount})`],
+              ] as const).map(([list, label]) => (
+                <button
+                  key={list}
+                  onClick={() => setTicketList(list)}
+                  className={`shrink-0 whitespace-nowrap px-3 py-3 md:py-1.5 text-sm font-medium rounded-t ${
+                    ticketList === list
+                      ? 'bg-gray-700 text-white'
+                      : 'text-gray-400 hover:text-gray-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {ticketList === 'queue' && (
+              ticketQueue && ticketQueue.tickets.length > 0 ? (
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-left text-gray-400 border-b border-gray-700">
@@ -551,110 +672,37 @@ export function ProjectSettings() {
                     </tr>
                   </thead>
                   <tbody>
-                    {ticketQueue.tickets.map((ticket) => {
-                      const phase = ticket.runStatus?.phase ?? null
-                      const iter = ticket.runStatus?.iteration ?? 0
-                      const hasRun = phase !== null || ticket.completed
-
-                      let badgeText: string
-                      let badgeColor: string
-                      if (ticket.completed || phase === 'done') {
-                        badgeText = 'Done'
-                        badgeColor = 'text-green-400'
-                      } else if (phase === 'failed') {
-                        badgeText = 'Failed'
-                        badgeColor = 'text-red-400'
-                      } else if (phase === 'coding') {
-                        badgeText = `Coding (${iter})`
-                        badgeColor = 'text-yellow-400'
-                      } else if (phase === 'testing') {
-                        badgeText = `Testing (${iter})`
-                        badgeColor = 'text-blue-400'
-                      } else {
-                        badgeText = 'Pending'
-                        badgeColor = 'text-gray-500'
-                      }
-
-                      const dotColor = ticket.completed || phase === 'done'
-                        ? 'bg-green-400'
-                        : phase === 'failed'
-                          ? 'bg-red-400'
-                          : phase === 'coding'
-                            ? 'bg-yellow-400'
-                            : phase === 'testing'
-                              ? 'bg-blue-400'
-                              : 'bg-gray-600'
-
-                      return (
-                        <tr
-                          key={ticket.ticketId}
-                          className="border-b border-gray-700/50 cursor-pointer hover:bg-gray-700/30"
-                          onClick={() => setEditingTicketFilename(ticket.filename)}
-                        >
-                          <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketId}</td>
-                          <td className={`py-1.5 pr-3 ${ticket.completed ? 'text-gray-500' : 'text-gray-300'}`}>
-                            {ticket.title}
-                            {/* Per-ticket Effort: marker in the ticket file (T-102) — wins
-                                over the project/global setting for this ticket's runs. */}
-                            {ticket.effort && (
-                              <span className="ml-2 text-xs text-gray-500" title="Per-ticket effort override (Effort: marker in the ticket file)">
-                                {ticket.effort}
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-1.5">
-                            <div className="flex items-center gap-2">
-                              <span className={`inline-flex items-center gap-1 text-xs ${badgeColor}`}>
-                                <span className={`inline-block w-1.5 h-1.5 rounded-full ${dotColor}`} />
-                                {badgeText}
-                              </span>
-                              {hasRun && (
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    setProgressTicketId(ticket.ticketId)
-                                  }}
-                                  className="flex items-center justify-center w-11 h-11 -my-3 -ml-1 text-gray-400 hover:text-gray-200 transition-colors"
-                                  title="View run logs"
-                                >
-                                  <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor">
-                                    <path d="M2 2.5A1.5 1.5 0 013.5 1h9A1.5 1.5 0 0114 2.5v11a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 012 13.5v-11zM3.5 2a.5.5 0 00-.5.5v11a.5.5 0 00.5.5h9a.5.5 0 00.5-.5v-11a.5.5 0 00-.5-.5h-9zM4.5 5a.5.5 0 000 1h7a.5.5 0 000-1h-7zm0 2.5a.5.5 0 000 1h7a.5.5 0 000-1h-7zm0 2.5a.5.5 0 000 1h4a.5.5 0 000-1h-4z"/>
-                                  </svg>
-                                </button>
-                              )}
-                              {/* ✅ and ❌ rows are immutable run history — only a
-                                  plain, pending line can be parked. Mirrors the
-                                  server, which 404s a move of a marked line. */}
-                              {ticket.pending && (
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    ticketMoveMutation.mutate({ filename: ticket.filename, to: 'backlog' })
-                                  }}
-                                  disabled={isRunning || ticketMoveMutation.isPending}
-                                  className="px-2 py-1 text-xs text-gray-400 rounded hover:text-gray-200 hover:bg-gray-700/50 disabled:opacity-50 transition-colors"
-                                  title="Move to backlog — the runner will skip it"
-                                >
-                                  {movingFilename === ticket.filename ? 'Moving...' : 'Backlog'}
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })}
+                    {completedTickets.length > 0 && (
+                      <tr className="border-b border-gray-700/50">
+                        <td colSpan={3} className="p-0">
+                          <button
+                            onClick={() => setShowCompletedTickets((shown) => !shown)}
+                            className="flex items-center gap-2 w-full min-h-[44px] px-1 text-xs text-gray-500 hover:text-gray-300 transition-colors"
+                          >
+                            <span>{showCompletedTickets ? '▾' : '▸'}</span>
+                            <span>{completedTickets.length} completed</span>
+                          </button>
+                        </td>
+                      </tr>
+                    )}
+                    {showCompletedTickets && completedTickets.map(renderQueueRow)}
+                    {unfinishedTickets.map(renderQueueRow)}
+                    {unfinishedTickets.length === 0 && (
+                      <tr>
+                        <td colSpan={3} className="py-2 text-sm text-gray-500">No pending tickets</td>
+                      </tr>
+                    )}
                   </tbody>
                 </table>
               ) : (
-                <p className="text-sm text-gray-500">No tickets in queue</p>
-              )}
-            </div>
+                <p className="text-sm text-gray-500 mt-2">No tickets in queue</p>
+              )
+            )}
 
             {/* Backlog — parked tickets. Never executed by Run Next / Run All;
-                a ticket runs only once promoted into the queue above (T-104). */}
-            <div>
-              <label className="block text-sm font-medium text-gray-300 mb-2">Backlog</label>
-              {ticketQueue && ticketQueue.backlog.length > 0 ? (
+                a ticket runs only once promoted into the queue (T-104). */}
+            {ticketList === 'backlog' && (
+              ticketQueue && ticketQueue.backlog.length > 0 ? (
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="text-left text-gray-400 border-b border-gray-700">
@@ -697,8 +745,9 @@ export function ProjectSettings() {
                   </tbody>
                 </table>
               ) : (
-                <p className="text-sm text-gray-500">No parked tickets</p>
-              )}
+                <p className="text-sm text-gray-500 mt-2">No parked tickets</p>
+              )
+            )}
             </div>
 
             {/* Run Modal — step list + log. Full-screen sheet with a horizontal step-chip

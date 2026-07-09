@@ -375,6 +375,16 @@ Moves are refused with **409** while a run holds `logs/.running`: the runner rew
 
 Renaming or deleting a ticket updates whichever list holds it (both are rewritten), so a backlog ticket renamed in the editor modal stays in the Backlog under its new name. The tech-lead agent knows the convention: a ticket it judges risky or not-ready is written to `backlog.txt` instead of `queue.txt`.
 
+### Tickets tab layout (T-106)
+
+The two lists are **not** stacked. A segmented toggle — `Queue (N) | Backlog (M)` — sits directly below the Run controls and shows exactly one list at a time. The Run controls stay above the toggle, visible in both views, and their enablement is still derived from queue `pending` alone (a full backlog never lights them up).
+
+**N counts pending queue rows, not queue rows.** It is the number that means "work scheduled": total row count would mostly count ✅ history. M is every backlog row (a backlog line is always plain). Together the two counts are the feedback for a move — demoting a ticket ticks Queue down and Backlog up even though the row leaves the list you are looking at.
+
+Inside the Queue view, `✅` rows collapse behind a `▸ N completed` expander (a queue accumulates a hundred-plus immutable history rows and would otherwise bury the pending work below a long scroll). **Only `✅` collapses.** `❌` failed rows stay visible alongside pending and running ones — they are the "something needs attention" signal, and hiding them in a fold labeled *completed* would be a lie. Expanding renders the completed rows in their original order, above the rest, with their run-log buttons intact. A queue holding only completed rows shows the expander plus a "No pending tickets" line rather than a lone expander.
+
+When the runner marks a running ticket `✅`, the next poll simply folds it into the collapsed group and the expander count ticks up. Which segment is selected, and whether the fold is open, are ephemeral view state — a reload lands back on Queue, collapsed.
+
 ---
 
 ## Project Bootstrap State Machine

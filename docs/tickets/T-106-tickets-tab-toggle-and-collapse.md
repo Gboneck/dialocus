@@ -64,4 +64,12 @@ If nothing needed updating, say why. (PRODUCT_ZOOMED.md's `## Ticket Queue vs Ba
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Code** — all in `packages/app/src/components/project-settings.tsx`. Added two `useState`s (`ticketList`, `showCompletedTickets`), four derived values off the existing `ticketQueue` query (`completedTickets`, `unfinishedTickets`, `pendingTicketCount`, `backlogTicketCount`), and a `renderQueueRow` helper so completed and unfinished rows render as two groups from one row definition. The `Queue (N) | Backlog (M)` toggle renders exactly one list; the section `<label>` headings were dropped as redundant. The Run controls' `hasPending` IIFE became the shared `pendingTicketCount`, which the toggle also reads — the T-104 enablement invariant is unchanged, just spelled once. No API change, no new tests (layout/presentation state over already-fetched data, per STANDARDS.md).
+
+**PRODUCT.md** — updated. The `What's Built` T-104 sentence described the two lists as if both were on screen at once; it now names the toggle, the pending-based count, and the completed fold.
+
+**PRODUCT_ZOOMED.md** — updated. Added a `### Tickets tab layout (T-106)` subsection to `## Ticket Queue vs Backlog (T-104)` covering the toggle, why N counts pending, why only ✅ collapses, the running→✅ fold-in, and the ephemeral view state.
+
+**ENGINEERING.md** — no change. This ticket added no subsystem, data flow, or pattern; that file's T-104 paragraph is about the runner's structural safety property, which is untouched. Tab layout sits below this file's altitude.
+
+**ENGINEERING_ZOOMED.md** — updated. Extended sharp edge #1 (`pending` is not `!completed`): the toggle's `Queue (N)` is a third consumer of that predicate, and the same asymmetry is why the fold hides ✅ but not ❌.

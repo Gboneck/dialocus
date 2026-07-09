@@ -548,7 +548,10 @@ Three sharp edges around the row shape returned by `GET /tickets/queue`:
    `pending` (`isPlainTicketLine`) means it carries *no* marker — the exact predicate
    `next_ticket()` uses. A `❌` line is **neither**. Deriving "can this run / can this
    move" from `!completed` re-enables Run Next on an exhausted queue and offers a
-   Backlog button the server 404s. Use `pending` for both.
+   Backlog button the server 404s. Use `pending` for both — and for the `Queue (N)`
+   count on the tab's segmented toggle (T-106), which advertises *scheduled work*, not
+   row count. The same asymmetry drives the completed-row fold: only `completed` (`✅`)
+   rows collapse, because `❌` is the row a user needs to see.
 2. **Backlog rows are read with `runStatusDir: null`.** A demoted ticket keeps its
    `logs/<id>-status.json`, so reading run status for backlog rows would render a parked
    ticket as "Coding (2)". The same guard forces `completed: false` there.
