@@ -114,6 +114,19 @@ export const projectsApi = {
     fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/tickets/${encodeURIComponent(filename)}`, {
       method: 'DELETE',
     }),
+  // Set or clear the ticket file's per-run override marker lines (T-109). Each
+  // present key rewrites its marker — `null` removes it, so the ticket falls back
+  // to the project then global setting. An absent key leaves that marker alone.
+  ticketMarkers: (id: string, filename: string, markers: TicketMarkers) =>
+    fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/tickets/${encodeURIComponent(filename)}/markers`, {
+      method: 'PUT',
+      body: JSON.stringify(markers),
+    }),
+}
+
+export type TicketMarkers = {
+  model?: string | null
+  effort?: Effort | null
 }
 
 // A key reported by the list endpoint — name + which layer it lives in, never

@@ -12,7 +12,7 @@ import { writeSecretsStore } from '../secrets-store.js'
 import { SecretsLockedError } from '../secrets-crypto.js'
 import type { GlobalConfig } from '@dialocus/shared'
 import { EFFORT_LEVELS } from '@dialocus/shared'
-import { ticketIdFromFilename, resolveLaunchEnv, resolveTicketRunEnv, parseTicketEffort, parseTicketModel, readTicketListRows, registerServerRoutes } from './server.js'
+import { ticketIdFromFilename, resolveLaunchEnv, resolveTicketRunEnv, parseTicketEffort, parseTicketModel, setTicketMarker, readTicketListRows, registerServerRoutes } from './server.js'
 
 // The id must match scripts/run-tickets.sh ticket_id_from_filename(): `T-NNN`
 // when present, else the basename without `.md`. The caller strips ✅/❌ first.
@@ -118,6 +118,83 @@ test('parseTicketModel: headings, indented/inline examples and spaced values do 
   assert.equal(parseTicketModel({ content: '    Model: opus\n' }), null) // indented example
   assert.equal(parseTicketModel({ content: 'use `Model: opus` to pin it\n' }), null) // inline code
   assert.equal(parseTicketModel({ content: 'Model: claude sonnet 5\n' }), null) // value has spaces
+})
+
+// --- setTicketMarker: the writer half of the marker mirror-contract (T-109) ---
+//
+// The row controls save through this. It must produce exactly what parseTicketModel
+// / parseTicketEffort — and therefore run-tickets.sh's greps — will read back.
+
+test('setTicketMarker: inserts the marker directly under the title', () => {
+  const content = '# T-999: x\n\n## Goal\nstuff\n'
+  assert.equal(
+    setTicketMarker({ content, marker: 'Model', value: 'claude-fable-5' }),
+    '# T-999: x\nModel: claude-fable-5\n\n## Goal\nstuff\n',
+  )
+})
+
+test('setTicketMarker: replaces an existing marker rather than adding a second', () => {
+  const content = '# T-999: x\nModel: opus\n\n## Goal\n'
+  const updated = setTicketMarker({ content, marker: 'Model', value: 'haiku' })
+
+  assert.equal(updated, '# T-999: x\nModel: haiku\n\n## Goal\n')
+  assert.equal(updated.match(/^Model: /gm)?.length, 1)
+})
+
+// A marker further down the file is still the one the parser reads, so it's the
+// one that gets replaced — and it moves up under the title.
+test('setTicketMarker: replaces a mid-file marker in place of the title slot', () => {
+  const content = '# T-999: x\n\n## Goal\nstuff\nEffort: low\nmore\n'
+  assert.equal(
+    setTicketMarker({ content, marker: 'Effort', value: 'max' }),
+    '# T-999: x\nEffort: max\n\n## Goal\nstuff\nmore\n',
+  )
+})
+
+test('setTicketMarker: a null value removes the line', () => {
+  const content = '# T-999: x\nEffort: high\n\n## Goal\n'
+  assert.equal(setTicketMarker({ content, marker: 'Effort', value: null }), '# T-999: x\n\n## Goal\n')
+})
+
+test('setTicketMarker: clearing an absent marker is a no-op', () => {
+  const content = '# T-999: x\n\n## Goal\n'
+  assert.equal(setTicketMarker({ content, marker: 'Model', value: null }), content)
+})
+
+test('setTicketMarker: setting one marker leaves the other untouched', () => {
+  const both = '# T-999: x\nModel: opus\nEffort: low\n\n## Goal\n'
+
+  assert.equal(parseTicketEffort({ content: setTicketMarker({ content: both, marker: 'Model', value: 'haiku' }) }), 'low')
+  assert.equal(parseTicketModel({ content: setTicketMarker({ content: both, marker: 'Effort', value: 'max' }) }), 'opus')
+  // Clearing one keeps the other — the QA flow "set both, clear one, the other survives".
+  assert.equal(parseTicketModel({ content: setTicketMarker({ content: both, marker: 'Effort', value: null }) }), 'opus')
+})
+
+test('setTicketMarker: a file with no title line takes the marker at the top', () => {
+  assert.equal(setTicketMarker({ content: 'no title here\n', marker: 'Model', value: 'opus' }), 'Model: opus\nno title here\n')
+  assert.equal(setTicketMarker({ content: '', marker: 'Effort', value: 'low' }), 'Effort: low\n')
+})
+
+// A marker written here must be a marker the runner's grep sees. Inline-coded and
+// indented mentions in the body must survive untouched (this very ticket file
+// discusses its own markers that way).
+test('setTicketMarker: the written line round-trips through the parsers', () => {
+  const content = '# T-999: x\n\nUse `Model: opus` to pin it.\n    Effort: low\n'
+  const withBoth = setTicketMarker({
+    content: setTicketMarker({ content, marker: 'Model', value: 'claude-sonnet-5' }),
+    marker: 'Effort',
+    value: 'xhigh',
+  })
+
+  assert.equal(parseTicketModel({ content: withBoth }), 'claude-sonnet-5')
+  assert.equal(parseTicketEffort({ content: withBoth }), 'xhigh')
+  assert.ok(withBoth.includes('Use `Model: opus` to pin it.'), 'inline-coded mention untouched')
+  assert.ok(withBoth.includes('    Effort: low'), 'indented mention untouched')
+})
+
+test('setTicketMarker: setting the same value twice is idempotent', () => {
+  const once = setTicketMarker({ content: '# T-999: x\n\n## Goal\n', marker: 'Effort', value: 'medium' })
+  assert.equal(setTicketMarker({ content: once, marker: 'Effort', value: 'medium' }), once)
 })
 
 // The runner reads DIALOCUS_TICKET_MODEL into TICKET_MODEL (falling back to the
@@ -382,4 +459,85 @@ test('DELETE ticket: unlocked ✅-marked ticket → file and its history line bo
   assert.equal(res.statusCode, 200)
   assert.equal(exists(join(ticketsDir, 'T-001-done.md')), false)
   assert.equal(read(join(ticketsDir, 'queue.txt')), '# tickets\nT-002-pending.md\n')
+})
+
+// --- PUT /api/projects/:id/tickets/:filename/markers (T-109) ---
+//
+// The endpoint the row model chip and effort control save through. Same fixtures as
+// the delete tests; no lockfile guard here, deliberately — a marker edit is a ticket
+// *content* edit, the same class as an editor-modal save.
+
+function putMarkers({ projectId, filename, markers }: {
+  projectId: string
+  filename: string
+  markers: Record<string, unknown>
+}) {
+  return ticketApp.inject({
+    method: 'PUT',
+    url: `/api/projects/${projectId}/tickets/${filename}/markers`,
+    payload: markers,
+  })
+}
+
+test('PUT markers: 404 when the ticket file does not exist', async () => {
+  const { projectId } = await makeTicketProject({ running: false })
+
+  const res = await putMarkers({ projectId, filename: 'T-404-ghost.md', markers: { model: 'opus' } })
+
+  assert.equal(res.statusCode, 404)
+  assert.equal(res.json().error, 'Ticket not found')
+})
+
+// The marker grammar accepts a single whitespace-free token, so the endpoint must
+// too — otherwise the UI could write a line the runner's grep will never match.
+test('PUT markers: 400 for a model with whitespace, and for an invalid effort level', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: false })
+  const ticketPath = join(ticketsDir, 'T-002-pending.md')
+  const before = read(ticketPath)
+
+  const spaced = await putMarkers({ projectId, filename: 'T-002-pending.md', markers: { model: 'claude sonnet 5' } })
+  assert.equal(spaced.statusCode, 400)
+
+  const badLevel = await putMarkers({ projectId, filename: 'T-002-pending.md', markers: { effort: 'hgih' } })
+  assert.equal(badLevel.statusCode, 400)
+
+  assert.equal(read(ticketPath), before, 'a rejected body leaves the ticket file untouched')
+})
+
+test('PUT markers: sets a marker under the title, readable by the parsers', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: false })
+  const ticketPath = join(ticketsDir, 'T-002-pending.md')
+
+  const res = await putMarkers({ projectId, filename: 'T-002-pending.md', markers: { model: 'claude-fable-5' } })
+
+  assert.equal(res.statusCode, 200)
+  assert.equal(read(ticketPath), '# T-002-pending.md\nModel: claude-fable-5\n')
+  assert.equal(parseTicketModel({ content: read(ticketPath) }), 'claude-fable-5')
+})
+
+test('PUT markers: a body with one key touches only that marker; null clears it', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: false })
+  const ticketPath = join(ticketsDir, 'T-003-parked.md')
+
+  await putMarkers({ projectId, filename: 'T-003-parked.md', markers: { model: 'opus', effort: 'low' } })
+  assert.equal(parseTicketModel({ content: read(ticketPath) }), 'opus')
+  assert.equal(parseTicketEffort({ content: read(ticketPath) }), 'low')
+
+  // Clearing the model must leave the effort marker alone.
+  const cleared = await putMarkers({ projectId, filename: 'T-003-parked.md', markers: { model: null } })
+
+  assert.equal(cleared.statusCode, 200)
+  assert.equal(parseTicketModel({ content: read(ticketPath) }), null)
+  assert.equal(parseTicketEffort({ content: read(ticketPath) }), 'low', 'the untouched marker survives')
+})
+
+// Marker edits are content edits: unlike move (T-104) and delete (T-108), they do
+// not race the runner's queue.txt rewrite, so they carry no run-lock 409.
+test('PUT markers: succeeds while a run holds the lockfile', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: true })
+
+  const res = await putMarkers({ projectId, filename: 'T-002-pending.md', markers: { effort: 'max' } })
+
+  assert.equal(res.statusCode, 200)
+  assert.equal(parseTicketEffort({ content: read(join(ticketsDir, 'T-002-pending.md')) }), 'max')
 })

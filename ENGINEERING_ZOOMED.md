@@ -323,8 +323,9 @@ against a probed list would make a freshly-shipped model unusable. `ticket_model
 must never exit non-zero (`set -e`) and warns on stderr for a marker-shaped line that
 isn't the full shape (e.g. spaces in the value), so a malformed marker leaves a trace
 instead of silently running on the fallback. Its pattern is a **mirror contract** with
-`parseTicketModel()` in `server.ts`, which the queue endpoint uses to report each row's
-`model` (null when absent or unreadable — never a failed row). `getConfig` backfills
+`parseTicketModel()` in `server.ts` (which the queue endpoint uses to report each row's
+`model` — null when absent or unreadable, never a failed row) and, since T-109, with
+`setTicketMarker()` in the same file, which **writes** that line. `getConfig` backfills
 `ticketModel` to `DEFAULT_MODEL` for pre-T-091 singletons — no migration;
 `Project.ticketModel` is simply absent on old records, and `??` treats absent and
 stored-null alike.
@@ -345,13 +346,67 @@ spawn). `ticket_effort()` must never exit non-zero (`set -e`, same caveat as
 invalid level (a typo must leave a trace). The marker pattern is a **mirror
 contract** with `parseTicketEffort()` in `server.ts`, which the queue endpoint uses
 to report each ticket's `effort` (null when absent or the file is unreadable —
-never a failed row) so the UI can badge the row. T-102 scoped the ticket **model**
-out of the project layer; **T-107 reversed that** — model and effort now share the
-same three-layer shape, and the queue row badges both markers. UI:
-"Ticket effort (default)" select in Global Settings → Models; a ghost-text select
-on the Tickets tab next to Run Next / Run All whose "default" option is labeled
-with the live global value (picking it saves `ticketEffort: null`); per-ticket
-markers are set by editing the ticket file, badged read-only on the queue row.
+never a failed row) so the UI can render the row's control. T-102 scoped the ticket
+**model** out of the project layer; **T-107 reversed that** — model and effort now
+share the same three-layer shape. UI: "Ticket effort (default)" select in Global
+Settings → Models; a ghost-text select on the Tickets tab next to Run Next / Run All
+whose "default" option is labeled with the live global value (picking it saves
+`ticketEffort: null`); per-ticket markers are set from the row itself (T-109, below).
+
+**Per-ticket markers, written from the row (T-109).** The marker mirror-contract now
+has **three** parties, not two, and `MARKER_PATTERNS` in `server.ts` is the one place
+the TS side spells them:
+
+1. `ticket_effort()` / `ticket_model()` in `run-tickets.sh` — the **reader that
+   decides a run's flags**. It is the authority; the other two exist to agree with it.
+2. `parseTicketEffort()` / `parseTicketModel()` — the reader the queue rows display.
+3. `setTicketMarker({ content, marker, value })` — the **writer** the row controls
+   save through.
+
+A pattern that drifts fails silently and asymmetrically: the UI shows a marker the
+runner ignores, or writes one it can't see. `setTicketMarker` removes the first line
+matching that marker's pattern, then (for a non-null value) re-inserts it directly
+under the title — the first `# ` line, or index 0 when the file has none. Consequences
+worth knowing: setting a marker **moves** a mid-file marker up under the title; setting
+the same value twice is idempotent; and setting one marker never touches the other's
+line. Column-0 anchoring is what lets a ticket file discuss its own markers inline-coded
+or indented (this ticket, T-102, and T-107 all do) without setting them.
+
+Persistence is `PUT /api/projects/:id/tickets/:filename/markers`, Zod
+`{ model?: string|null, effort?: EffortSchema|null }` — `model` validated as `/^\S+$/`,
+the exact token the marker grammar accepts, so the endpoint can't write a line the
+runner's grep will never match. Each **present** key sets (or, when null, clears) its
+marker; an **absent** key is untouched, which is how one control saves without knowing
+the other's value. Body parsed with `safeParse` → explicit 400 (there is no global
+Fastify error handler; a bare `.parse()` throw would surface as a 500). 404 when the
+ticket file doesn't exist.
+
+**No run-lock guard, deliberately** — the asymmetry to internalize. Move (T-104) and
+delete (T-108) rewrite a **list** file and take a 409 while `logs/.running` is held,
+because the runner rewrites `queue.txt` itself in `mark_complete`/`mark_failed`. This
+route rewrites ticket **content**, the same class of edit as an editor-modal save,
+which has always been unguarded. The runner greps a ticket's markers once, at
+`run_ticket()` start, so a mid-run edit either lands before that read or governs the
+next run — there is no torn state in between. Rule of thumb for a future handler: *does
+it rewrite a list file? then it needs the 409.*
+
+Frontend: `ModelPickerDialog` is the dialog half of `ModelCombobox`, extracted into the
+same file (`model-combobox.tsx`) so both the field-plus-chevron comboboxes and the
+row's field-less model chip drive one picker. It gains two affordances that stay hidden
+for the combobox case: a free-text id input (`showCustomIdInput`), and a
+`onUseProjectDefault` callback which **doubles as the "a marker is set" signal** — the
+row passes it only when there's an override to clear, the combobox never passes it
+(an always-editable field clears by being emptied). `ticket-marker-controls.tsx` owns
+one mutation for **both** controls per row, so a model save and an effort save can't
+overlap on the same file (each rewrites the whole ticket; the loser of a race would
+write back pre-winner content). Its `onSuccess` invalidates `['ticketQueue', projectId]`
+**and** `['ticketContent', projectId, filename]` — without the second, opening the
+editor right after a marker save would load pre-save content and re-save over the
+marker. Controls render only on `ticket.pending` rows (queue and backlog alike);
+✅/❌ history rows keep the read-only `TicketMarkerBadges`. Row buttons are `px-2 py-1
+text-xs` to match the adjacent Backlog/Promote/Delete — the same "match the row, not
+the 44px touch target" call T-107/T-108 made — and the control wrapper stops click
+propagation so the row still opens the editor modal.
 
 ### Relationships
 - Project → Thread: one-to-many (cascade delete)
@@ -552,7 +607,9 @@ If mongosh is unavailable or returns no port, QA is skipped with a warning. If a
 `<ticket_id>` is derived from the queue filename as **`^T-[0-9]+` when present, else the basename without `.md`** (e.g. `01-project-docs.md` → `01-project-docs`) — so projects aren't forced onto dialocus's `T-NNN` naming. The runner (`ticket_id_from_filename` in `run-tickets.sh`, which must never exit non-zero or `set -e` aborts ticket selection) and the API (`ticketIdFromFilename` in `server.ts`, used by the queue endpoint and passed to `/run-status` and `/run-log/:stepId`) derive it identically; the two definitions must stay in sync. The same
 mirror-contract applies to the per-ticket effort marker (T-102): `ticket_effort()`
 in `run-tickets.sh` and `parseTicketEffort()` in `server.ts` grep/match the exact
-same `^Effort: (low|medium|high|xhigh|max)$` line — change one, change both. Beware
+same `^Effort: (low|medium|high|xhigh|max)$` line — and since T-109 `setTicketMarker()`
+(same file, off `MARKER_PATTERNS`) *writes* it, so it's a three-way contract: change
+one, change all three. Beware
 the meta-hazard: the runner greps the ticket file being run, so any *documentation*
 of the marker (TEMPLATE.md, a ticket describing this feature) must keep example
 lines indented or inline-coded, never at column 0.
@@ -591,7 +648,11 @@ Three sharp edges around the row shape returned by `GET /tickets/queue`:
    so a refused delete leaves the file and both lists byte-identical. Without it a delete
    raced the same `queue.txt` rewrite the move guard protects — and could unlink the
    ticket file the runner was mid-execution on. Any future handler that rewrites a list
-   file needs this guard; the two are mirror images and should stay that way.
+   file needs this guard; the two are mirror images and should stay that way. The
+   converse is equally load-bearing: a handler that rewrites ticket **content** must
+   *not* take it — `PUT /tickets/:filename/markers` (T-109) and the editor-modal save
+   are both deliberately unguarded, because the runner reads a ticket's markers once at
+   `run_ticket()` start and there is no list file to race.
 
 At each phase transition, `run_ticket` writes `$LOG_DIR/<ticket_id>-status.json`:
 ```json

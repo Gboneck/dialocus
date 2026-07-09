@@ -9,6 +9,7 @@ import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getDb } from '../db.js'
 import { getConfig } from './global-config.js'
+import { EffortSchema } from '@dialocus/shared'
 import type { GlobalConfig, Effort } from '@dialocus/shared'
 import { resolveProjectDir } from '../project-paths.js'
 import { readSecretsStore, resolveEnvironment } from '../secrets-store.js'
@@ -108,24 +109,73 @@ export function resolveTicketRunEnv({
   }
 }
 
-// A ticket file's per-ticket effort override (T-102): the level from the first
-// line exactly matching `Effort: <level>` at column 0, else null. The pattern
-// MUST stay identical to the marker grep in ticket_effort() in
-// scripts/run-tickets.sh (same mirror-contract as ticketIdFromFilename).
-export function parseTicketEffort({ content }: { content: string }): Effort | null {
-  const match = content.match(/^Effort: (low|medium|high|xhigh|max)$/m)
-  return match ? (match[1] as Effort) : null
+// The per-ticket override markers a ticket file can carry: an `Effort: <level>`
+// line (T-102) and a `Model: <id>` line (T-107), each a whole line at column 0 —
+// which is what lets a ticket file discuss its own markers inline-coded or
+// indented without setting them.
+//
+// MIRROR CONTRACT (three parties since T-109): these patterns, the marker greps
+// in ticket_effort()/ticket_model() in scripts/run-tickets.sh, and setTicketMarker
+// below must stay in lockstep. The script is the reader that actually decides a
+// run's flags; these are the reader the UI badges from and the writer the row
+// controls save through. A pattern that drifts silently means the UI shows a
+// marker the runner ignores, or writes one it can't see.
+//
+// Model ids can't be enumerated like effort levels, so any whitespace-free token
+// is accepted — a well-formed but nonexistent id fails at spawn, exactly as it
+// would if typed into the global setting.
+const MARKER_PATTERNS = {
+  Effort: /^Effort: (low|medium|high|xhigh|max)$/,
+  Model: /^Model: (\S+)$/,
+} as const
+
+export type TicketMarker = keyof typeof MARKER_PATTERNS
+
+// The value on the first line matching the marker's pattern, else null.
+function parseTicketMarker({ content, marker }: { content: string; marker: TicketMarker }): string | null {
+  for (const line of content.split('\n')) {
+    const match = line.match(MARKER_PATTERNS[marker])
+    if (match) return match[1]
+  }
+  return null
 }
 
-// A ticket file's per-ticket model override (T-107): the id from the first line
-// exactly matching `Model: <id>` at column 0, else null. Model ids can't be
-// enumerated like effort levels, so any whitespace-free token is accepted — a
-// well-formed but nonexistent id fails at spawn, exactly as it would if typed
-// into the global setting. The pattern MUST stay identical to the marker grep in
-// ticket_model() in scripts/run-tickets.sh.
+export function parseTicketEffort({ content }: { content: string }): Effort | null {
+  // Safe cast: the Effort pattern enumerates exactly the EffortSchema levels.
+  return parseTicketMarker({ content, marker: 'Effort' }) as Effort | null
+}
+
 export function parseTicketModel({ content }: { content: string }): string | null {
-  const match = content.match(/^Model: (\S+)$/m)
-  return match ? match[1] : null
+  return parseTicketMarker({ content, marker: 'Model' })
+}
+
+// Rewrite a ticket file's `Effort:` / `Model:` marker line, returning the new
+// content (T-109). This is how the row controls on the Tickets tab set a per-ticket
+// override — the ticket file stays the single source of truth, so the runner, the
+// resolution chain, and the env handoff are all unchanged.
+//
+// A non-null `value` puts the marker directly under the title (the first `# ` line;
+// at the top when the file has none). A null `value` just removes it. The other
+// marker's line is never touched, and re-setting the same value is idempotent.
+export function setTicketMarker({
+  content,
+  marker,
+  value,
+}: {
+  content: string
+  marker: TicketMarker
+  value: string | null
+}): string {
+  const lines = content.split('\n')
+
+  const existingIndex = lines.findIndex((line) => MARKER_PATTERNS[marker].test(line))
+  if (existingIndex !== -1) lines.splice(existingIndex, 1)
+  if (value === null) return lines.join('\n')
+
+  // findIndex returns -1 with no title, which places the marker at line 0.
+  const titleIndex = lines.findIndex((line) => line.startsWith('# '))
+  lines.splice(titleIndex + 1, 0, `${marker}: ${value}`)
+  return lines.join('\n')
 }
 
 // `to` names the destination list: 'queue' promotes a parked ticket into the
@@ -133,6 +183,14 @@ export function parseTicketModel({ content }: { content: string }): string | nul
 const TicketMoveBody = z.object({
   filename: z.string(),
   to: z.enum(['queue', 'backlog']),
+})
+
+// Each *present* key sets its marker (null clears it); an absent key leaves that
+// marker alone, so one control can save without knowing the other's value. `model`
+// accepts exactly what the marker grammar does — a single whitespace-free token.
+const TicketMarkersBody = z.object({
+  model: z.string().regex(/^\S+$/).nullable().optional(),
+  effort: EffortSchema.nullable().optional(),
 })
 
 type TicketRow = {
@@ -564,6 +622,41 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
         rewrite: (content) => renameTicket({ content, filename, newFilename }),
       })
     }
+
+    return { ok: true }
+  })
+
+  // Set or clear a ticket's per-run `Effort:` / `Model:` marker lines (T-109) —
+  // what the model chip and effort control on each pending row save through.
+  //
+  // Deliberately NOT guarded by the run lockfile, unlike move (T-104) and delete
+  // (T-108). Those rewrite a *list* file, racing the runner's own mark_complete /
+  // mark_failed rewrite. This rewrites ticket *content*, the same class of edit as
+  // an editor-modal save, which has always been unguarded: the runner greps a
+  // ticket's markers once at run_ticket() start, so a mid-run edit either lands
+  // before that read or applies to the next run.
+  app.put('/api/projects/:id/tickets/:filename/markers', async (req, reply) => {
+    const { id, filename } = req.params as { id: string; filename: string }
+    const body = TicketMarkersBody.safeParse(req.body)
+    if (!body.success) return reply.code(400).send({ error: 'Invalid marker value', details: body.error.issues })
+
+    const project = await getDb().collection('projects').findOne({ id })
+    if (!project) return reply.code(404).send({ error: 'Project not found' })
+
+    const dir = await resolveProjectDir({ project })
+    const ticketPath = join(dir, 'docs', 'tickets', filename)
+
+    let content: string
+    try {
+      content = await readFile(ticketPath, 'utf-8')
+    } catch {
+      return reply.code(404).send({ error: 'Ticket not found' })
+    }
+
+    const { model, effort } = body.data
+    if (model !== undefined) content = setTicketMarker({ content, marker: 'Model', value: model })
+    if (effort !== undefined) content = setTicketMarker({ content, marker: 'Effort', value: effort })
+    await writeFile(ticketPath, content, 'utf-8')
 
     return { ok: true }
   })

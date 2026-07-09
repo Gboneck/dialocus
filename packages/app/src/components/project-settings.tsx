@@ -12,6 +12,7 @@ import { GitTools } from './git-tools.js'
 import { PullLatestButton } from './pull-latest-button.js'
 import { TicketEffortControl } from './ticket-effort-control.js'
 import { TicketModelControl } from './ticket-model-control.js'
+import { TicketMarkerControls } from './ticket-marker-controls.js'
 
 type SettingsTab = 'overview' | 'git' | 'tickets' | 'context' | 'next-steps' | 'secrets' | 'deploy'
 
@@ -26,9 +27,9 @@ const SETTINGS_TABS: [SettingsTab, string][] = [
 ]
 
 // The marker lines a ticket file can carry (T-102/T-107), shown muted after the
-// title on both the queue and backlog rows. Each wins over the project and global
-// setting for that ticket's runs; neither is editable here — you set it in the
-// ticket file, like everything else about a ticket.
+// title. Each wins over the project and global setting for that ticket's runs.
+// Read-only, and so used only on ✅/❌ run-history rows — a pending or parked row
+// renders the editable TicketMarkerControls instead (T-109).
 function TicketMarkerBadges({ effort, model }: Pick<TicketRow, 'effort' | 'model'>) {
   return (
     <>
@@ -253,7 +254,9 @@ export function ProjectSettings() {
         <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketId}</td>
         <td className={`py-1.5 pr-3 ${ticket.completed ? 'text-gray-500' : 'text-gray-300'}`}>
           {ticket.title}
-          <TicketMarkerBadges effort={ticket.effort} model={ticket.model} />
+          {ticket.pending
+            ? <TicketMarkerControls projectId={params.projectId} ticket={ticket} />
+            : <TicketMarkerBadges effort={ticket.effort} model={ticket.model} />}
         </td>
         <td className="py-1.5">
           <div className="flex items-center gap-2">
@@ -770,7 +773,9 @@ export function ProjectSettings() {
                         <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketId}</td>
                         <td className="py-1.5 pr-3 text-gray-300">
                           {ticket.title}
-                          <TicketMarkerBadges effort={ticket.effort} model={ticket.model} />
+                          {ticket.pending
+                            ? <TicketMarkerControls projectId={params.projectId} ticket={ticket} />
+                            : <TicketMarkerBadges effort={ticket.effort} model={ticket.model} />}
                         </td>
                         <td className="py-1.5">
                           <div className="flex items-center gap-2">

@@ -138,8 +138,8 @@ effective ticket effort = ticket marker ?? Project.ticketEffort ?? GlobalConfig.
   back to follow-global.
 - **Per-ticket marker** — a line in the ticket file exactly matching
   `Effort: <level>` at column 0 (conventionally directly under the title; the
-  ticket TEMPLATE documents it). Set by editing the ticket file — there is no
-  per-row editor; the queue row shows a small muted badge when a marker is present.
+  ticket TEMPLATE documents it). Set either by editing the ticket file or, since
+  T-109, straight from the row's effort control on the Tickets tab.
 
 Same always-pass principle as chat effort (Neal): the runner **always** passes
 `--effort` to all **four** of its `claude` spawns — coding, handoff recovery, QA,
@@ -165,8 +165,8 @@ effective ticket model = ticket marker ?? Project.ticketModel ?? GlobalConfig.ti
   picking from the model dialog commits immediately, clearing it saves null.
 - **Per-ticket marker** — a line in the ticket file exactly matching `Model: <id>` at
   column 0 (conventionally under the title, like the `Effort:` marker; the ticket
-  TEMPLATE documents both). No per-row editor — the queue/backlog row shows a muted
-  badge beside the effort badge when a marker is present.
+  TEMPLATE documents both). Set by editing the ticket file, or since T-109 from the
+  row's model chip on the Tickets tab.
 
 Unlike effort's five fixed levels, a model is **free text** at every layer: ids can't
 be enumerated, so any single whitespace-free token is accepted and passed straight to
@@ -174,6 +174,38 @@ be enumerated, so any single whitespace-free token is accepted and passed straig
 failure as typing it into the global setting. A marker-shaped line that isn't the full
 shape (spaces in the value, say) is ignored *with a warning on the runner's stderr*,
 never silently.
+
+### Setting both markers from the ticket table (T-109)
+
+Both markers are editable **inline on the row**, which is where you actually triage:
+you scan the pending list and pin a bigger model on the architecture ticket, a
+smaller one on the rote ticket, in a couple of taps. Each **pending queue row** and
+each **backlog row** carries two low-emphasis controls where the read-only badges
+used to be:
+
+- **Model chip** — reads the marker value, or a muted `model: default` when unset.
+  Tapping it opens the same model picker dialog the project/global fields use (the
+  probed live list), extended for row use with a free-text field for an arbitrary id
+  and, *only when a marker is currently set*, a **Use project default** action that
+  deletes the marker line.
+- **Effort control** — a compact ghost select: `default` plus the five levels.
+  Picking a level writes the marker; picking `default` removes it. Five enum values
+  don't warrant a dialog, and a native select is the mobile-friendly control.
+
+Completed ✅ / failed ❌ rows keep the **read-only badges** — run history isn't
+editable, the same asymmetry that governs move (T-104) and delete (T-108).
+
+Two consequences worth internalizing:
+
+- The ticket file stays the **single source of truth**. The row controls only rewrite
+  a marker line; the runner, the three-layer resolution chain, and the env handoff are
+  all untouched. Setting a marker from a row and typing the same line into the editor
+  are the same act.
+- Marker edits are **not blocked during a run**, unlike Backlog/Promote/Delete. A
+  marker edit changes ticket *content*, not a list file, so it can't race the runner's
+  own `queue.txt` rewrite. The runner reads a ticket's markers once, when it starts
+  that ticket — so an edit mid-run either lands before that read or governs the next
+  run. Nothing in between.
 
 All four spawns run on the one resolved model, the project/global value is fixed at
 spawn while the marker is read per ticket — so a `Run All` batch gives each ticket its
