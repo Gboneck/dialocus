@@ -22,7 +22,12 @@ export type RunStep = {
 // the ticket file and its run logs.
 export type TicketRow = {
   filename: string
+  // The runner's id for this ticket — keys its run status and log endpoints.
   ticketId: string
+  // The `T-NNN` number, or null when the ticket has none: a backlog ticket is
+  // parked and therefore unnumbered (T-110). Display this, never `ticketId`,
+  // whose fallback for an unnumbered ticket is the filename slug.
+  ticketNumber: string | null
   title: string
   completed: boolean
   // A plain, unmarked line — what the runner executes next, and the only kind of
@@ -87,8 +92,10 @@ export const projectsApi = {
     fetchJSON<{ tickets: TicketRow[]; backlog: TicketRow[]; isRunning: boolean }>(`${BASE}/projects/${id}/tickets/queue`),
   // Promote a backlog ticket into the queue (`to: 'queue'`), or park a pending
   // queue ticket (`to: 'backlog'`). 409s while a ticket run holds the lockfile.
+  // The move renames the ticket file — promoting assigns the next free number,
+  // demoting strips it (T-110) — so the response carries the new filename.
   ticketMove: (id: string, body: { filename: string; to: 'queue' | 'backlog' }) =>
-    fetchJSON<{ ok: boolean }>(`${BASE}/projects/${id}/tickets/move`, {
+    fetchJSON<{ ok: boolean; filename: string }>(`${BASE}/projects/${id}/tickets/move`, {
       method: 'POST',
       body: JSON.stringify(body),
     }),

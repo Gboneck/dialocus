@@ -652,7 +652,47 @@ Three sharp edges around the row shape returned by `GET /tickets/queue`:
    converse is equally load-bearing: a handler that rewrites ticket **content** must
    *not* take it — `PUT /tickets/:filename/markers` (T-109) and the editor-modal save
    are both deliberately unguarded, because the runner reads a ticket's markers once at
-   `run_ticket()` start and there is no list file to race.
+   `run_ticket()` start and there is no list file to race. (Move is now *both* — it
+   rewrites lists **and** ticket content — and it keeps the 409, because the list
+   rewrite is the part that races.)
+
+**Ticket numbers are queue membership, not identity (T-110).** `T-NNN` says "scheduled
+to run, at this position", so `POST /tickets/move` **renames the ticket file**: promote
+assigns `nextTicketNumber`, demote calls `stripTicketNumber`, and both then rewrite the
+file's `# ` heading via `setTicketHeading`. The heading is not cosmetic — `run_ticket()`
+embeds the ticket file in the coding agent's prompt, so an H1 that disagrees with the
+filename actively misleads the agent. The four helpers are pure and unit-tested in
+`ticket-lists.ts`. Sharp edges:
+
+- **Never reuse a number.** `nextTicketNumber` is max+1 over *three* sources — every
+  line of `queue.txt` (including `✅`/`❌` history), every line of `backlog.txt`, and
+  every `docs/tickets/*.md` filename — never lowest-free. `logs/<id>.log` and
+  `logs/<id>-status.json` are keyed by ticket number, so recycling `T-104` would show
+  the previous T-104's run history on the new one. Scanning the history lines *and* the
+  directory means a number stays spent after its ticket is deleted or unlisted.
+- **The title comes from the H1, not the filename.** `ticketTitleFromContent` reads the
+  existing heading and strips any `T-NNN: `. The slug has already thrown away the
+  human title's capitalization and punctuation, so re-deriving from it would degrade the
+  title a little on every trip through the backlog. `titleFromTicketFilename` is the
+  fallback for a file with no H1 — and a file with no `# ` line is returned **untouched**
+  rather than given an invented heading.
+- **`ticketIdFromFilename` is not touched.** It is the mirror of
+  `ticket_id_from_filename()` in `run-tickets.sh`, and the runner only ever sees queue
+  tickets. Its fallback for an unnumbered name is the filename slug — a usable log key,
+  but not a ticket number. So the row shape carries a **separate nullable
+  `ticketNumber`** for display (`—` when null), and the two must not be conflated: making
+  `ticketId` nullable would break run-status lookup for the legacy unnumbered queue
+  tickets that T-067 explicitly supports.
+- **Write-then-unlink, and 409 on collision.** The new file is written before the old is
+  unlinked, so a crash between them leaves both (the stale one referenced by no list —
+  recoverable) rather than neither. If the computed name already exists on disk the move
+  409s instead of clobbering it. A move whose `.md` file is missing renames nothing and
+  still moves the line, because a list line with no file already renders as a row.
+- **Old numbered backlog tickets are not migrated.** lexome's `backlog.txt` still lists
+  `T-012-…`. Promoting one renumbers it, since the rename is strip-then-add. Relatedly,
+  the tech-lead prompt now says: tickets written straight to `backlog.txt` are born
+  unnumbered (`<slug>.md`, `# Title`); only queued tickets get `T-NNN`.
+  `draftTicketFromProposal` always appends to `queue.txt`, so it still numbers.
 
 At each phase transition, `run_ticket` writes `$LOG_DIR/<ticket_id>-status.json`:
 ```json

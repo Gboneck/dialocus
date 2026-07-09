@@ -426,6 +426,33 @@ The safety property is structural, not a flag: `next_ticket()` in `run-tickets.s
 
 **Promote** moves a line from `backlog.txt` to the **end** of `queue.txt` (so it runs after everything already pending). **Demote** ("Backlog" on a queue row) moves it the other way. Both are the same `POST /api/projects/:id/tickets/move` with `to: 'queue' | 'backlog'`.
 
+### A ticket number means "scheduled to run" (T-110)
+
+`T-NNN` is **not** a ticket's identity. It is a queue-membership fact: *this ticket is scheduled, at this position in the sequence.* Only queued tickets have one.
+
+Consequently **move is not a pure line rewrite** — it renames the ticket's `.md` file, and rewrites the file's `# ` heading to match:
+
+| | filename | H1 |
+|---|---|---|
+| demote | `T-104-backlog-ticket-queue.md` → `backlog-ticket-queue.md` | `# T-104: Backlog ticket queue` → `# Backlog ticket queue` |
+| promote | `backlog-ticket-queue.md` → `T-NNN-backlog-ticket-queue.md` | `# Backlog ticket queue` → `# T-NNN: Backlog ticket queue` |
+
+The heading is rewritten because the runner **embeds the ticket file in the coding agent's prompt**: a heading that disagrees with its own filename actively misleads the agent. The new title is read from the *existing H1*, not re-derived from the filename slug — the slug has thrown away the human title's capitalization and punctuation, so a round trip through the backlog would otherwise degrade it. A ticket file with no `# ` heading is left alone rather than given an invented one.
+
+**Numbers are never reused.** The next number is one past the highest `T-NNN` found anywhere: every line of `queue.txt` **including `✅`/`❌` history**, every line of `backlog.txt`, and every `docs/tickets/*.md` filename. Never the lowest free one — gaps stay gaps. Reuse would collide with the previous holder's `logs/T-104.log` and `logs/T-104-status.json`, which are keyed by ticket number; scanning all three sources means a number stays spent even after its ticket is deleted, as long as a history line or the file survives.
+
+The rule this solves: a demoted ticket used to carry its number into the backlog and keep it forever, reserving a number for work that might never run, and — if promoted a month later — running *out of order* under a stale number.
+
+Three consequences worth knowing:
+
+- **Backlog rows have no ID.** The table renders `—`. (The ID column shows the number, never the `ticketIdFromFilename` fallback, which for an unnumbered ticket is the filename slug — a usable log key, but not a ticket number.)
+- **Already-numbered backlog tickets from before this change are not migrated.** Promoting one *replaces* its stale number with a fresh one — the rename is strip-then-add, the same code path as an unnumbered ticket. Its row shows the old number until then.
+- **The tech-lead agent no longer numbers backlog tickets.** A ticket written straight to `backlog.txt` is born as `<slug>.md` with a plain `# Title`; only a ticket it lists in `queue.txt` gets `T-NNN-<slug>.md`. Promotion is what assigns the number, so picking one for a parked ticket could only ever be wrong later. (`draftTicketFromProposal` always appends to `queue.txt`, so it still numbers.)
+
+`✅`/`❌` lines remain immutable and unmovable — nothing here touches them, and a completed ticket keeps its number forever.
+
+Two guards: the move refuses with **409** if the computed new filename already exists on disk (rather than clobbering an unrelated ticket), and the ticket file is **written under its new name before the old one is unlinked**, so a crash between the two leaves both files — the stale one unreferenced by any list — rather than neither. A move whose `.md` file is missing entirely renames nothing and still moves the line, since a list line without a file already renders as a row.
+
 **Only plain, unmarked lines move.** A line prefixed `✅` (done) or `❌` (failed) is run history written by the runner; it stays in `queue.txt` forever and a move of it is refused (404). This is why a queue row has three states, and why `pending` is *not* `!completed`:
 
 | line | `completed` | `pending` | runner runs it? | movable? |

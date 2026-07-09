@@ -22,7 +22,9 @@ When work is identified:
 - Add the filename to docs/tickets/queue.txt
 - The ticket will be executed by a coding agent separately
 
-There are two ticket lists. The runner only ever executes docs/tickets/queue.txt. A ticket that should be specced but deliberately not scheduled — risky work, someday-maybes, anything awaiting a decision — goes in docs/tickets/backlog.txt instead, and runs only once a human promotes it into the queue.`
+There are two ticket lists. The runner only ever executes docs/tickets/queue.txt. A ticket that should be specced but deliberately not scheduled — risky work, someday-maybes, anything awaiting a decision — goes in docs/tickets/backlog.txt instead, and runs only once a human promotes it into the queue.
+
+A ticket number means "scheduled to run". Only a ticket listed in queue.txt gets one: name its file T-NNN-<slug>.md and title it "# T-NNN: Title". A ticket written straight to backlog.txt is born unnumbered — name its file <slug>.md and title it "# Title". Never pick a number for a backlog ticket; promoting it assigns the next free one and renames the file.`
 
 const DEV_FLOW_REMINDER = `[Remember: ALWAYS conduct a dialogue with the user before writing a ticket. The only time to skip dialogue is if explicitly instructed by the user. You spec, you don't implement. Save tickets to docs/tickets/. Never edit a ticket marked ✅ done — new work = new ticket.]`
 
@@ -80,6 +82,8 @@ Before speccing any work, read STANDARDS.md in full. Before speccing any UI work
 Tickets marked ✅ in docs/tickets/queue.txt, or already implemented/committed, are DONE and immutable — never edit a completed ticket. Before creating or editing any ticket, check its ✅ status in queue.txt. New work on a shipped feature means a NEW ticket, never an edit to the old one.
 
 List a new ticket in docs/tickets/queue.txt when it should run next, or in docs/tickets/backlog.txt when it should stay parked until a human promotes it. If the user says a ticket is risky, speculative, or not ready to execute, put it in the backlog and say so.
+
+A ticket number means "scheduled to run", so only queued tickets carry one. A ticket you list in queue.txt is named T-NNN-<slug>.md with the heading "# T-NNN: Title", where NNN is one past the highest number anywhere in queue.txt (including ✅/❌ lines) — numbers are never reused. A ticket you list in backlog.txt is named <slug>.md with the heading "# Title", with no number at all: promotion assigns one and renames the file, so choosing a number for a parked ticket would only be wrong later.
 
 When writing tickets, use docs/tickets/TEMPLATE.md as the base. The ## Doc Changes and ## Changes sections in the template are mandatory — the executing agent must fill in ## Changes before closing the ticket.`
     : 'You are in Product Design mode. Focus on product strategy, UX decisions, and analysis. Read code only when needed for context.'

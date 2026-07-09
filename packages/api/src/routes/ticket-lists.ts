@@ -85,3 +85,68 @@ export function removeTicket({ content, filename }: { content: string; filename:
     .filter((line) => ticketFilenameOnLine(line) !== filename)
     .join('\n')
 }
+
+// A ticket's number is not stored anywhere: it lives in the `T-NNN-` filename
+// prefix, and its presence is exactly what marks the ticket as scheduled to run.
+// So demoting to the backlog strips the prefix and promoting adds a fresh one
+// (T-110) — the four helpers below are that rename, plus the H1 rewrite that
+// keeps the file from contradicting its own name.
+
+const NUMBER_PREFIX = /^T-\d+-/
+// Anchored, like ticketIdFromFilename()'s /^T-\d+/: only a leading `T-NNN` is a
+// ticket number. A slug that happens to contain `T-12` mid-name is not one.
+const LEADING_NUMBER = /^T-(\d+)/
+const HEADING_LINE = /^# (.*)$/m
+
+// Zero-padded to 3 digits, and wider once the count outgrows `T-999`.
+function padTicketNumber(number: number): string {
+  return String(number).padStart(3, '0')
+}
+
+// `T-104-foo.md` → `foo.md`. Idempotent: a name with no number is returned as-is.
+export function stripTicketNumber(filename: string): string {
+  return filename.replace(NUMBER_PREFIX, '')
+}
+
+// Prefix `filename` with `number`, replacing any number it already carries — the
+// promote-an-already-numbered-backlog-ticket case is just strip-then-add.
+export function numberTicketFilename({ filename, number }: { filename: string; number: number }): string {
+  return `T-${padTicketNumber(number)}-${stripTicketNumber(filename)}`
+}
+
+// The next number to hand out: one past the highest ever seen. Numbers are never
+// reused, because `logs/<ticketId>.log` and `logs/<ticketId>-status.json` are
+// keyed by ticket id — recycling `T-104` would collide with the previous T-104's
+// run history. Callers pass every line of both lists (✅/❌ history included, so
+// a completed ticket's number stays spent) and every `docs/tickets/*.md`
+// filename (so a number survives its ticket being unlisted).
+export function nextTicketNumber({ lines, filenames }: { lines: string[]; filenames: string[] }): number {
+  const names = [...lines.map(ticketFilenameOnLine), ...filenames]
+  const numbers = names.map((name) => Number(name.match(LEADING_NUMBER)?.[1] ?? 0))
+  return Math.max(0, ...numbers) + 1
+}
+
+// The ticket's human title: its H1 text with any `T-NNN: ` prefix stripped. Null
+// when the file has no H1 — the caller then falls back to the filename slug.
+// Reading the H1 rather than the slug preserves capitalization and punctuation.
+export function ticketTitleFromContent(content: string): string | null {
+  const heading = content.match(HEADING_LINE)
+  return heading ? heading[1].replace(/^T-\d+:\s*/, '').trim() : null
+}
+
+// Rewrite the first `# ` line to `# T-NNN: <title>`, or `# <title>` when
+// `number` is null (a demote). Content with no `# ` line is returned untouched:
+// a ticket that never had a heading doesn't grow one here.
+export function setTicketHeading({
+  content,
+  number,
+  title,
+}: {
+  content: string
+  number: number | null
+  title: string
+}): string {
+  const prefix = number === null ? '' : `T-${padTicketNumber(number)}: `
+  // Function replacer, so a `$&` or `$1` in a human-written title is a literal.
+  return content.replace(HEADING_LINE, () => `# ${prefix}${title}`)
+}

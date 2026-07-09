@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
-import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -540,4 +540,155 @@ test('PUT markers: succeeds while a run holds the lockfile', async () => {
 
   assert.equal(res.statusCode, 200)
   assert.equal(parseTicketEffort({ content: read(join(ticketsDir, 'T-002-pending.md')) }), 'max')
+})
+
+// --- POST /api/projects/:id/tickets/move (T-104, renumbering added in T-110) ---
+//
+// A ticket number means "scheduled to run", so the move renames the ticket file:
+// demote strips the number, promote assigns the next free one. Fixtures from
+// makeTicketProject; ticket bodies get real `# T-NNN: Title` headings first,
+// since the H1 is rewritten in lockstep with the filename.
+
+function moveTicket({ projectId, filename, to }: {
+  projectId: string
+  filename: string
+  to: 'queue' | 'backlog'
+}) {
+  return ticketApp.inject({
+    method: 'POST',
+    url: `/api/projects/${projectId}/tickets/move`,
+    payload: { filename, to },
+  })
+}
+
+// Give the fixture tickets headings a human would have written — mixed case and
+// punctuation the filename slug has thrown away, so a slug-derived title is
+// visibly wrong if the H1 rewrite ever falls back to one.
+async function writeTicketHeadings(ticketsDir: string): Promise<void> {
+  await writeFile(join(ticketsDir, 'T-002-pending.md'), "# T-002: Pending ticket's title\n\nBody.\n")
+  await writeFile(join(ticketsDir, 'T-003-parked.md'), '# T-003: Parked ticket\n\nBody.\n')
+}
+
+test('move: demote strips the number from the filename and the H1', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: false })
+  await writeTicketHeadings(ticketsDir)
+
+  const res = await moveTicket({ projectId, filename: 'T-002-pending.md', to: 'backlog' })
+
+  assert.equal(res.statusCode, 200)
+  assert.equal(res.json().filename, 'pending.md')
+  assert.equal(exists(join(ticketsDir, 'T-002-pending.md')), false, 'old file unlinked')
+  assert.equal(read(join(ticketsDir, 'pending.md')), "# Pending ticket's title\n\nBody.\n")
+  assert.equal(read(join(ticketsDir, 'queue.txt')), '# tickets\n✅ T-001-done.md\n')
+  assert.equal(read(join(ticketsDir, 'backlog.txt')), 'T-003-parked.md\npending.md\n')
+})
+
+// The number is one past the highest anywhere — including the ✅ history line
+// and the backlog — never the number the ticket used to carry.
+test('move: promote assigns max+1 across both lists and the tickets directory', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: false })
+  await writeTicketHeadings(ticketsDir)
+  await writeFile(join(ticketsDir, 'T-050-orphan.md'), '# T-050: Orphan\n')
+
+  const res = await moveTicket({ projectId, filename: 'T-003-parked.md', to: 'queue' })
+
+  assert.equal(res.statusCode, 200)
+  assert.equal(res.json().filename, 'T-051-parked.md', 'max is the orphan file, not any list line')
+  assert.equal(exists(join(ticketsDir, 'T-003-parked.md')), false)
+  assert.equal(read(join(ticketsDir, 'T-051-parked.md')), '# T-051: Parked ticket\n\nBody.\n')
+  assert.equal(read(join(ticketsDir, 'queue.txt')), '# tickets\n✅ T-001-done.md\nT-002-pending.md\nT-051-parked.md\n')
+  assert.equal(read(join(ticketsDir, 'backlog.txt')), '')
+})
+
+// Demote then promote: the ticket must not get its old number back.
+test('move: a demoted ticket promoted again gets a fresh number, not its old one', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: false })
+  await writeTicketHeadings(ticketsDir)
+
+  await moveTicket({ projectId, filename: 'T-002-pending.md', to: 'backlog' })
+  const res = await moveTicket({ projectId, filename: 'pending.md', to: 'queue' })
+
+  assert.equal(res.statusCode, 200)
+  assert.equal(res.json().filename, 'T-004-pending.md', 'T-003 is taken by the parked ticket')
+  assert.equal(read(join(ticketsDir, 'T-004-pending.md')), "# T-004: Pending ticket's title\n\nBody.\n")
+})
+
+// Backlog tickets numbered before T-110 exist in the wild and are not migrated;
+// promoting one renumbers it, because the rename is strip-then-add.
+test('move: promoting an already-numbered backlog ticket replaces its stale number', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: false })
+  await writeTicketHeadings(ticketsDir)
+
+  const res = await moveTicket({ projectId, filename: 'T-003-parked.md', to: 'queue' })
+
+  assert.equal(res.statusCode, 200)
+  assert.equal(res.json().filename, 'T-004-parked.md')
+  assert.equal(exists(join(ticketsDir, 'T-003-parked.md')), false)
+  assert.equal(read(join(ticketsDir, 'T-004-parked.md')), '# T-004: Parked ticket\n\nBody.\n')
+})
+
+// lexome's backlog carries load-bearing `#` comments about run order.
+test('move: comment lines in the backlog survive a demote and a promote', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: false })
+  await writeTicketHeadings(ticketsDir)
+  await writeFile(join(ticketsDir, 'backlog.txt'), '# parked, do not run\nT-003-parked.md\n')
+
+  await moveTicket({ projectId, filename: 'T-002-pending.md', to: 'backlog' })
+  assert.equal(read(join(ticketsDir, 'backlog.txt')), '# parked, do not run\nT-003-parked.md\npending.md\n')
+
+  await moveTicket({ projectId, filename: 'pending.md', to: 'queue' })
+  assert.equal(read(join(ticketsDir, 'backlog.txt')), '# parked, do not run\nT-003-parked.md\n')
+})
+
+// The runner rewrites queue.txt itself, so a move mid-run could clobber a ✅.
+// The 409 must fire before any rename touches the disk.
+test('move: 409 while a run holds the lockfile, and no file is renamed', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: true })
+  await writeTicketHeadings(ticketsDir)
+
+  const res = await moveTicket({ projectId, filename: 'T-002-pending.md', to: 'backlog' })
+
+  assert.equal(res.statusCode, 409)
+  assert.equal(res.json().error, 'Ticket run in progress')
+  assert.equal(exists(join(ticketsDir, 'T-002-pending.md')), true, 'ticket file must survive')
+  assert.equal(exists(join(ticketsDir, 'pending.md')), false, 'no renamed file')
+  assert.equal(read(join(ticketsDir, 'queue.txt')), QUEUE_WITH_HISTORY, 'queue.txt byte-identical')
+  assert.equal(read(join(ticketsDir, 'backlog.txt')), BACKLOG, 'backlog.txt byte-identical')
+})
+
+// Never clobber an unrelated ticket that already owns the stripped name.
+test('move: 409 when the renamed file would overwrite an existing ticket', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: false })
+  await writeTicketHeadings(ticketsDir)
+  await writeFile(join(ticketsDir, 'pending.md'), '# Someone else\n')
+
+  const res = await moveTicket({ projectId, filename: 'T-002-pending.md', to: 'backlog' })
+
+  assert.equal(res.statusCode, 409)
+  assert.equal(read(join(ticketsDir, 'pending.md')), '# Someone else\n', 'the squatter is untouched')
+  assert.equal(read(join(ticketsDir, 'queue.txt')), QUEUE_WITH_HISTORY, 'lists untouched')
+  assert.equal(read(join(ticketsDir, 'backlog.txt')), BACKLOG)
+})
+
+// A list line whose .md file is gone already renders as a row; moving it must
+// still move the line rather than 500.
+test('move: a missing ticket file renames nothing but still moves the line', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: false })
+  await unlink(join(ticketsDir, 'T-002-pending.md'))
+
+  const res = await moveTicket({ projectId, filename: 'T-002-pending.md', to: 'backlog' })
+
+  assert.equal(res.statusCode, 200)
+  assert.equal(read(join(ticketsDir, 'backlog.txt')), 'T-003-parked.md\npending.md\n')
+})
+
+// ✅/❌ lines are immutable run history: neither movable nor renamable.
+test('move: 404 for a ✅ history line, and the ticket file keeps its number', async () => {
+  const { projectId, ticketsDir } = await makeTicketProject({ running: false })
+
+  const res = await moveTicket({ projectId, filename: 'T-001-done.md', to: 'backlog' })
+
+  assert.equal(res.statusCode, 404)
+  assert.equal(exists(join(ticketsDir, 'T-001-done.md')), true)
+  assert.equal(read(join(ticketsDir, 'queue.txt')), QUEUE_WITH_HISTORY)
 })

@@ -160,8 +160,13 @@ export function ProjectSettings() {
   const ticketMoveMutation = useMutation({
     mutationFn: (move: { filename: string; to: 'queue' | 'backlog' }) =>
       projectsApi.ticketMove(params.projectId, move),
-    onSuccess: () => {
+    // The move renames the ticket file (T-110), so the old filename's cached
+    // content must go too — otherwise opening the editor right after a move
+    // loads the pre-move content under a filename that no longer exists, and
+    // saving it recreates the old file.
+    onSuccess: (_result, move) => {
       queryClient.invalidateQueries({ queryKey: ['ticketQueue', params.projectId] })
+      queryClient.invalidateQueries({ queryKey: ['ticketContent', params.projectId, move.filename] })
     },
   })
   const movingFilename = ticketMoveMutation.isPending ? ticketMoveMutation.variables.filename : null
@@ -247,11 +252,11 @@ export function ProjectSettings() {
 
     return (
       <tr
-        key={ticket.ticketId}
+        key={ticket.filename}
         className="border-b border-gray-700/50 cursor-pointer hover:bg-gray-700/30"
         onClick={() => setEditingTicketFilename(ticket.filename)}
       >
-        <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketId}</td>
+        <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketNumber ?? <span className="text-gray-600">—</span>}</td>
         <td className={`py-1.5 pr-3 ${ticket.completed ? 'text-gray-500' : 'text-gray-300'}`}>
           {ticket.title}
           {ticket.pending
@@ -766,11 +771,14 @@ export function ProjectSettings() {
                   <tbody>
                     {ticketQueue.backlog.map((ticket) => (
                       <tr
-                        key={ticket.ticketId}
+                        key={ticket.filename}
                         className="border-b border-gray-700/50 cursor-pointer hover:bg-gray-700/30"
                         onClick={() => setEditingTicketFilename(ticket.filename)}
                       >
-                        <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketId}</td>
+                        {/* Parked tickets are unnumbered (T-110), so this is `—` for all but
+                            the legacy backlog tickets numbered before that rule; promoting one
+                            replaces its stale number rather than keeping it. */}
+                        <td className="py-1.5 pr-3 font-mono text-gray-400">{ticket.ticketNumber ?? <span className="text-gray-600">—</span>}</td>
                         <td className="py-1.5 pr-3 text-gray-300">
                           {ticket.title}
                           {ticket.pending

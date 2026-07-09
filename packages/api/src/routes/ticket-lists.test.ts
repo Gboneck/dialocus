@@ -1,6 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { appendTicket, isPlainTicketLine, removeMovableTicket, removeTicket, renameTicket, ticketFilenameOnLine } from './ticket-lists.js'
+import {
+  appendTicket,
+  isPlainTicketLine,
+  nextTicketNumber,
+  numberTicketFilename,
+  removeMovableTicket,
+  removeTicket,
+  renameTicket,
+  setTicketHeading,
+  stripTicketNumber,
+  ticketFilenameOnLine,
+  ticketTitleFromContent,
+} from './ticket-lists.js'
 
 const QUEUE = [
   '# Ticket queue',
@@ -112,4 +124,112 @@ test('removeTicket: keeps comments and other tickets', () => {
   const content = removeTicket({ content: QUEUE, filename: 'T-003-pending.md' })
   assert.equal(content.includes('# Ticket queue'), true)
   assert.equal(content.includes('✅ T-001-done.md'), true)
+})
+
+// --- Ticket numbering (T-110) ---
+//
+// A number means "scheduled to run": demote strips it, promote assigns a fresh one.
+
+test('stripTicketNumber: drops a T-NNN- prefix, and is idempotent', () => {
+  assert.equal(stripTicketNumber('T-104-backlog-ticket-queue.md'), 'backlog-ticket-queue.md')
+  assert.equal(stripTicketNumber('backlog-ticket-queue.md'), 'backlog-ticket-queue.md')
+  assert.equal(stripTicketNumber(stripTicketNumber('T-104-foo.md')), 'foo.md')
+})
+
+test('stripTicketNumber: only a leading number is a ticket number', () => {
+  assert.equal(stripTicketNumber('fix-T-104-regression.md'), 'fix-T-104-regression.md')
+})
+
+test('numberTicketFilename: numbers an unnumbered name, padding to 3 digits', () => {
+  assert.equal(numberTicketFilename({ filename: 'foo.md', number: 7 }), 'T-007-foo.md')
+  assert.equal(numberTicketFilename({ filename: 'foo.md', number: 110 }), 'T-110-foo.md')
+})
+
+// Promoting a backlog ticket that still carries a number from before T-110: the
+// rename is strip-then-add, so the stale number is replaced, never doubled.
+test('numberTicketFilename: replaces an existing number rather than prefixing it', () => {
+  assert.equal(numberTicketFilename({ filename: 'T-012-old.md', number: 111 }), 'T-111-old.md')
+})
+
+test('numberTicketFilename: a number past 999 is widened, not truncated', () => {
+  assert.equal(numberTicketFilename({ filename: 'foo.md', number: 1000 }), 'T-1000-foo.md')
+})
+
+test('nextTicketNumber: one past the highest number in the lists', () => {
+  const lines = ['# comment', 'T-003-pending.md', 'T-005-parked.md']
+  assert.equal(nextTicketNumber({ lines, filenames: [] }), 6)
+})
+
+// A completed ticket's number stays spent forever: logs/T-001.log is keyed by it.
+test('nextTicketNumber: reads numbers off ✅/❌ history lines', () => {
+  const lines = ['✅ T-009-done.md', '❌ T-012-failed.md', 'T-002-pending.md']
+  assert.equal(nextTicketNumber({ lines, filenames: [] }), 13)
+})
+
+// A ticket deleted from both lists still owns its number while its file survives.
+test('nextTicketNumber: considers filenames absent from every list', () => {
+  assert.equal(nextTicketNumber({ lines: ['T-002-pending.md'], filenames: ['T-050-orphan.md'] }), 51)
+})
+
+test('nextTicketNumber: 1 when nothing is numbered', () => {
+  assert.equal(nextTicketNumber({ lines: [], filenames: [] }), 1)
+  assert.equal(nextTicketNumber({ lines: ['# comment', '', 'unnumbered.md'], filenames: [] }), 1)
+})
+
+// max+1, never lowest-free: reuse would collide with the old T-002's run logs.
+test('nextTicketNumber: a gap in the sequence is never filled', () => {
+  assert.equal(nextTicketNumber({ lines: ['T-001-a.md', 'T-004-d.md'], filenames: [] }), 5)
+})
+
+test('setTicketHeading: adds a number to a plain heading', () => {
+  assert.equal(
+    setTicketHeading({ content: '# Backlog ticket queue\n\nBody.\n', number: 104, title: 'Backlog ticket queue' }),
+    '# T-104: Backlog ticket queue\n\nBody.\n',
+  )
+})
+
+test('setTicketHeading: strips the number when demoting', () => {
+  assert.equal(
+    setTicketHeading({ content: '# T-104: Backlog ticket queue\n\nBody.\n', number: null, title: 'Backlog ticket queue' }),
+    '# Backlog ticket queue\n\nBody.\n',
+  )
+})
+
+test('setTicketHeading: replaces an existing number', () => {
+  assert.equal(
+    setTicketHeading({ content: '# T-012: Old\n', number: 111, title: 'Old' }),
+    '# T-111: Old\n',
+  )
+})
+
+// The title comes from the H1, not the filename slug, so the human's
+// capitalization and punctuation survive a round trip through the backlog.
+test('setTicketHeading: preserves the title exactly as written', () => {
+  const content = "# T-104: Neal's tickets: don't re-slug them!\n"
+  const title = ticketTitleFromContent(content)
+  assert.equal(title, "Neal's tickets: don't re-slug them!")
+  assert.equal(setTicketHeading({ content, number: null, title: title! }), "# Neal's tickets: don't re-slug them!\n")
+})
+
+test('setTicketHeading: rewrites only the first heading, leaving body ## sections alone', () => {
+  const content = '# T-104: Title\n\n## Goal\n\n# not-a-heading-in-prose\n'
+  assert.equal(setTicketHeading({ content, number: null, title: 'Title' }), '# Title\n\n## Goal\n\n# not-a-heading-in-prose\n')
+})
+
+// Don't invent a heading for a file that never had one.
+test('setTicketHeading: content with no `# ` line is returned untouched', () => {
+  const content = '## Goal\n\nNo H1 here.\n'
+  assert.equal(setTicketHeading({ content, number: 5, title: 'Whatever' }), content)
+})
+
+test('setTicketHeading: number → strip → number round-trips to the original heading', () => {
+  const original = '# T-104: Backlog ticket queue\n\nBody.\n'
+  const title = ticketTitleFromContent(original)!
+  const stripped = setTicketHeading({ content: original, number: null, title })
+  assert.equal(setTicketHeading({ content: stripped, number: 104, title }), original)
+})
+
+test('ticketTitleFromContent: null when the file has no H1', () => {
+  assert.equal(ticketTitleFromContent('## Goal\n\nNo H1.\n'), null)
+  assert.equal(ticketTitleFromContent('# Plain title\n'), 'Plain title')
 })

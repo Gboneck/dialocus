@@ -4,7 +4,7 @@ import { spawn, execSync } from 'child_process'
 import type { ChildProcess } from 'child_process'
 import { openSync, closeSync, mkdirSync } from 'node:fs'
 import { createConnection } from 'node:net'
-import { readFile, writeFile, unlink, access, mkdir } from 'node:fs/promises'
+import { readFile, writeFile, unlink, access, mkdir, readdir } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getDb } from '../db.js'
@@ -15,7 +15,19 @@ import { resolveProjectDir } from '../project-paths.js'
 import { readSecretsStore, resolveEnvironment } from '../secrets-store.js'
 import type { SecretsStore } from '../secrets-store.js'
 import { SecretsLockedError } from '../secrets-crypto.js'
-import { appendTicket, isPlainTicketLine, removeMovableTicket, removeTicket, renameTicket, ticketFilenameOnLine } from './ticket-lists.js'
+import {
+  appendTicket,
+  isPlainTicketLine,
+  nextTicketNumber,
+  numberTicketFilename,
+  removeMovableTicket,
+  removeTicket,
+  renameTicket,
+  setTicketHeading,
+  stripTicketNumber,
+  ticketFilenameOnLine,
+  ticketTitleFromContent,
+} from './ticket-lists.js'
 
 // Walk up from this file to find the dialocus repo root (contains scripts/run-tickets.sh)
 export function dialocusRoot(): string {
@@ -195,7 +207,15 @@ const TicketMarkersBody = z.object({
 
 type TicketRow = {
   filename: string
+  // The runner's id for this ticket: what keys <ticketId>-status.json and
+  // <ticketId>.log. Always a string, because the runner always needs one.
   ticketId: string
+  // The `T-NNN` number, or null when the filename carries none — a backlog
+  // ticket (parked, unnumbered by design since T-110) or a legacy unnumbered
+  // queue ticket. Distinct from `ticketId`, whose fallback is the filename
+  // slug: a slug is a usable log key but not a ticket number, and the table
+  // must not display it as one.
+  ticketNumber: string | null
   title: string
   completed: boolean
   // A plain, unmarked line: what the runner will execute next, and the only
@@ -234,7 +254,8 @@ export async function readTicketListRows({
     const pending = isPlainTicketLine(line)
     const filename = ticketFilenameOnLine(line)
     const ticketId = ticketIdFromFilename(filename)
-    const title = filename.replace(/^T-\d+-/, '').replace(/^\d+-/, '').replace(/\.md$/, '').replace(/-/g, ' ')
+    const ticketNumber = filename.match(/^T-\d+/)?.[0] ?? null
+    const title = titleFromTicketFilename(filename)
 
     let runStatus: { phase: string; iteration: number } | null = null
     if (runStatusDir) {
@@ -259,8 +280,36 @@ export async function readTicketListRows({
       // ticket file missing or unreadable
     }
 
-    return { filename, ticketId, title, completed, pending, runStatus, effort, model }
+    return { filename, ticketId, ticketNumber, title, completed, pending, runStatus, effort, model }
   }))
+}
+
+// The ticket's display title, derived from its filename slug by dropping any
+// `T-NNN-` / `NN-` number prefix and the extension. Lossy — the slug has thrown
+// away the human title's capitalization and punctuation — so it is only a
+// fallback for a ticket file with no H1 to read the real title from.
+function titleFromTicketFilename(filename: string): string {
+  return filename.replace(/^T-\d+-/, '').replace(/^\d+-/, '').replace(/\.md$/, '').replace(/-/g, ' ')
+}
+
+// Every line of a ticket list, or none when the list file doesn't exist. Feeds
+// nextTicketNumber, which wants raw lines (✅/❌ markers and all), not rows.
+async function readTicketListLines(listPath: string): Promise<string[]> {
+  try {
+    return (await readFile(listPath, 'utf-8')).split('\n')
+  } catch {
+    return []
+  }
+}
+
+// Every ticket filename on disk, so a number stays spent even after its ticket
+// is dropped from both lists.
+async function readTicketFilenames(ticketsDir: string): Promise<string[]> {
+  try {
+    return (await readdir(ticketsDir)).filter((name) => name.endsWith('.md'))
+  } catch {
+    return []
+  }
 }
 
 // Apply the same line rewrite to both ticket lists — how a rename or delete of
@@ -472,6 +521,47 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     const { content: strippedSource, removed } = removeMovableTicket({ content: sourceContent, filename })
     if (!removed) return reply.code(404).send({ error: 'Ticket not found in source list' })
 
+    // A ticket number means "scheduled to run" (T-110), so the move renames the
+    // file: demoting strips the number, promoting assigns the next free one.
+    // Numbers are never reused — `nextTicketNumber` reads every line of both
+    // lists (✅/❌ history included) and every ticket filename on disk, so a
+    // recycled number can never collide with a past run's logs/<id>.log.
+    // `number` is null for a demote — it is both the new filename's prefix and
+    // the H1's, so the two can never drift apart.
+    const { newFilename, number } = await (async (): Promise<{ newFilename: string; number: number | null }> => {
+      if (to === 'backlog') return { newFilename: stripTicketNumber(filename), number: null }
+      const [queueLines, backlogLines, filenames] = await Promise.all([
+        readTicketListLines(join(ticketsDir, 'queue.txt')),
+        readTicketListLines(join(ticketsDir, 'backlog.txt')),
+        readTicketFilenames(ticketsDir),
+      ])
+      const number = nextTicketNumber({ lines: [...queueLines, ...backlogLines], filenames })
+      return { newFilename: numberTicketFilename({ filename, number }), number }
+    })()
+
+    // Never clobber an existing ticket. A demote whose stripped name is taken,
+    // or a promote racing another, stops here with both lists untouched.
+    if (newFilename !== filename) {
+      try {
+        await access(join(ticketsDir, newFilename))
+        return reply.code(409).send({ error: `Ticket file ${newFilename} already exists` })
+      } catch { /* free — safe to rename onto it */ }
+    }
+
+    // Rename the ticket file and rewrite its H1 to match, because the runner
+    // embeds the ticket file in the coding agent's prompt: a heading that
+    // disagrees with the filename actively misleads the agent. Write the new
+    // file before unlinking the old, so a crash between them leaves both (the
+    // stale one unreferenced by any list) rather than neither.
+    if (newFilename !== filename) {
+      try {
+        const content = await readFile(join(ticketsDir, filename), 'utf-8')
+        const title = ticketTitleFromContent(content) ?? titleFromTicketFilename(filename)
+        await writeFile(join(ticketsDir, newFilename), setTicketHeading({ content, number, title }), 'utf-8')
+        await unlink(join(ticketsDir, filename))
+      } catch { /* no ticket file: rename nothing, still move the line */ }
+    }
+
     // Remove before append. If the second write fails the ticket is listed
     // nowhere (its .md file still exists) — recoverable. The other order could
     // leave it in both lists, which for a demote means the runner still executes
@@ -482,9 +572,9 @@ export function registerServerRoutes({ app }: { app: FastifyInstance }): void {
     try {
       destContent = await readFile(destPath, 'utf-8')
     } catch { /* destination list doesn't exist yet — create it */ }
-    await writeFile(destPath, appendTicket({ content: destContent, filename }), 'utf-8')
+    await writeFile(destPath, appendTicket({ content: destContent, filename: newFilename }), 'utf-8')
 
-    return { ok: true }
+    return { ok: true, filename: newFilename }
   })
 
   // Get ticket run status (phase + steps)
