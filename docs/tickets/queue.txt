@@ -107,4 +107,4 @@
 ✅ T-108-row-level-ticket-delete.md
 ✅ T-109-row-level-model-effort-controls.md
 ✅ T-110-renumber-tickets-on-move.md
-T-111-untrack-logs-and-scrub-history.md
+✅ T-111-untrack-logs-and-scrub-history.md
