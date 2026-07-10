@@ -65,4 +65,23 @@ If nothing needed updating, say why.
 
 ## Changes
 
-<!-- Required: fill this in before closing the ticket -->
+**Done.** `/logs/` added to `.gitignore` (anchored, so it can't swallow a future `packages/*/src/logs/`), `git rm -r --cached logs` untracked 281 files, and `git filter-repo --path logs --invert-paths --force` erased the directory from all 174 commits. Re-added `origin`, force-pushed with `--force-with-lease` — **the push that the secret scanner had been blocking now succeeds.**
+
+**Verified:**
+- `git log --all --oneline -- logs` → 0 commits. `git ls-files logs` → 0 files.
+- Scanned all 27.5 MB of blob content across every object in every commit: **0 real `ya29.` tokens, 0 `AIzaSy` keys, 0 JWTs.** The only surviving literals are this ticket's own prose (`ya29.…`) and the example grep on line 29.
+- Every one of the 362 surviving files kept its **exact blob hash** (old `HEAD` tree minus `logs/` == new `HEAD~1` tree).
+- 5 commits disappeared (174 → 170, net of the new untrack commit). I checked each: `cleanup logs`, `push`, `T-027: stop message`, `T-088: host bootstrap cli`, `T-100: thread github account post bootstrap` — **all five touched only `logs/` files**, zero non-log content. No code was lost.
+- `logs/` on disk: all 285 entries intact (checksum manifest, 0 missing), including the live `.running` lockfile and this run's own growing `T-111.log`.
+- `git status` clean; a throwaway `logs/__scratch_test.txt` does not appear. `queue.txt` intact (110 lines); `T-110-status.json` still parses.
+- `tsc --noEmit`: exit 0, zero diagnostics, in all three packages.
+
+**Deviations from the spec.** Two, both safety-motivated:
+1. The spec's step 5 says to copy the backup back over `logs/`. **I did not restore**, because nothing was lost — `logs/` was already untracked when `filter-repo` ran, so the implied `reset --hard` had nothing to delete. A blind `cp -R` restore would have been *actively harmful*: the runner is appending to `logs/T-111.log` **right now** (this transcript), and the backup snapshot was already stale. I verified integrity against a checksum manifest instead. Backups remain at `/tmp/dialocus-logs-backup` and `/tmp/dialocus-prerewrite-backup/` (full `.git` tar + `--all` bundle).
+2. Used `--force-with-lease` rather than bare `--force`, after confirming `origin/main` (`a40c2f1`) was an ancestor of the old local `main` with 0 unique commits — so the force push provably destroyed nothing.
+
+**Not done, deliberately.** Google credentials are **not rotated** (out of scope, human follow-up) — and they still need to be: the repo is **public**, so those tokens were publicly exposed, and a force push does not un-expose a secret. GitHub no longer serves the old commit (API `422`) or the leaked blob (raw `404`), but that is not a substitute for rotation.
+
+**Found, out of scope, needs its own ticket.** **Managed projects still commit their logs.** The API copies `run-tickets.sh` into every managed project, where the same `git add -A` runs, but `ensureGitignored()` (`routes/secrets.ts:578`) is only ever called with `.env` — nothing puts `/logs/` in a managed project's `.gitignore`. Their histories are unscrubbed and each new run commits a fresh transcript. This is a live leak vector with the same shape as the one just fixed here.
+
+**Docs.** All four updated — none had claimed logs were committed, but all four were silent on a constraint that now governs behavior. `ENGINEERING.md` (logs gitignored, `format-stream.mjs` regenerated per run so untracking it is safe); `ENGINEERING_ZOOMED.md` (the rewrite, **all commit SHAs changed → other clones must re-clone or hard-reset, never merge**, plus the two things this didn't fix); `PRODUCT_ZOOMED.md` + `PRODUCT.md` (the user-visible consequence the spec didn't call out: run history is now **machine-local**, so a fresh clone or second machine shows the ✅/❌ line from `queue.txt` but **no phase badge and no transcript** for runs it didn't perform).

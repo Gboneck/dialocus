@@ -407,6 +407,8 @@ Ticket runs have two levels of state:
 
 **Per-ticket state** (from `<ticketId>-status.json`): `coding` → `testing` → `done` | `failed`. These are the phases shown as badges in the ticket table and as steps in the progress modal.
 
+**Run history is machine-local, not shared (T-111).** Everything under `logs/` — transcripts, `<ticketId>-status.json`, the `.running` lockfile — is gitignored and read from disk, never from a commit. Transcripts are raw agent output and had been committing real credentials, so they had to leave git. The product consequence: a **fresh clone, or the same project on a second machine, shows no run history** for tickets it did not itself run — the phase badge and log viewer come up empty, because the status JSON simply isn't there. A ticket's `✅`/`❌` line in `queue.txt` *is* committed, so the list still shows what ran and whether it passed; only the badge and the readable transcript behind it are local. This is why a missing status file renders as "no run" rather than an error, and why `hasRun` falls back to `ticket.completed`. A run log is an artifact of the machine that did the work, not a durable record of the project.
+
 **Global run state** (lockfile `logs/.running`): present while `run-tickets.sh` is executing. The API reads this on every `GET /tickets/queue` response and returns `isRunning: boolean`. The UI uses this to:
 - Disable "Run Next" and "Run All" buttons and show "Running..." label while a run is active
 - Show a "⚠ Run in progress / Force Unlock" row below the buttons
