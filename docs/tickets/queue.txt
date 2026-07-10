@@ -106,4 +106,4 @@
 ✅ T-107-per-ticket-and-per-project-runner-model.md
 ✅ T-108-row-level-ticket-delete.md
 ✅ T-109-row-level-model-effort-controls.md
-T-110-renumber-tickets-on-move.md
+✅ T-110-renumber-tickets-on-move.md
