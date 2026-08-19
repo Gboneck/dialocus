@@ -5,12 +5,11 @@
 # (see DEPLOYMENT.md). Idempotent — cached container state makes reruns
 # near-instant.
 #
-# Host choices are dictated by the remote environment's egress policy:
-# Docker Hub's layer CDN, repo.mongodb.org, and dl.google.com are blocked,
-# while mirror.gcr.io (Google's Docker Hub mirror), storage.googleapis.com,
-# and registry.npmjs.org are allowed. MongoDB therefore comes from
-# mirror.gcr.io, gcloud from its release bucket on storage.googleapis.com,
-# and mongosh from npm.
+# MongoDB runs as a native mongod process (no docker). The binary comes via
+# fetch-mongod.sh, which documents why the usual install channels (apt,
+# Homebrew, Docker Hub) don't work under this environment's egress policy.
+# gcloud comes from its release bucket on storage.googleapis.com and mongosh
+# from npm — the allowed hosts for each.
 set -euo pipefail
 
 # Web sessions only — local machines manage their own services.
@@ -27,26 +26,14 @@ mongo_is_up() {
 }
 
 if ! mongo_is_up; then
-  if ! docker info >/dev/null 2>&1; then
-    echo "[session-start] starting docker daemon"
-    dockerd >/var/log/dockerd.log 2>&1 &
-    for _ in $(seq 1 30); do docker info >/dev/null 2>&1 && break; sleep 1; done
-    docker info >/dev/null 2>&1 || { echo "[session-start] dockerd failed to start (see /var/log/dockerd.log)"; exit 1; }
-  fi
-
-  if docker inspect dev-mongo >/dev/null 2>&1; then
-    docker start dev-mongo >/dev/null
-  else
-    if ! docker image inspect mongo:7 >/dev/null 2>&1; then
-      echo "[session-start] pulling mongo:7 via mirror.gcr.io"
-      docker pull -q mirror.gcr.io/library/mongo:7
-      docker tag mirror.gcr.io/library/mongo:7 mongo:7
-    fi
-    docker run -d --name dev-mongo -p 27017:27017 --restart unless-stopped mongo:7 >/dev/null
-  fi
-
+  "$CLAUDE_PROJECT_DIR/.claude/hooks/fetch-mongod.sh"
+  mkdir -p /var/lib/mongodb /var/log
+  # --fork returns once the server is accepting connections; data in
+  # /var/lib/mongodb persists via the cached container state.
+  mongod --dbpath /var/lib/mongodb --logpath /var/log/mongod.log \
+    --bind_ip 127.0.0.1 --fork >/dev/null
   for _ in $(seq 1 30); do mongo_is_up && break; sleep 1; done
-  mongo_is_up || { echo "[session-start] mongodb did not come up"; exit 1; }
+  mongo_is_up || { echo "[session-start] mongodb did not come up (see /var/log/mongod.log)"; exit 1; }
 fi
 echo "[session-start] mongodb up on localhost:27017"
 
